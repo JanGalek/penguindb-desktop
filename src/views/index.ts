@@ -7,3 +7,4 @@ export { settingsView } from './settings';
 export { launcherGameView } from './launcherGame';
 export { homeView } from './home';
 export { installView } from './install';
+export { systemView } from './system';

@@ -200,6 +200,13 @@ export const system = { info: () => invoke<SystemInfo>('system_info'), openUrl: 
 
 export interface AvatarInfo { type: string; url: string | null; body: string; bg: string; accessory: number }
 
+export interface SavedSystem { id: string; name: string; kind: string; default: boolean; specs: Partial<SystemInfo> }
+
+export const mySystems = {
+  list: () => get<{ systems: SavedSystem[] }>('/me/systems', 0),
+  save: (name: string, kind: string, specs: Partial<SystemInfo>) => post<{ id: string; name: string }>('/me/systems', { name, kind, specs }),
+};
+
 export const feedback = {
   send: (type: 'bug' | 'other', message: string) => post<{ ok: boolean }>('/me/issues', { type, message }),
 };
