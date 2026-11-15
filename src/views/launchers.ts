@@ -46,7 +46,7 @@ const gameCard = (l: LauncherInfo, g: LibraryGame): string => `
   </li>`;
 
 export const launchersView: View = async (root) => {
-  root.innerHTML = `${pageHeader('Launchers', 'Libraries found on this computer, matched against PenguinDB. Pick a profile and apply it to a game.', `${settings.get().token ? '<button id="sync" class="btn btn-ghost">Sync with account</button>' : ''}<button id="rescan" class="btn btn-ghost">Rescan</button>`)}
+  root.innerHTML = `<div id="sticky-head" class="sticky top-0 z-20 -mx-8 -mt-8 bg-[#070a12] px-8 pt-8 pb-1">${pageHeader('Launchers', 'Libraries found on this computer, matched against PenguinDB. Pick a profile and apply it to a game.', `${settings.get().token ? '<button id="sync" class="btn btn-ghost">Sync with account</button>' : ''}<button id="rescan" class="btn btn-ghost">Rescan</button>`)}</div>
     <p id="sync-status" class="mb-3 text-xs text-gray-500"></p>
     <div id="steam-banner"></div>
     <div id="list">${spinner}</div>`;
@@ -168,7 +168,7 @@ export const launchersView: View = async (root) => {
     const l = launchers.find((x) => x.kind === kind)!;
     const installed = l.games.filter((g) => g.installed).length;
     list.innerHTML = `
-      <div class="mb-5 flex flex-wrap items-center gap-3">
+      <div class="sticky z-10 -mx-8 mb-5 flex flex-wrap items-center gap-3 bg-[#070a12] px-8 py-3" style="top:${root.querySelector<HTMLElement>('#sticky-head')!.offsetHeight}px">
         <div class="tabs" role="tablist">${launchers.map((x) => `<button class="tab" role="tab" aria-selected="${x.kind === kind}" data-kind="${x.kind}" ${x.root ? '' : 'title="Not installed"'}>${launcherIcons[x.kind] ?? '🧩'} ${esc(x.name)}</button>`).join('')}<button class="tab" data-add-launcher title="Add your own launcher">＋ Custom</button></div>
         <div class="tabs" role="tablist">
           <button class="tab" role="tab" aria-selected="${scope === 'installed'}" data-scope="installed">Installed · ${installed}</button>
