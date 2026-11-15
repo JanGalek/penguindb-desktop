@@ -48,6 +48,23 @@ fn field(text: &str, key: &str) -> String {
     text.lines().find(|l| l.starts_with(key)).and_then(|l| l.split_once(':')).map(|(_, v)| v.trim().to_string()).unwrap_or_default()
 }
 
+/// "Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz" -> "Intel Core i7-9700K"; "AMD FX(tm)-8350 Eight-Core Processor" -> "AMD FX-8350".
+fn clean_cpu(raw: &str) -> String {
+    let text = ["(R)", "(TM)", "(tm)", "(r)"].iter().fold(raw.to_string(), |t, m| t.replace(m, ""));
+    let mut words = Vec::new();
+    for word in text.split_whitespace() {
+        let lower = word.to_lowercase();
+        if word == "@" || lower == "with" || lower == "w/" || lower.starts_with("@") {
+            break;
+        }
+        if lower == "cpu" || lower == "processor" || lower.ends_with("-core") || lower == "core" && words.last().is_some_and(|w: &&str| w.chars().all(|c| c.is_ascii_digit())) {
+            continue;
+        }
+        words.push(word);
+    }
+    if words.is_empty() { raw.trim().to_string() } else { words.join(" ") }
+}
+
 fn gpu() -> (String, String) {
     let vendor_of = |text: &str| match () {
         _ if text.contains("NVIDIA") => "NVIDIA",
@@ -124,7 +141,7 @@ fn driver() -> String {
 pub async fn system_info() -> SystemInfo {
     tauri::async_runtime::spawn_blocking(|| {
         let cpuinfo = fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
-        let cpu = field(&cpuinfo, "model name");
+        let cpu = clean_cpu(&field(&cpuinfo, "model name"));
         let cpu_vendor = match field(&cpuinfo, "vendor_id").as_str() {
             "AuthenticAMD" => "AMD",
             "GenuineIntel" => "Intel",
@@ -159,5 +176,19 @@ mod tests {
     fn detects_this_machine() {
         let (model, vendor) = super::gpu();
         println!("{} | {} | gpu={model} ({vendor}) | drv={} | cpu={} | arch={}", super::os_release(), std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap().trim(), super::driver(), super::field(&std::fs::read_to_string("/proc/cpuinfo").unwrap(), "model name"), std::env::consts::ARCH);
+    }
+}
+
+#[cfg(test)]
+mod cpu_tests {
+    use super::clean_cpu;
+
+    #[test]
+    fn cleans_cpu_names() {
+        assert_eq!(clean_cpu("AMD FX(tm)-8350 Eight-Core Processor"), "AMD FX-8350");
+        assert_eq!(clean_cpu("Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz"), "Intel Core i7-9700K");
+        assert_eq!(clean_cpu("AMD Ryzen 7 5800X 8-Core Processor"), "AMD Ryzen 7 5800X");
+        assert_eq!(clean_cpu("AMD Ryzen 7 7840U w/ Radeon 780M Graphics"), "AMD Ryzen 7 7840U");
+        assert_eq!(clean_cpu("13th Gen Intel(R) Core(TM) i7-13700K"), "13th Gen Intel Core i7-13700K");
     }
 }

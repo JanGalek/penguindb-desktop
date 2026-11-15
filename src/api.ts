@@ -205,6 +205,10 @@ export interface SavedSystem { id: string; name: string; kind: string; default: 
 export const mySystems = {
   list: () => get<{ systems: SavedSystem[] }>('/me/systems', 0),
   save: (name: string, kind: string, specs: Partial<SystemInfo>) => post<{ id: string; name: string }>('/me/systems', { name, kind, specs }),
+  update: (id: string, name: string, kind: string, specs: Partial<SystemInfo>) =>
+    invoke<unknown>('api_put', { base: settings.get().apiUrl, path: `/me/systems/${encodeURIComponent(id)}`, token: settings.get().token, body: { name, kind, specs } }),
+  makeDefault: (id: string) => post<unknown>(`/me/systems/${encodeURIComponent(id)}/default`, {}),
+  remove: (id: string) => invoke<unknown>('api_delete', { base: settings.get().apiUrl, path: `/me/systems/${encodeURIComponent(id)}`, token: settings.get().token }),
 };
 
 export const feedback = {

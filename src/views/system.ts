@@ -1,4 +1,4 @@
-import { mySystems, system, type SystemInfo } from '../api';
+import { mySystems, system, type SavedSystem, type SystemInfo } from '../api';
 import { settings } from '../settings';
 import { esc, pageHeader, toast } from '../ui';
 import type { View } from './types';
@@ -17,6 +17,86 @@ const asText = (i: SystemInfo): string => {
 };
 
 const KINDS: Record<string, string> = { desktop: 'Desktop PC', laptop: 'Laptop', handheld: 'Handheld', server: 'Server', other: 'Other' };
+
+const FIELDS: [keyof SystemInfo, string][] = [
+  ['distro', 'Distribution'], ['kernel', 'Kernel'], ['desktop', 'Desktop'], ['displayServer', 'Display server'], ['cpuVendor', 'CPU vendor'], ['cpu', 'CPU'],
+  ['gpuVendor', 'GPU vendor'], ['gpuModel', 'GPU'], ['driverVersion', 'Driver'], ['ramGb', 'RAM (GB)'], ['architecture', 'Architecture'],
+];
+
+const specsForm = (specs: Partial<SystemInfo>): string => FIELDS.map(([key, label]) => `<label class="space-y-1"><span class="text-xs text-gray-500">${label}</span>
+  <input name="${key}" class="field" value="${esc(specs[key] ?? '')}"></label>`).join('');
+
+const readSpecs = (data: FormData, keep: Partial<SystemInfo>): Partial<SystemInfo> => {
+  const out: Record<string, unknown> = { cpuFeatures: (keep as Record<string, unknown>).cpuFeatures ?? null };
+  for (const [key] of FIELDS) out[key] = String(data.get(key) ?? '').trim();
+  return out as Partial<SystemInfo>;
+};
+
+/** Lists the systems saved on the website profile and lets the user edit, refresh, default or delete them. */
+const mountSaved = (host: HTMLElement, systems: SavedSystem[], detected: SystemInfo, reload: () => void): void => {
+  if (!systems.length) return;
+  const kindOptions = (cur: string) => Object.entries(KINDS).map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${v}</option>`).join('');
+  host.innerHTML = `<h2 class="eyebrow">Your saved systems</h2>${systems.map((x) => `
+    <article class="card p-5" data-id="${esc(x.id)}">
+      <div class="flex flex-wrap items-center gap-3">
+        <h3 class="font-semibold text-white">${esc(x.name)}</h3>
+        <span class="rounded-full bg-white/5 px-2 py-0.5 text-xs text-gray-400">${esc(KINDS[x.kind] ?? x.kind)}</span>
+        ${x.default ? '<span class="rounded-full bg-violet-500/20 px-2 py-0.5 text-xs text-violet-300">Default</span>' : ''}
+        <div class="ml-auto flex flex-wrap gap-2">
+          <button class="btn btn-ghost" data-act="edit">Edit</button>
+          <button class="btn btn-ghost" data-act="refresh" title="Overwrite with the hardware detected on this computer">Update from this PC</button>
+          ${x.default ? '' : '<button class="btn btn-ghost" data-act="default">Make default</button>'}
+          <button class="btn btn-danger" data-act="delete">Delete</button>
+        </div>
+      </div>
+      <p class="mt-2 text-sm text-gray-400">${esc([x.specs.cpu, x.specs.gpuModel, x.specs.ramGb ? `${x.specs.ramGb} GB` : '', x.specs.distro].filter(Boolean).join(' · ') || 'No hardware details')}</p>
+      <form class="mt-4 hidden space-y-3" data-form>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="space-y-1"><span class="text-xs text-gray-500">Name</span><input name="name" required maxlength="60" class="field" value="${esc(x.name)}"></label>
+          <label class="space-y-1"><span class="text-xs text-gray-500">Type</span><select name="kind" class="field">${kindOptions(x.kind)}</select></label>
+          ${specsForm(x.specs)}
+        </div>
+        <div class="flex gap-3"><button class="btn btn-primary">Save changes</button><button type="button" class="btn btn-ghost" data-act="cancel">Cancel</button></div>
+      </form>
+    </article>`).join('')}`;
+
+  const run = async (job: () => Promise<unknown>, ok: string) => {
+    try {
+      await job();
+      toast(ok);
+      reload();
+    } catch (err) {
+      toast(String(err), 'err');
+    }
+  };
+
+  host.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+    const card = btn?.closest<HTMLElement>('[data-id]');
+    const sys = systems.find((x) => x.id === card?.dataset.id);
+    if (!btn || !card || !sys) return;
+    const form = card.querySelector<HTMLFormElement>('[data-form]')!;
+    switch (btn.dataset.act) {
+      case 'edit': form.classList.toggle('hidden'); break;
+      case 'cancel': form.classList.add('hidden'); break;
+      case 'default': void run(() => mySystems.makeDefault(sys.id), 'Default system changed.'); break;
+      case 'delete':
+        if (confirm(`Delete “${sys.name}”?`)) void run(() => mySystems.remove(sys.id), 'System deleted.');
+        break;
+      case 'refresh':
+        if (confirm(`Replace the hardware of “${sys.name}” with this computer?`)) void run(() => mySystems.update(sys.id, sys.name, sys.kind, { ...detected, cpuFeatures: (sys.specs as Record<string, unknown>).cpuFeatures } as Partial<SystemInfo>), 'System updated.');
+        break;
+    }
+  });
+  host.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const form = e.target as HTMLFormElement;
+    const sys = systems.find((x) => x.id === form.closest<HTMLElement>('[data-id]')?.dataset.id);
+    if (!sys) return;
+    const data = new FormData(form);
+    void run(() => mySystems.update(sys.id, String(data.get('name')), String(data.get('kind')), readSpecs(data, sys.specs)), 'System updated.');
+  });
+};
 
 export const systemView: View = async (root) => {
   const info = await system.info();
@@ -43,6 +123,7 @@ export const systemView: View = async (root) => {
         <div class="flex items-center gap-3"><button class="btn btn-primary">Save system</button>${saved.length ? `<span class="text-sm text-gray-500">${saved.length} already saved</span>` : ''}</div>
       </form>` : `<section class="card space-y-3 p-5"><h2 class="eyebrow">Use it on the website</h2>
         <p class="text-sm text-gray-400">Sign in under Settings to save this system directly, or copy the text below and paste it into the system assistant on the website.</p></section>`}
+      ${signedIn ? '<section id="saved" class="space-y-3 lg:col-span-2"></section>' : ''}
       <section class="card space-y-3 p-5 lg:col-span-2">
         <h2 class="eyebrow">Copy for the hardware detector</h2>
         <p class="text-sm text-gray-400">Paste this into the system assistant on the website (it understands fastfetch, inxi and Steam output).</p>
@@ -51,6 +132,7 @@ export const systemView: View = async (root) => {
       </section>
     </div>`;
 
+  if (signedIn) mountSaved(root.querySelector<HTMLElement>('#saved')!, saved, info, () => void systemView(root, []));
   root.querySelector('#copy')!.addEventListener('click', () => {
     void navigator.clipboard.writeText(text).then(() => toast('Copied to the clipboard.'), () => toast('Copy failed.', 'err'));
   });

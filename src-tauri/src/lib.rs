@@ -12,7 +12,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .invoke_handler(tauri::generate_handler![api::api_get, api::api_post, api::api_put, launchers::scan_launchers,
+        .invoke_handler(tauri::generate_handler![api::api_get, api::api_post, api::api_put, api::api_delete, launchers::scan_launchers,
             apply::steam_status,
             apply::apply_steam,
             apply::apply_lutris,

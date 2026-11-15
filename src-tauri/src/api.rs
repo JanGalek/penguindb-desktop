@@ -54,3 +54,8 @@ pub async fn api_put(base: String, path: String, token: Option<String>, body: Op
 pub async fn api_post(base: String, path: String, token: Option<String>, body: Option<Value>) -> Result<Value, String> {
     request(reqwest::Method::POST, base, path, token, body).await
 }
+
+#[tauri::command]
+pub async fn api_delete(base: String, path: String, token: Option<String>) -> Result<Value, String> {
+    request(reqwest::Method::DELETE, base, path, token, None).await
+}
