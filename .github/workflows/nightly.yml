@@ -144,3 +144,11 @@ jobs:
             --prerelease \
             --title "Nightly ${{ needs.changes.outputs.sha }}" \
             --notes "Automatic development build of commit ${GITHUB_SHA}. For testing only: it may be unstable and does not update itself."
+
+      - name: Tell the website to refresh
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          HOOK: ${{ secrets.WEBSITE_REFRESH_SECRET }}
+        run: |
+          [ -n "$HOOK" ] && curl -fsS -X POST -H "Authorization: Bearer $HOOK" https://penguindb.jangalek.dev/desktop/refresh || true

@@ -212,3 +212,11 @@ jobs:
         run: |
           ls -la artifacts
           gh release upload "${GITHUB_REF_NAME}" artifacts/* --clobber --repo "${GITHUB_REPOSITORY}"
+
+      - name: Tell the website to refresh
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          HOOK: ${{ secrets.WEBSITE_REFRESH_SECRET }}
+        run: |
+          [ -n "$HOOK" ] && curl -fsS -X POST -H "Authorization: Bearer $HOOK" https://penguindb.jangalek.dev/desktop/refresh || true
