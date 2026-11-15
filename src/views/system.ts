@@ -134,14 +134,12 @@ export const systemView: View = async (root) => {
         ${row('Distribution', info.distro)}${row('Kernel', info.kernel)}${row('Desktop', `${info.desktop} ${info.displayServer}`.trim())}
         ${row('CPU', info.cpu)}${row('GPU', info.gpuModel)}${row('Driver', info.driverVersion)}${row('RAM', info.ramGb ? `${info.ramGb} GB` : '')}${row('Architecture', info.architecture)}
       </dl></section>
-      ${signedIn && same ? `<section class="card space-y-3 p-5"><h2 class="eyebrow">Saved on your profile</h2>
-        <p class="text-sm text-gray-300">This computer is already saved as <b class="text-white">${esc(same.name)}</b>${same.default ? ' (default)' : ''}.</p>
-        <button id="open-profile" class="btn btn-ghost">Manage my systems on the website</button></section>` : signedIn ? `<form id="save" class="card space-y-3 p-5">
-        <h2 class="eyebrow">Save to your profile</h2>
-        <p class="text-sm text-gray-400">Reports can then be prefilled with this system.</p>
+      ${signedIn ? `<form id="save" class="card space-y-3 p-5">
+        <h2 class="eyebrow">Create from this device</h2>
+        <p class="text-sm text-gray-400">${same ? `This computer is already saved as <b class="text-white">${esc(same.name)}</b>${same.default ? ' (default)' : ''}; you can still add another entry.` : 'Reports can then be prefilled with this system.'}</p>
         <input name="name" required maxlength="60" class="field" value="${esc(settings.get().username ? `${settings.get().username}'s PC` : 'My PC')}">
         <select name="kind" class="field">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-        <div class="flex items-center gap-3"><button class="btn btn-primary">Save system</button>${saved.length ? `<span class="text-sm text-gray-500">${saved.length} already saved</span>` : ''}</div>
+        <div class="flex items-center gap-3"><button class="btn btn-primary">Create system</button>${saved.length ? `<span class="text-sm text-gray-500">${saved.length} already saved</span>` : ''}</div>
       </form>` : `<section class="card space-y-3 p-5"><h2 class="eyebrow">Use it on the website</h2>
         <p class="text-sm text-gray-400">Sign in under Settings to save this system directly, or copy the text below and paste it into the system assistant on the website.</p></section>`}
       ${signedIn ? '<section id="saved" class="space-y-3 lg:col-span-2"></section>' : ''}
@@ -158,7 +156,6 @@ export const systemView: View = async (root) => {
     void navigator.clipboard.writeText(text).then(() => toast('Copied to the clipboard.'), () => toast('Copy failed.', 'err'));
   });
   root.querySelector('#open')!.addEventListener('click', () => void system.openUrl(url));
-  root.querySelector('#open-profile')?.addEventListener('click', () => void system.openUrl(url));
 
   root.querySelector<HTMLFormElement>('#save')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -169,6 +166,7 @@ export const systemView: View = async (root) => {
     try {
       const r = await mySystems.save(String(data.get('name')), String(data.get('kind')), info);
       toast(`Saved as “${r.name}”. You can see it on the website under My system.`);
+      void systemView(root, []);
     } catch (err) {
       toast(String(err), 'err');
     } finally {
