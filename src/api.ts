@@ -198,6 +198,10 @@ export interface SystemInfo {
 
 export const system = { info: () => invoke<SystemInfo>('system_info'), openUrl: (url: string) => invoke<void>('open_url', { url }) };
 
+export const feedback = {
+  send: (type: 'bug' | 'other', message: string) => post<{ ok: boolean }>('/me/issues', { type, message }),
+};
+
 export const reports = {
   submit: async (slug: string, body: unknown) => {
     const r = await post<{ id: string }>(`/games/${encodeURIComponent(slug)}/reports`, body);

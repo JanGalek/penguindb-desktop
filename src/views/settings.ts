@@ -1,5 +1,6 @@
 import { cache } from '../cache';
-import { api, auth } from '../api';
+import { api, auth, feedback, system } from '../api';
+import { getVersion } from '@tauri-apps/api/app';
 import { settings } from '../settings';
 import { esc, pageHeader, toast } from '../ui';
 import type { View } from './types';
@@ -31,12 +32,42 @@ export const settingsView: View = (root) => {
           <label id="totp" class="hidden space-y-1.5"><span class="text-sm font-medium text-gray-300">Two-factor code</span><input name="totp" inputmode="numeric" class="field font-mono" autocomplete="one-time-code"></label>
           <div class="flex items-center gap-3"><button class="btn btn-primary">Sign in</button><span id="login-status" class="text-sm text-red-400"></span></div>
         </form>`}
+        ${s.token ? `<form id="feedback" class="card space-y-3 p-5 lg:col-span-2">
+          <h2 class="eyebrow">Report a problem</h2>
+          <div class="grid gap-3 sm:grid-cols-[12rem_1fr]">
+            <select name="type" class="field"><option value="bug">Bug in the app</option><option value="other">Other</option></select>
+            <textarea name="message" required minlength="10" maxlength="1500" rows="4" class="field" placeholder="What happened? What did you expect?"></textarea>
+          </div>
+          <label class="flex items-center gap-2 text-sm text-gray-400"><input type="checkbox" name="diag" checked> Attach app version and system info</label>
+          <div class="flex items-center gap-3"><button class="btn btn-primary">Send report</button><span id="fb-status" class="text-sm"></span></div>
+        </form>` : ''}
         <section class="card space-y-3 p-5 lg:col-span-2">
           <h2 class="eyebrow">Cache</h2>
           <p class="text-sm text-gray-400">Games, reports and runner lists from the server are kept for an hour so the app is faster and still works offline.</p>
           <div class="flex items-center gap-3"><button id="clear-cache" class="btn btn-ghost">Clear cache</button><span id="cache-info" class="text-sm text-gray-500"></span></div>
         </section>
       </div>`;
+    root.querySelector<HTMLFormElement>('#feedback')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget as HTMLFormElement;
+      const data = new FormData(form);
+      const btn = form.querySelector('button')!;
+      let message = String(data.get('message') ?? '').trim();
+      btn.disabled = true;
+      try {
+        if (data.get('diag')) {
+          const [v, i] = await Promise.all([getVersion().catch(() => '?'), system.info().catch(() => null)]);
+          message += `\n\n--\nPenguinDB app ${v}` + (i ? `\n${i.distro}, kernel ${i.kernel}, ${i.desktop}/${i.displayServer}\nGPU: ${i.gpuModel} (${i.driverVersion})` : '');
+        }
+        await feedback.send(data.get('type') === 'other' ? 'other' : 'bug', message);
+        form.reset();
+        toast('Thanks, your report was sent.');
+      } catch (err) {
+        toast(String(err), 'err');
+      } finally {
+        btn.disabled = false;
+      }
+    });
     const info = root.querySelector<HTMLElement>('#cache-info')!;
     const showCache = () => {
       const { entries, bytes } = cache.stats();
