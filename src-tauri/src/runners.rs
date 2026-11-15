@@ -6,7 +6,14 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
 
 const USER_AGENT: &str = concat!("PenguinDB-Desktop/", env!("CARGO_PKG_VERSION"));
-const GE_DOWNLOAD_PREFIX: &str = "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/";
+
+/// Release sources the app may download from: (source id, kind of runner, GitHub download prefix).
+const SOURCES: [(&str, &str, &str); 4] = [
+    ("ge-proton", "proton", "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/"),
+    ("proton-cachyos", "proton", "https://github.com/CachyOS/proton-cachyos/releases/download/"),
+    ("dxvk", "dxvk", "https://github.com/doitsujin/dxvk/releases/download/"),
+    ("vkd3d-proton", "vkd3d", "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/"),
+];
 
 #[derive(Serialize)]
 pub struct Runner {
@@ -22,6 +29,7 @@ pub struct RunnerDir {
     pub path: String,
     pub flatpak: bool,
     pub installable: bool,
+    pub kind: &'static str,
     pub runners: Vec<Runner>,
 }
 
@@ -38,26 +46,42 @@ struct Location {
     label: &'static str,
     path: PathBuf,
     flatpak: bool,
-    installable: bool,
+    /// Runner kind this directory accepts (empty when the app does not manage it).
+    kind: &'static str,
+    /// Lutris names DXVK/VKD3D folders after the release tag.
+    rename_to_tag: bool,
     /// Directory that must exist for the location to be considered present.
     anchor: PathBuf,
 }
 
 fn locations() -> Vec<Location> {
-    let loc = |launcher, label, anchor: PathBuf, rel: &str, flatpak, installable| Location { launcher, label, path: anchor.join(rel), anchor, flatpak, installable };
+    let loc = |launcher, label, anchor: PathBuf, rel: &str, flatpak, kind| Location { launcher, label, path: anchor.join(rel), anchor, flatpak, kind, rename_to_tag: false };
+    let lutris = |label, rel: &str, kind, flatpak, anchor: PathBuf| Location { rename_to_tag: true, ..loc("lutris", label, anchor, rel, flatpak, kind) };
     let steam_flatpak = flatpak("com.valvesoftware.Steam").join(".local/share/Steam");
     let heroic_flatpak = flatpak("com.heroicgameslauncher.hgl").join("config/heroic");
+    let lutris_native = data_home().join("lutris");
+    let lutris_flatpak = flatpak("net.lutris.Lutris").join("data/lutris");
+    let bottles_native = data_home().join("bottles");
+    let bottles_flatpak = flatpak("com.usebottles.bottles").join("data/bottles");
     vec![
-        loc("steam", "Steam compatibility tools", data_home().join("Steam"), "compatibilitytools.d", false, true),
-        loc("steam", "Steam compatibility tools", steam_flatpak, "compatibilitytools.d", true, true),
-        loc("heroic", "Heroic Proton", config_home().join("heroic"), "tools/proton", false, true),
-        loc("heroic", "Heroic Proton", heroic_flatpak.clone(), "tools/proton", true, true),
-        loc("heroic", "Heroic Wine", config_home().join("heroic"), "tools/wine", false, false),
-        loc("heroic", "Heroic Wine", heroic_flatpak, "tools/wine", true, false),
-        loc("lutris", "Lutris Wine runners", data_home().join("lutris"), "runners/wine", false, false),
-        loc("lutris", "Lutris Wine runners", flatpak("net.lutris.Lutris").join("data/lutris"), "runners/wine", true, false),
-        loc("bottles", "Bottles runners", data_home().join("bottles"), "runners", false, false),
-        loc("bottles", "Bottles runners", flatpak("com.usebottles.bottles").join("data/bottles"), "runners", true, false),
+        loc("steam", "Steam compatibility tools", data_home().join("Steam"), "compatibilitytools.d", false, "proton"),
+        loc("steam", "Steam compatibility tools", steam_flatpak, "compatibilitytools.d", true, "proton"),
+        loc("heroic", "Heroic Proton", config_home().join("heroic"), "tools/proton", false, "proton"),
+        loc("heroic", "Heroic Proton", heroic_flatpak.clone(), "tools/proton", true, "proton"),
+        loc("heroic", "Heroic Wine", config_home().join("heroic"), "tools/wine", false, ""),
+        loc("heroic", "Heroic Wine", heroic_flatpak, "tools/wine", true, ""),
+        loc("lutris", "Lutris Wine runners", lutris_native.clone(), "runners/wine", false, ""),
+        loc("lutris", "Lutris Wine runners", lutris_flatpak.clone(), "runners/wine", true, ""),
+        lutris("Lutris DXVK", "runtimes/dxvk", "dxvk", false, lutris_native.clone()),
+        lutris("Lutris DXVK", "runtimes/dxvk", "dxvk", true, lutris_flatpak.clone()),
+        lutris("Lutris VKD3D", "runtimes/vkd3d", "vkd3d", false, lutris_native),
+        lutris("Lutris VKD3D", "runtimes/vkd3d", "vkd3d", true, lutris_flatpak),
+        loc("bottles", "Bottles runners", bottles_native.clone(), "runners", false, ""),
+        loc("bottles", "Bottles runners", bottles_flatpak.clone(), "runners", true, ""),
+        loc("bottles", "Bottles DXVK", bottles_native.clone(), "dxvk", false, "dxvk"),
+        loc("bottles", "Bottles DXVK", bottles_flatpak.clone(), "dxvk", true, "dxvk"),
+        loc("bottles", "Bottles VKD3D", bottles_native, "vkd3d", false, "vkd3d"),
+        loc("bottles", "Bottles VKD3D", bottles_flatpak, "vkd3d", true, "vkd3d"),
     ]
     .into_iter()
     .filter(|l| l.anchor.is_dir())
@@ -87,7 +111,7 @@ pub async fn list_runners() -> Result<Vec<RunnerDir>, String> {
                     .map(|e| Runner { name: e.file_name().to_string_lossy().into_owned(), path: e.path().display().to_string(), size: dir_size(&e.path()) })
                     .collect();
                 runners.sort_by_key(|r| std::cmp::Reverse(r.name.to_lowercase()));
-                RunnerDir { launcher: l.launcher, label: l.label, path: l.path.display().to_string(), flatpak: l.flatpak, installable: l.installable, runners }
+                RunnerDir { launcher: l.launcher, label: l.label, path: l.path.display().to_string(), flatpak: l.flatpak, installable: !l.kind.is_empty(), kind: l.kind, runners }
             })
             .collect()
     })
@@ -99,19 +123,58 @@ fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder().user_agent(USER_AGENT).build().map_err(|e| e.to_string())
 }
 
-fn is_managed_dir(path: &Path) -> bool {
-    locations().iter().any(|l| l.installable && l.path == path)
+fn managed_location(path: &Path) -> Option<Location> {
+    locations().into_iter().find(|l| !l.kind.is_empty() && l.path == path)
+}
+
+/// Reads a tar archive compressed with gzip, xz or zstd, chosen by the file name.
+fn open_archive(archive: &Path, url: &str) -> Result<tar::Archive<Box<dyn std::io::Read>>, String> {
+    let file = fs::File::open(archive).map_err(|e| e.to_string())?;
+    let reader: Box<dyn std::io::Read> = if url.ends_with(".tar.gz") {
+        Box::new(flate2::read::GzDecoder::new(file))
+    } else if url.ends_with(".tar.xz") {
+        Box::new(xz2::read::XzDecoder::new(file))
+    } else {
+        Box::new(zstd::stream::read::Decoder::new(file).map_err(|e| e.to_string())?)
+    };
+    Ok(tar::Archive::new(reader))
+}
+
+/// Unpacks into a scratch folder first so a failed extraction never leaves a half-installed runner.
+fn extract(archive: &Path, url: &str, target: &Path, tag: &str, rename_to_tag: bool) -> Result<(), String> {
+    let scratch = target.join(format!(".{tag}.extract"));
+    let _ = fs::remove_dir_all(&scratch);
+    fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
+    let result = (|| {
+        open_archive(archive, url)?.unpack(&scratch).map_err(|e| format!("Extraction failed: {e}"))?;
+        let entries: Vec<_> = fs::read_dir(&scratch).map_err(|e| e.to_string())?.flatten().collect();
+        let single = entries.len() == 1;
+        for entry in entries {
+            let name = if rename_to_tag && single { tag.to_string() } else { entry.file_name().to_string_lossy().into_owned() };
+            let dest = target.join(&name);
+            if dest.exists() {
+                return Err(format!("{name} is already installed"));
+            }
+            fs::rename(entry.path(), dest).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&scratch);
+    result
 }
 
 #[tauri::command]
-pub async fn install_runner(app: AppHandle, tag: String, url: String, target: String) -> Result<(), String> {
+pub async fn install_runner(app: AppHandle, source: String, tag: String, url: String, target: String) -> Result<(), String> {
     let target = PathBuf::from(target);
-    if !url.starts_with(GE_DOWNLOAD_PREFIX) || !url.ends_with(".tar.gz") {
-        return Err("Only GE-Proton releases from GitHub can be installed".into());
+    let (_, kind, prefix) = SOURCES.iter().find(|(id, _, _)| *id == source).ok_or("Unknown release source")?;
+    if !url.starts_with(prefix) || ![".tar.gz", ".tar.xz", ".tar.zst"].iter().any(|e| url.ends_with(e)) {
+        return Err("This download is not allowed".into());
     }
-    if !is_managed_dir(&target) {
-        return Err("Unknown install location".into());
+    if tag.is_empty() || tag.contains(['/', '\\']) || tag.starts_with('.') {
+        return Err("Invalid release tag".into());
     }
+    let location = managed_location(&target).filter(|l| l.kind == *kind).ok_or("This release cannot be installed to that location")?;
+    let rename_to_tag = location.rename_to_tag;
     fs::create_dir_all(&target).map_err(|e| e.to_string())?;
 
     let emit = |stage: &'static str, downloaded: u64, total: u64| {
@@ -139,13 +202,8 @@ pub async fn install_runner(app: AppHandle, tag: String, url: String, target: St
         file.flush().map_err(|e| e.to_string())?;
         emit("extract", downloaded, total);
 
-        let (archive, target) = (archive.clone(), target.clone());
-        tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-            let file = fs::File::open(&archive).map_err(|e| e.to_string())?;
-            tar::Archive::new(flate2::read::GzDecoder::new(file)).unpack(&target).map_err(|e| format!("Extraction failed: {e}"))
-        })
-        .await
-        .map_err(|e| e.to_string())?
+        let (archive, target, url, tag) = (archive.clone(), target.clone(), url.clone(), tag.clone());
+        tauri::async_runtime::spawn_blocking(move || extract(&archive, &url, &target, &tag, rename_to_tag)).await.map_err(|e| e.to_string())?
     }
     .await;
 
@@ -158,9 +216,50 @@ pub async fn install_runner(app: AppHandle, tag: String, url: String, target: St
 pub async fn remove_runner(path: String) -> Result<(), String> {
     let path = PathBuf::from(path);
     let parent = path.parent().ok_or("Invalid path")?;
-    let managed = locations().iter().any(|l| l.path == parent) && !path.is_symlink() && path.is_dir();
+    let managed = locations().iter().any(|l| !l.kind.is_empty() && l.path == parent) && !path.is_symlink() && path.is_dir();
     if !managed || parent == home() {
         return Err("This folder is not a managed runner".into());
     }
     tauri::async_runtime::spawn_blocking(move || fs::remove_dir_all(&path).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn tar_bytes() -> Vec<u8> {
+        let mut builder = tar::Builder::new(Vec::new());
+        let data = b"hello";
+        let mut header = tar::Header::new_gnu();
+        header.set_size(data.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder.append_data(&mut header, "dxvk-9.9/x64/d3d11.dll", &data[..]).unwrap();
+        builder.into_inner().unwrap()
+    }
+
+    fn roundtrip(ext: &str, compressed: Vec<u8>, rename: bool, expected: &str) {
+        let dir = std::env::temp_dir().join(format!("pdb-extract-{}-{}", ext.replace('.', ""), rename));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let archive = dir.join("a.download");
+        fs::write(&archive, compressed).unwrap();
+        extract(&archive, &format!("https://x/y{ext}"), &dir, "v9.9", rename).unwrap();
+        assert!(dir.join(expected).join("x64/d3d11.dll").is_file(), "{ext}");
+        assert!(!dir.join(".v9.9.extract").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn extracts_all_formats() {
+        let tar = tar_bytes();
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(&tar).unwrap();
+        roundtrip(".tar.gz", gz.finish().unwrap(), false, "dxvk-9.9");
+        let mut xz = xz2::write::XzEncoder::new(Vec::new(), 1);
+        xz.write_all(&tar).unwrap();
+        roundtrip(".tar.xz", xz.finish().unwrap(), true, "v9.9");
+        roundtrip(".tar.zst", zstd::encode_all(&tar[..], 1).unwrap(), false, "dxvk-9.9");
+    }
 }

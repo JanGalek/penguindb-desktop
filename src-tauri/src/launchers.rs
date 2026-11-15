@@ -60,16 +60,27 @@ fn first_existing(candidates: Vec<(PathBuf, bool)>) -> Option<(PathBuf, bool)> {
     candidates.into_iter().find(|(p, _)| p.is_dir())
 }
 
+pub(crate) fn find_steam() -> Option<(PathBuf, bool)> {
+    first_existing(vec![
+        (data_home().join("Steam"), false),
+        (home().join(".steam/steam"), false),
+        (flatpak("com.valvesoftware.Steam").join(".local/share/Steam"), true),
+    ])
+}
+
+pub(crate) fn find_lutris() -> Option<(PathBuf, bool)> {
+    first_existing(vec![(data_home().join("lutris"), false), (flatpak("net.lutris.Lutris").join("data/lutris"), true)])
+}
+
+pub(crate) fn find_heroic() -> Option<(PathBuf, bool)> {
+    first_existing(vec![(config_home().join("heroic"), false), (flatpak("com.heroicgameslauncher.hgl").join("config/heroic"), true)])
+}
+
 const STEAM_TOOLS: [&str; 4] = ["Proton", "Steam Linux Runtime", "Steamworks Common", "Steam Controller"];
 
 fn scan_steam() -> LauncherInfo {
     let mut info = LauncherInfo { kind: "steam", name: "Steam", root: None, flatpak: false, games: vec![], error: None };
-    let found = first_existing(vec![
-        (data_home().join("Steam"), false),
-        (home().join(".steam/steam"), false),
-        (flatpak("com.valvesoftware.Steam").join(".local/share/Steam"), true),
-    ]);
-    let Some((root, is_flatpak)) = found else { return info };
+    let Some((root, is_flatpak)) = find_steam() else { return info };
     info.root = Some(root.display().to_string());
     info.flatpak = is_flatpak;
 
