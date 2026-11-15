@@ -55,6 +55,27 @@ fn gpu() -> (String, String) {
         _ if text.contains("Intel") => "Intel",
         _ => "",
     };
+    let (model, short) = lspci_gpu(&vendor_of);
+    match mesa_renderer() {
+        Some(name) if short.is_empty() || vendor_of(&name) == short => {
+            let vendor = if short.is_empty() { vendor_of(&name).to_string() } else { short };
+            (name, vendor)
+        }
+        _ => (model, short),
+    }
+}
+
+/// The GPU name the driver itself reports (e.g. "AMD Radeon RX 7600"); lspci lists every chip of a PCI id family.
+fn mesa_renderer() -> Option<String> {
+    let out = Command::new("glxinfo").arg("-B").output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let raw = text.lines().find_map(|l| l.trim().strip_prefix("OpenGL renderer string:"))?.trim().to_string();
+    let name = raw.split(" (").next()?.split("/PCIe").next()?.trim().trim_start_matches("Mesa ").replace("(R)", "").replace("(TM)", "");
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!name.is_empty() && !name.to_lowercase().contains("llvmpipe") && !name.to_lowercase().contains("software")).then_some(name)
+}
+
+fn lspci_gpu(vendor_of: &dyn Fn(&str) -> &'static str) -> (String, String) {
     if let Ok(out) = Command::new("lspci").arg("-mm").output() {
         for line in String::from_utf8_lossy(&out.stdout).lines() {
             if line.contains("VGA compatible") || line.contains("3D controller") {
