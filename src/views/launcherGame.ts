@@ -1,8 +1,10 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { api, apply, GameSummary, LauncherInfo, LibraryGame, scanLaunchers } from '../api';
+import { api, apply, system, GameSummary, LauncherInfo, LibraryGame, scanLaunchers } from '../api';
 import { CurrentSetup, envLines, isEmptySetup, launcherSetup, mergeProfile, profileFromCurrent, steamLaunchOptions } from '../env';
 import { steamOptionsFor } from '../merge';
 import { assignments, profiles } from '../profiles';
+import { settings } from '../settings';
+import { openReportDialog } from './reportForm';
 import { errorBox, esc, ratingBadge, spinner, toast } from '../ui';
 import type { View } from './types';
 
@@ -76,7 +78,10 @@ export const launcherGameView: View = async (root, [kind, id]) => {
         <div class="flex flex-wrap items-center gap-3">
           ${match ? `<a href="#/games/${esc(match.slug)}" class="inline-flex items-center gap-2 text-sm text-violet-300 hover:text-violet-200">${ratingBadge(match.rating)} <span>${match.reportCount} reports on PenguinDB ›</span></a>` : '<span class="text-sm text-gray-500">Not in the PenguinDB database</span>'}
         </div>
-        ${canPlay ? '<button class="btn btn-play" data-play>▶ Play</button>' : ''}
+        <div class="flex gap-2">
+          ${match && settings.get().token ? '<button class="btn btn-ghost" data-report>✎ Report</button>' : ''}
+          ${canPlay ? '<button class="btn btn-play" data-play>▶ Play</button>' : ''}
+        </div>
       </div>
     </div>
     <div class="grid gap-5 lg:grid-cols-2">
@@ -127,6 +132,12 @@ export const launcherGameView: View = async (root, [kind, id]) => {
       try {
         await apply.launch(kind, id, g.nonsteam);
         toast(`Starting ${title}…`);
+      } catch (err) {
+        toast(String(err), 'err', 8000);
+      }
+    } else if (el.closest('[data-report]') && match) {
+      try {
+        openReportDialog({ slug: match.slug, title, launcher: kind, launchArgs: current.raw ?? '', system: await system.info() });
       } catch (err) {
         toast(String(err), 'err', 8000);
       }

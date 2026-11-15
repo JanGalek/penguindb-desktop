@@ -118,6 +118,17 @@ export const apply = {
   heroic: (id: string, setup: LauncherSetup) => invoke<string>('apply_heroic', { setup: { id, ...setup } }),
 };
 
+export interface SystemInfo {
+  distro: string; kernel: string; cpu: string; cpuVendor: string; gpuModel: string; gpuVendor: string;
+  driverVersion: string; desktop: string; displayServer: string; architecture: string; ramGb: number;
+}
+
+export const system = { info: () => invoke<SystemInfo>('system_info') };
+
+export const reports = {
+  submit: (slug: string, body: unknown) => post<{ id: string }>(`/games/${encodeURIComponent(slug)}/reports`, body),
+};
+
 export const auth = {
   login: (email: string, password: string, totp?: string) =>
     post<{ token: string; user: { id: string; name: string } }>('/auth/login', { email, password, totp: totp || undefined, device: 'PenguinDB Desktop' }, ''),

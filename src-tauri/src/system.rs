@@ -1,0 +1,126 @@
+//! Detects the hardware and software of this computer for compatibility reports.
+
+use serde::Serialize;
+use std::fs;
+use std::process::Command;
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemInfo {
+    pub distro: String,
+    pub kernel: String,
+    pub cpu: String,
+    pub cpu_vendor: String,
+    pub gpu_model: String,
+    pub gpu_vendor: String,
+    pub driver_version: String,
+    pub desktop: String,
+    pub display_server: String,
+    pub architecture: String,
+    pub ram_gb: u64,
+}
+
+fn os_release() -> String {
+    let text = fs::read_to_string("/etc/os-release").unwrap_or_default();
+    text.lines()
+        .find_map(|l| l.strip_prefix("PRETTY_NAME="))
+        .map(|v| v.trim_matches('"').to_string())
+        .unwrap_or_default()
+}
+
+fn field(text: &str, key: &str) -> String {
+    text.lines().find(|l| l.starts_with(key)).and_then(|l| l.split_once(':')).map(|(_, v)| v.trim().to_string()).unwrap_or_default()
+}
+
+fn gpu() -> (String, String) {
+    let vendor_of = |text: &str| match () {
+        _ if text.contains("NVIDIA") => "NVIDIA",
+        _ if text.contains("AMD") || text.contains("ATI") || text.contains("Advanced Micro") => "AMD",
+        _ if text.contains("Intel") => "Intel",
+        _ => "",
+    };
+    if let Ok(out) = Command::new("lspci").arg("-mm").output() {
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            if line.contains("VGA compatible") || line.contains("3D controller") {
+                let parts: Vec<&str> = line.split('"').collect();
+                if let (Some(vendor), Some(device)) = (parts.get(3), parts.get(5)) {
+                    let device = device.rsplit(['[', ']']).nth(1).unwrap_or(device);
+                    let short = vendor_of(vendor);
+                    let model = if short.is_empty() { format!("{vendor} {device}") } else { format!("{short} {device}") };
+                    return (model.trim().to_string(), short.to_string());
+                }
+            }
+        }
+    }
+    for card in fs::read_dir("/sys/class/drm").into_iter().flatten().flatten() {
+        if let Ok(id) = fs::read_to_string(card.path().join("device/vendor")) {
+            let vendor = match id.trim() {
+                "0x10de" => "NVIDIA",
+                "0x1002" => "AMD",
+                "0x8086" => "Intel",
+                _ => continue,
+            };
+            return (String::new(), vendor.to_string());
+        }
+    }
+    (String::new(), String::new())
+}
+
+fn driver() -> String {
+    if let Ok(text) = fs::read_to_string("/proc/driver/nvidia/version") {
+        if let Some(v) = text.split_whitespace().skip_while(|w| *w != "Module").nth(1) {
+            return v.to_string();
+        }
+    }
+    Command::new("glxinfo")
+        .arg("-B")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).lines().find(|l| l.contains("OpenGL version string")).map(|l| {
+            let v = l.split_once(':').map(|x| x.1.trim()).unwrap_or_default();
+            v.find("Mesa").map_or(v, |i| &v[i..]).to_string()
+        }))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn system_info() -> SystemInfo {
+    tauri::async_runtime::spawn_blocking(|| {
+        let cpuinfo = fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+        let cpu = field(&cpuinfo, "model name");
+        let cpu_vendor = match field(&cpuinfo, "vendor_id").as_str() {
+            "AuthenticAMD" => "AMD",
+            "GenuineIntel" => "Intel",
+            _ => "",
+        }
+        .to_string();
+        let ram_kb: u64 = field(&fs::read_to_string("/proc/meminfo").unwrap_or_default(), "MemTotal").split_whitespace().next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let (gpu_model, gpu_vendor) = gpu();
+        let env = |k: &str| std::env::var(k).unwrap_or_default();
+        SystemInfo {
+            distro: os_release(),
+            kernel: fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default().trim().to_string(),
+            cpu,
+            cpu_vendor,
+            gpu_model,
+            gpu_vendor,
+            driver_version: driver(),
+            desktop: env("XDG_CURRENT_DESKTOP"),
+            display_server: env("XDG_SESSION_TYPE").to_lowercase().replace("tty", ""),
+            architecture: std::env::consts::ARCH.to_string(),
+            ram_gb: (ram_kb as f64 / 1024.0 / 1024.0).round() as u64,
+        }
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[ignore = "reads this machine"]
+    fn detects_this_machine() {
+        let (model, vendor) = super::gpu();
+        println!("{} | {} | gpu={model} ({vendor}) | drv={} | cpu={} | arch={}", super::os_release(), std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap().trim(), super::driver(), super::field(&std::fs::read_to_string("/proc/cpuinfo").unwrap(), "model name"), std::env::consts::ARCH);
+    }
+}

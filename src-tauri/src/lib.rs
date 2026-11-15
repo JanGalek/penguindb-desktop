@@ -1,5 +1,6 @@
 mod api;
 mod apply;
+mod system;
 mod vdf;
 mod launchers;
 mod runners;
@@ -13,6 +14,7 @@ pub fn run() {
             apply::apply_heroic,
             apply::launch_game,
             apply::read_setup,
+            system::system_info,
             runners::list_runners,
             runners::install_runner,
             runners::remove_runner
