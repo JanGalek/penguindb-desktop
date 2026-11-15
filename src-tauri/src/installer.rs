@@ -71,6 +71,10 @@ fn plan(req: &InstallRequest) -> Result<InstallPlan, String> {
         env.retain(|(k, _)| k != "STEAM_COMPAT_DATA_PATH" && k != "STEAM_COMPAT_CLIENT_INSTALL_PATH");
         env.push(("STEAM_COMPAT_DATA_PATH".into(), data.display().to_string()));
         env.push(("STEAM_COMPAT_CLIENT_INSTALL_PATH".into(), steam.display().to_string()));
+        env.retain(|(k, _)| k != "WINE");
+        if let Some(w) = ["files/bin/wine64", "dist/bin/wine64"].iter().map(|b| dir.join(b)).find(|b| b.exists()) {
+            env.push(("WINE".into(), w.display().to_string()));
+        }
         (format!("{} run", quote(&proton.display().to_string())), data.join("pfx/drive_c"))
     } else {
         let bin = if req.runner_dir.is_empty() {
@@ -82,6 +86,10 @@ fn plan(req: &InstallRequest) -> Result<InstallPlan, String> {
         let prefix = folder.join("prefix");
         env.retain(|(k, _)| k != "WINEPREFIX");
         env.push(("WINEPREFIX".into(), prefix.display().to_string()));
+        env.retain(|(k, _)| k != "WINE");
+        if !req.runner_dir.is_empty() {
+            env.push(("WINE".into(), bin.clone()));
+        }
         (quote(&bin), prefix.join("drive_c"))
     };
     Ok(InstallPlan { runner_command, env, drive_c: drive_c.display().to_string(), folder: folder.display().to_string() })
