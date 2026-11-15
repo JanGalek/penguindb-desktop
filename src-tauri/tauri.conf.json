@@ -43,7 +43,10 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "category": "Game",
+    "shortDescription": "PenguinDB desktop companion",
+    "longDescription": "Desktop companion for PenguinDB: browse Linux game compatibility reports, manage launchers, runners and environment variables, and share your hardware."
   },
   "plugins": {
     "updater": {
