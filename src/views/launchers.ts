@@ -1,11 +1,22 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { api, GameSummary, LauncherInfo, LibraryGame, scanLaunchers } from '../api';
+import { envLines, steamLaunchOptions } from '../env';
+import { assignments, profiles } from '../profiles';
 import { errorBox, esc, ratingBadge, spinner } from '../ui';
 import type { View } from './types';
 
 const launcherIcons: Record<string, string> = { steam: '♨', lutris: '🎮', heroic: '🛡', bottles: '🍾' };
 
 const coverSrc = (cover: string | null): string => (!cover ? '' : cover.startsWith('http') ? cover : convertFileSrc(cover));
+
+const profileCell = (kind: string, id: string): string => {
+  const list = profiles.load();
+  const current = assignments.load()[`${kind}:${id}`] ?? '';
+  const valid = list.some((p) => p.id === current);
+  return `<select class="field !w-40 !py-1 text-xs" data-profile title="Environment profile">
+      <option value="">No profile</option>${list.map((p) => `<option value="${esc(p.id)}" ${valid && p.id === current ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+    <button class="btn btn-ghost !px-2 !py-1 text-xs ${valid ? '' : 'hidden'}" data-copy-profile title="${kind === 'steam' ? 'Copy launch options' : 'Copy environment variables'}">Copy</button>`;
+};
 
 const gameRow = (l: LauncherInfo, g: LibraryGame): string => `
   <li class="flex items-center gap-3 px-4 py-2" data-launcher="${l.kind}" data-id="${esc(g.id)}" data-title="${esc(g.title)}" data-nonsteam="${g.nonsteam}">
@@ -14,6 +25,7 @@ const gameRow = (l: LauncherInfo, g: LibraryGame): string => `
       <p class="title truncate text-sm text-gray-200">${esc(g.title || (l.kind === 'steam' ? `Steam app ${g.id}` : g.id))}</p>
       ${g.nonsteam ? '<span class="rounded bg-dark-700 px-1.5 py-0.5 text-[10px] font-medium text-gray-400">Non-Steam</span>' : ''}
     </div>
+    ${g.installed && l.kind !== 'bottles' ? profileCell(l.kind, g.id) : ''}
     <span class="result text-xs text-gray-500"></span>
   </li>`;
 
@@ -127,6 +139,29 @@ export const launchersView: View = async (root) => {
       });
     });
   };
+
+  list.addEventListener('change', (e) => {
+    const sel = (e.target as HTMLElement).closest<HTMLSelectElement>('[data-profile]');
+    const li = sel?.closest<HTMLElement>('li');
+    if (!sel || !li) return;
+    assignments.set(`${li.dataset.launcher}:${li.dataset.id}`, sel.value);
+    li.querySelector('[data-copy-profile]')?.classList.toggle('hidden', !sel.value);
+  });
+
+  list.addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-copy-profile]');
+    const li = btn?.closest<HTMLElement>('li');
+    if (!btn || !li) return;
+    const profile = profiles.load().find((p) => p.id === li.querySelector<HTMLSelectElement>('[data-profile]')!.value);
+    if (!profile) return;
+    try {
+      await navigator.clipboard.writeText(li.dataset.launcher === 'steam' ? steamLaunchOptions(profile) : envLines(profile));
+      btn.textContent = 'Copied';
+    } catch {
+      btn.textContent = 'Copy failed';
+    }
+    setTimeout(() => (btn.textContent = 'Copy'), 1500);
+  });
 
   list.addEventListener('error', (e) => {
     const img = e.target as HTMLElement;
