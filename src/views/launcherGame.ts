@@ -1,7 +1,7 @@
 import { findMatch, links } from '../matches';
 import { pickGame } from './matchDialog';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { api, apply, GameDetail, system, GameSummary, LauncherInfo, LibraryGame, scanLaunchers } from '../api';
+import { api, apply, runners, GameDetail, system, GameSummary, LauncherInfo, LibraryGame, scanLaunchers } from '../api';
 import { CurrentSetup, envLines, parseLaunchOptions, isEmptySetup, launcherSetup, mergeProfile, profileFromCurrent, steamLaunchOptions } from '../env';
 import { steamOptionsFor } from '../merge';
 import { assignments, profiles } from '../profiles';
@@ -149,9 +149,16 @@ export const launcherGameView: View = async (root, [kind, id]) => {
     if (!host) return;
     try {
       reports = (await api.reports(slug)).reports;
+      const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const have = (await runners.list().catch(() => [])).flatMap((d) => d.runners.map((r) => norm(r.name)));
+      const runnerChip = (name: string | null) => {
+        if (!name) return '';
+        const ok = have.some((h) => h === norm(name) || h.includes(norm(name)));
+        return `<span class="chip ${ok ? 'text-emerald-300' : 'text-amber-300'}">${ok ? '✓ installed' : 'runner missing'}</span>`;
+      };
       host.innerHTML = reports.length ? `<div class="space-y-2">${reports.slice(0, 12).map((r) => `
         <article class="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-          <div class="flex flex-wrap items-center gap-2">${ratingBadge(r.rating)}<span class="text-sm text-gray-300">${esc(r.launcher ?? '')}${r.runner ? ' · ' + esc(r.runner) : ''}</span>
+          <div class="flex flex-wrap items-center gap-2">${ratingBadge(r.rating)}<span class="text-sm text-gray-300">${esc(r.launcher ?? '')}${r.runner ? ' · ' + esc(r.runner) : ''}</span>${runnerChip(r.runner)}
             ${r.launchArgs && canApply ? `<button class="btn btn-primary btn-sm ml-auto" data-try-report="${esc(r.id)}">Try this</button>` : ''}</div>
           <p class="mt-1 text-xs text-gray-500">${[r.distro, r.gpu, r.driver].filter(Boolean).map(esc).join(' · ')}</p>
           ${r.launchArgs ? `<code class="mt-2 block truncate rounded-lg bg-dark-900 px-2.5 py-1.5 font-mono text-xs text-gray-300">${esc(String(r.launchArgs))}</code>` : ''}
