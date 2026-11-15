@@ -208,7 +208,7 @@ pub async fn system_info() -> SystemInfo {
             desktop: env("XDG_CURRENT_DESKTOP"),
             display_server: env("XDG_SESSION_TYPE").to_lowercase().replace("tty", ""),
             architecture: std::env::consts::ARCH.to_string(),
-            ram_gb: (ram_kb as f64 / 1024.0 / 1024.0).round() as u64,
+            ram_gb: (ram_kb as f64 / 1024.0 / 1024.0).ceil() as u64,
         }
     })
     .await
