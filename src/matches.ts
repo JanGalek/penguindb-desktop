@@ -1,7 +1,8 @@
 import { api, GameSummary } from './api';
 
 const KEY = 'penguindb.matches';
-type Links = Record<string, { slug: string; title: string }>;
+type Link = { slug: string; title: string };
+type Links = Record<string, Link | Link[]>;
 
 const load = (): Links => {
   try {
@@ -11,14 +12,27 @@ const load = (): Links => {
   }
 };
 
-/** Games linked to the catalogue by hand, keyed by `launcher:id`. */
+const save = (all: Links) => localStorage.setItem(KEY, JSON.stringify(all));
+
+/** Games linked to a library entry by hand, keyed by `launcher:id`. One entry (a launcher client) can host many games. */
 export const links = {
-  get: (kind: string, id: string) => load()[`${kind}:${id}`] ?? null,
-  set: (kind: string, id: string, game: GameSummary) => localStorage.setItem(KEY, JSON.stringify({ ...load(), [`${kind}:${id}`]: { slug: game.slug, title: game.title } })),
-  remove: (kind: string, id: string) => {
+  all: (kind: string, id: string): Link[] => {
+    const v = load()[`${kind}:${id}`];
+    return !v ? [] : Array.isArray(v) ? v : [v];
+  },
+  /** Replaces all links with a single game. */
+  set: (kind: string, id: string, game: GameSummary) => save({ ...load(), [`${kind}:${id}`]: [{ slug: game.slug, title: game.title }] }),
+  add: (kind: string, id: string, game: GameSummary) => {
+    const list = links.all(kind, id).filter((l) => l.slug !== game.slug);
+    save({ ...load(), [`${kind}:${id}`]: [...list, { slug: game.slug, title: game.title }] });
+  },
+  /** Removes one game, or every link when no slug is given. */
+  remove: (kind: string, id: string, slug?: string) => {
     const all = load();
-    delete all[`${kind}:${id}`];
-    localStorage.setItem(KEY, JSON.stringify(all));
+    const rest = slug ? links.all(kind, id).filter((l) => l.slug !== slug) : [];
+    if (rest.length) all[`${kind}:${id}`] = rest;
+    else delete all[`${kind}:${id}`];
+    save(all);
   },
 };
 
@@ -26,7 +40,7 @@ const norm = (s: string): string => s.toLowerCase().replace(/[®™©]/g, '').re
 
 /** Finds the catalogue game for a library entry: a manual link first, then the Steam id, then the best title match. */
 export const findMatch = async (kind: string, id: string, title: string, nonsteam: boolean): Promise<GameSummary | null> => {
-  const manual = links.get(kind, id);
+  const manual = links.all(kind, id)[0];
   if (manual) {
     const hit = (await api.searchGames(manual.title, 1, 10)).games.find((g) => g.slug === manual.slug);
     return hit ?? ({ slug: manual.slug, title: manual.title, rating: null, reportCount: 0 } as GameSummary);

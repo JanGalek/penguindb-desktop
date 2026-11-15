@@ -25,6 +25,8 @@ const currentCard = (current: CurrentSetup): string => {
   </div>`;
 };
 
+const chosen: Record<string, string> = {};
+
 export const launcherGameView: View = async (root, [kind, id]) => {
   root.innerHTML = `<a href="#/launchers" class="btn btn-ghost btn-sm mb-5">‹ Launchers</a><div id="detail">${spinner}</div>`;
   const box = root.querySelector<HTMLElement>('#detail')!;
@@ -34,6 +36,7 @@ export const launcherGameView: View = async (root, [kind, id]) => {
   let current: CurrentSetup = { raw: null, env: [], wrappers: [], args: '' };
   let match: GameSummary | null = null;
   let detail: GameDetail | null = null;
+  let linked: GameDetail[] = [];
   try {
     launcher = (await scanLaunchers()).find((l) => l.kind === kind);
     game = launcher?.games.find((g) => g.id === id);
@@ -46,8 +49,11 @@ export const launcherGameView: View = async (root, [kind, id]) => {
       findMatch(kind, id, game.title, !!game.nonsteam).catch(() => null),
     ]);
     current = cur;
-    match = hit;
-    detail = hit ? await api.game(hit.slug).catch(() => null) : null;
+    const slugs = links.all(kind, id).map((l) => l.slug);
+    if (!slugs.length && hit) slugs.push(hit.slug);
+    linked = (await Promise.all(slugs.map((s) => api.game(s).catch(() => null)))).filter((d): d is GameDetail => !!d);
+    detail = linked.find((d) => d.slug === chosen[`${kind}:${id}`]) ?? linked[0] ?? null;
+    match = detail ?? hit;
   } catch (err) {
     box.innerHTML = errorBox(String(err));
     return;
@@ -71,8 +77,8 @@ export const launcherGameView: View = async (root, [kind, id]) => {
         <p class="font-mono text-xs text-gray-500">${esc(g.id)}</p>
         <div class="flex flex-wrap items-center gap-3">
           ${match ? `<a href="#/games/${esc(match.slug)}" class="inline-flex items-center gap-2 text-sm text-violet-300 hover:text-violet-200">${ratingBadge(match.rating)} <span>${match.reportCount} reports on PenguinDB ›</span></a>` : '<span class="text-sm text-gray-500">Not in the PenguinDB database</span>'}
-          <button class="btn btn-ghost btn-sm" data-match>${match ? 'Change match' : 'Match manually'}</button>
-          ${links.get(kind, id) ? '<button class="btn btn-ghost btn-sm" data-unmatch>Unlink</button>' : ''}
+          ${g.nonsteam ? '' : `<button class="btn btn-ghost btn-sm" data-match>${match ? 'Change match' : 'Match manually'}</button>`}
+          ${!g.nonsteam && links.all(kind, id).length ? '<button class="btn btn-ghost btn-sm" data-unmatch>Unlink</button>' : ''}
         </div>
         <div class="flex gap-2">
           ${match && settings.get().token ? '<button class="btn btn-ghost" data-report>✎ Report</button>' : ''}
@@ -80,6 +86,15 @@ export const launcherGameView: View = async (root, [kind, id]) => {
         </div>
       </div>
     </div>
+    ${g.nonsteam || linked.length > 1 ? `<section class="card mb-5 space-y-3 p-5">
+      <div class="flex items-center justify-between"><h2 class="eyebrow">Games in this entry</h2><button class="btn btn-ghost btn-sm" data-add>+ Add game</button></div>
+      ${linked.length ? `<ul class="space-y-2">${linked.map((d) => `<li class="flex items-center gap-3 rounded-xl border p-2 ${d.slug === detail?.slug ? 'border-violet-400/60 bg-violet-500/10' : 'border-white/10 bg-white/[0.03]'}">
+        ${d.cover ? `<img src="${esc(d.cover)}" alt="" referrerpolicy="no-referrer" class="h-12 w-9 rounded object-cover">` : ''}
+        <button class="min-w-0 flex-1 truncate text-left text-sm text-gray-100 hover:text-white" data-show="${esc(d.slug)}">${esc(d.title)}</button>
+        ${ratingBadge(d.rating)}
+        ${settings.get().token ? `<button class="btn btn-ghost btn-sm" data-report-slug="${esc(d.slug)}">✎ Report</button>` : ''}
+        <button class="btn btn-ghost btn-sm" data-remove-link="${esc(d.slug)}" aria-label="Remove">✕</button></li>`).join('')}</ul>` : '<p class="text-sm text-gray-500">Link every game you start from this entry, for example all Battle.net titles.</p>'}
+    </section>` : ''}
     <div class="grid gap-5 lg:grid-cols-2">
       <section class="card space-y-4 p-5">
         <div class="flex items-center justify-between"><h2 class="eyebrow">Current settings</h2>
@@ -142,6 +157,28 @@ export const launcherGameView: View = async (root, [kind, id]) => {
       if (picked) {
         links.set(kind, id, picked);
         launcherGameView(root, [kind, id]);
+      }
+    } else if (el.closest('[data-add]')) {
+      const picked = await pickGame('', 'Add a game to this entry');
+      if (picked) {
+        links.add(kind, id, picked);
+        chosen[`${kind}:${id}`] = picked.slug;
+        launcherGameView(root, [kind, id]);
+      }
+    } else if (el.closest('[data-show]')) {
+      chosen[`${kind}:${id}`] = el.closest<HTMLElement>('[data-show]')!.dataset.show!;
+      launcherGameView(root, [kind, id]);
+    } else if (el.closest('[data-remove-link]')) {
+      links.remove(kind, id, el.closest<HTMLElement>('[data-remove-link]')!.dataset.removeLink);
+      launcherGameView(root, [kind, id]);
+    } else if (el.closest('[data-report-slug]')) {
+      const d = linked.find((x) => x.slug === el.closest<HTMLElement>('[data-report-slug]')!.dataset.reportSlug);
+      if (d) {
+        try {
+          openReportDialog({ slug: d.slug, title: d.title, launcher: kind, launchArgs: current.raw || (!isEmptySetup(current) ? steamLaunchOptions(profileFromCurrent(current)) : profile() ? steamLaunchOptions(profile()!) : ''), system: await system.info(), platforms: d.platforms });
+        } catch (err) {
+          toast(String(err), 'err', 8000);
+        }
       }
     } else if (el.closest('[data-unmatch]')) {
       links.remove(kind, id);

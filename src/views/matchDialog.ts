@@ -2,13 +2,13 @@ import { api, GameSummary } from '../api';
 import { esc, makeDraggable, ratingBadge } from '../ui';
 
 /** Lets the user search the catalogue and pick the game a library entry belongs to. */
-export const pickGame = (initial: string): Promise<GameSummary | null> =>
+export const pickGame = (initial: string, heading = 'Match with PenguinDB'): Promise<GameSummary | null> =>
   new Promise((resolve) => {
     const dialog = document.createElement('dialog');
     dialog.className = 'report-dialog';
     dialog.innerHTML = `
       <div class="space-y-4 p-6">
-        <header data-drag class="flex cursor-move items-center justify-between gap-4"><h2 class="page-title !text-xl">Match with PenguinDB</h2>
+        <header data-drag class="flex cursor-move items-center justify-between gap-4"><h2 class="page-title !text-xl">${esc(heading)}</h2>
           <button type="button" class="wbtn" data-close aria-label="Close">✕</button></header>
         <input class="field" data-q placeholder="Search the catalogue…" value="${esc(initial)}">
         <ul data-results class="max-h-80 space-y-1 overflow-y-auto"></ul>
