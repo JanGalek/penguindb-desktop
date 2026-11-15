@@ -3,12 +3,13 @@ import { api, auth, feedback, system } from '../api';
 import { getVersion } from '@tauri-apps/api/app';
 import { tail } from '../log';
 import { settings } from '../settings';
-import { esc, pageHeader, toast } from '../ui';
+import { DRAFT_KEY, esc, pageHeader, toast } from '../ui';
 import type { View } from './types';
 
 export const settingsView: View = (root) => {
   const render = () => {
     const s = settings.get();
+    const draft = sessionStorage.getItem(DRAFT_KEY) ?? '';
     root.innerHTML = `${pageHeader('Settings', 'Your PenguinDB account and local data.')}
       <div class="grid max-w-4xl gap-5 lg:grid-cols-2">
         ${import.meta.env.DEV ? `<form id="server" class="card space-y-4 p-5">
@@ -37,7 +38,7 @@ export const settingsView: View = (root) => {
           <h2 class="eyebrow">Report a problem</h2>
           <div class="grid gap-3 sm:grid-cols-[12rem_1fr]">
             <select name="type" class="field"><option value="bug">Bug in the app</option><option value="other">Other</option></select>
-            <textarea name="message" required minlength="10" maxlength="1500" rows="4" class="field" placeholder="What happened? What did you expect?"></textarea>
+            <textarea name="message" required minlength="10" maxlength="1500" rows="4" class="field" placeholder="What happened? What did you expect?">${esc(draft)}</textarea>
           </div>
           <label class="flex items-center gap-2 text-sm text-gray-400"><input type="checkbox" name="diag" checked> Attach app version, system info and recent app log</label>
           <div class="flex items-center gap-3"><button class="btn btn-primary">Send report</button><span id="fb-status" class="text-sm"></span></div>
@@ -48,6 +49,11 @@ export const settingsView: View = (root) => {
           <div class="flex items-center gap-3"><button id="clear-cache" class="btn btn-ghost">Clear cache</button><span id="cache-info" class="text-sm text-gray-500"></span></div>
         </section>
       </div>`;
+    if (draft) {
+      const box = root.querySelector<HTMLElement>('#feedback');
+      box?.scrollIntoView({ block: 'center' });
+      box?.querySelector('textarea')?.focus();
+    }
     root.querySelector<HTMLFormElement>('#feedback')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const form = e.currentTarget as HTMLFormElement;
@@ -64,6 +70,8 @@ export const settingsView: View = (root) => {
         }
         await feedback.send(data.get('type') === 'other' ? 'other' : 'bug', message);
         form.reset();
+        form.querySelector('textarea')!.value = '';
+        sessionStorage.removeItem(DRAFT_KEY);
         toast('Thanks, your report was sent.');
       } catch (err) {
         toast(String(err), 'err');

@@ -1,3 +1,4 @@
+import { settings } from './settings';
 export const esc = (value: unknown): string =>
   String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -18,7 +19,11 @@ export const ratingBadge = (rating: string | null): string => {
 };
 
 export const errorBox = (message: string): string =>
-  `<div class="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300">${esc(message)}</div>`;
+  `<div class="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300">${esc(message)}${
+    settings.get().token ? `<div class="mt-3"><button class="btn btn-ghost" data-report-error="${esc(message)}">Report this error</button></div>` : ''
+  }</div>`;
+
+export const DRAFT_KEY = 'penguindb.draft';
 
 export const spinner = '<div class="grid gap-3 py-2"><div class="skeleton h-16"></div><div class="skeleton h-16"></div><div class="skeleton h-16"></div></div>';
 

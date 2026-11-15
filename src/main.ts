@@ -3,7 +3,7 @@ import { installLog } from './log';
 
 installLog();
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { errorBox, esc } from './ui';
+import { DRAFT_KEY, errorBox, esc } from './ui';
 import { mountUpdater } from './updater';
 import { environmentView, homeView, installView, gameView, launcherGameView, gamesView, launchersView, runnersView, settingsView, View } from './views';
 
@@ -57,6 +57,14 @@ document.querySelector('.titlebar')!.addEventListener('dblclick', (e) => {
 });
 
 const root = document.getElementById('view')!;
+
+document.addEventListener('click', (e) => {
+  const message = (e.target as HTMLElement).closest<HTMLElement>('[data-report-error]')?.dataset.reportError;
+  if (message === undefined) return;
+  sessionStorage.setItem(DRAFT_KEY, `Error shown in the app (${location.hash || '#/home'}):\n${message}`);
+  if (location.hash === '#/settings') void route();
+  else location.hash = '#/settings';
+});
 
 async function route(): Promise<void> {
   const [section = 'home', ...params] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
