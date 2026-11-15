@@ -6,3 +6,4 @@ export { runnersView } from './runners';
 export { settingsView } from './settings';
 export { launcherGameView } from './launcherGame';
 export { homeView } from './home';
+export { installView } from './install';

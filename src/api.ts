@@ -218,3 +218,10 @@ export const auth = {
   logout: () => post<unknown>('/auth/logout', {}),
   me: () => get<{ id: string; username: string; libraryCounts?: Record<string, number> }>('/me', 0),
 };
+
+export interface InstallRequest { installer: string; runnerDir: string; proton: boolean; folder: string; env: [string, string][] }
+export interface InstallPlan { runnerCommand: string; env: [string, string][]; driveC: string; folder: string }
+
+export const installer = {
+  run: (request: InstallRequest) => invoke<{ plan: InstallPlan; exitCode: number | null }>('run_installer', { request }),
+};

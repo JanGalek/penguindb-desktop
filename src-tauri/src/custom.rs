@@ -7,6 +7,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+const PREFIX_VARS: [&str; 3] = ["WINEPREFIX", "STEAM_COMPAT_DATA_PATH", "STEAM_COMPAT_CLIENT_INSTALL_PATH"];
+
 pub const PREFIX: &str = "custom-";
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -177,7 +179,10 @@ pub async fn apply_custom(launcher: String, setup: Setup) -> Result<String, Stri
         let mut list = load();
         let g = game_of(&mut list, &launcher, &setup.id)?;
         let title = g.title.clone();
-        g.env = setup.env;
+        // The prefix variables make the game start at all, so a profile never drops them.
+        let mut env: Vec<(String, String)> = g.env.iter().filter(|(k, _)| PREFIX_VARS.contains(&k.as_str()) && !setup.env.iter().any(|(n, _)| n == k)).cloned().collect();
+        env.extend(setup.env);
+        g.env = env;
         g.wrappers = setup.wrappers;
         g.args = setup.args;
         store(&list)?;

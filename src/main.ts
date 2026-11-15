@@ -1,12 +1,13 @@
 import './styles.css';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { errorBox, esc } from './ui';
-import { environmentView, homeView, gameView, launcherGameView, gamesView, launchersView, runnersView, settingsView, View } from './views';
+import { environmentView, homeView, installView, gameView, launcherGameView, gamesView, launchersView, runnersView, settingsView, View } from './views';
 
 const nav = [
   { path: 'home', label: 'Home', icon: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10', view: homeView },
   { path: 'games', label: 'Games', icon: 'M6 12h4m-2-2v4m7-1h.01M18 11h.01M17.3 5H6.7a4 4 0 0 0-3.9 3.1l-1.6 7A3 3 0 0 0 4.1 19c.8 0 1.5-.4 2-1l1.2-1.5h9.4L18 18c.5.6 1.2 1 2 1a3 3 0 0 0 2.9-3.9l-1.6-7A4 4 0 0 0 17.3 5z', view: gamesView },
   { path: 'launchers', label: 'Launchers', icon: 'M4.5 16.5c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.2 2.2 0 0 0-2.9-.1zM12 15l-3-3a22 22 0 0 1 2-3.9A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22 22 0 0 1-4 2z', view: launchersView },
+  { path: 'install', label: 'Install', icon: 'M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3', view: installView },
   { path: 'runners', label: 'Runners', icon: 'M5 3l14 9-14 9V3z', view: runnersView },
   { path: 'environment', label: 'Environment', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2-1.2L14.7 3h-4l-.4 2.6a7.6 7.6 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5a7.4 7.4 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9c.6.5 1.3.9 2 1.200l.4 2.6h4l.4-2.6c.7-.3 1.4-.7 2-1.200l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.200z', view: environmentView },
   { path: 'settings', label: 'Settings', icon: 'M4 6h16M4 12h16M4 18h16', view: settingsView },

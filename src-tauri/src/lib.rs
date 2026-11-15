@@ -1,6 +1,7 @@
 mod api;
 mod apply;
 mod custom;
+mod installer;
 mod system;
 mod vdf;
 mod launchers;
@@ -18,6 +19,7 @@ pub fn run() {
             apply::apply_heroic,
             apply::launch_game,
             custom::custom_list,
+            installer::run_installer,
             custom::custom_save,
             custom::custom_delete,
             custom::apply_custom,
