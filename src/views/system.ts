@@ -139,7 +139,7 @@ export const systemView: View = async (root) => {
         <p class="text-sm text-gray-400">${same ? `This computer is already saved as <b class="text-white">${esc(same.name)}</b>${same.default ? ' (default)' : ''}; you can still add another entry.` : 'Reports can then be prefilled with this system.'}</p>
         <input name="name" required maxlength="60" class="field" value="${esc(settings.get().username ? `${settings.get().username}'s PC` : 'My PC')}">
         <select name="kind" class="field">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-        <div class="flex items-center gap-3"><button class="btn btn-primary">Create system</button>${saved.length ? `<span class="text-sm text-gray-500">${saved.length} already saved</span>` : ''}</div>
+        <div class="flex items-center gap-3"><button class="btn btn-primary">Create system</button><button type="button" id="open-profile" class="btn btn-ghost">Manage on the website</button>${saved.length ? `<span class="text-sm text-gray-500">${saved.length} already saved</span>` : ''}</div>
       </form>` : `<section class="card space-y-3 p-5"><h2 class="eyebrow">Use it on the website</h2>
         <p class="text-sm text-gray-400">Sign in under Settings to save this system directly, or copy the text below and paste it into the system assistant on the website.</p></section>`}
       ${signedIn ? '<section id="saved" class="space-y-3 lg:col-span-2"></section>' : ''}
@@ -155,6 +155,7 @@ export const systemView: View = async (root) => {
   root.querySelector('#copy')!.addEventListener('click', () => {
     void navigator.clipboard.writeText(text).then(() => toast('Copied to the clipboard.'), () => toast('Copy failed.', 'err'));
   });
+  root.querySelector('#open-profile')?.addEventListener('click', () => void system.openUrl(url));
   root.querySelector('#open')!.addEventListener('click', () => void system.openUrl(url));
 
   root.querySelector<HTMLFormElement>('#save')?.addEventListener('submit', async (e) => {
