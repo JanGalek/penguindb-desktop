@@ -1,7 +1,7 @@
 import { api, GameSummary } from '../api';
 import { parseLaunchOptions } from '../env';
 import { profiles } from '../profiles';
-import { gameInfo, wireExternalLinks } from './gameInfo';
+import { gameInfo, wireExternalLinks, wireRequirementChecks } from './gameInfo';
 import { errorBox, esc, pageHeader, ratingBadge, spinner } from '../ui';
 import type { View } from './types';
 
@@ -85,6 +85,7 @@ export const gameView: View = async (root, [slug]) => {
           ${r.notes ? `<p class="mt-2 whitespace-pre-line text-sm text-gray-300">${esc(r.notes)}</p>` : ''}
         </article>`).join('') : '<p class="text-sm text-gray-500">No reports yet.</p>'}</div>`;
     wireExternalLinks(box);
+    void wireRequirementChecks(box, game.slug);
     box.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-import]');
       const report = btn && reports.find((r) => r.id === btn.dataset.import);

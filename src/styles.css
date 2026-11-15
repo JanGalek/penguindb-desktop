@@ -105,3 +105,10 @@ select.field option { background: #0f1424; color: #e5e7eb; }
 
 .report-dialog { width: min(42rem, 94vw); max-height: 90vh; overflow-y: auto; border-radius: 1.25rem; border: 1px solid rgb(255 255 255 / 0.1); background: #12101c; color: #e5e7eb; padding: 0; }
 .report-dialog::backdrop { background: rgb(0 0 0 / 0.6); backdrop-filter: blur(4px); }
+
+.choice { cursor: pointer; }
+.choice-body { display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; border-radius: .75rem; border: 1px solid rgb(255 255 255 / .1); background: rgb(255 255 255 / .03); color: #d1d5db; transition: all .15s; }
+.choice:hover .choice-body { border-color: rgb(167 139 250 / .5); }
+.choice input:checked + .choice-body { border-color: #a78bfa; background: rgb(139 92 246 / .15); color: #fff; }
+.chip { border-radius: 9999px; border: 1px solid rgb(255 255 255 / .12); padding: .15rem .65rem; font-size: .75rem; color: #c4b5fd; }
+.chip:hover { background: rgb(139 92 246 / .15); }

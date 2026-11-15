@@ -4,7 +4,7 @@ import { CurrentSetup, envLines, isEmptySetup, launcherSetup, mergeProfile, prof
 import { steamOptionsFor } from '../merge';
 import { assignments, profiles } from '../profiles';
 import { settings } from '../settings';
-import { gameInfo, wireExternalLinks } from './gameInfo';
+import { gameInfo, wireExternalLinks, wireRequirementChecks } from './gameInfo';
 import { openReportDialog } from './reportForm';
 import { errorBox, esc, ratingBadge, spinner, toast } from '../ui';
 import type { View } from './types';
@@ -106,6 +106,7 @@ export const launcherGameView: View = async (root, [kind, id]) => {
     </div>
     ${detail ? `<div class="mt-5">${gameInfo(detail)}</div>` : ''}`;
   wireExternalLinks(box);
+  if (detail) void wireRequirementChecks(box, detail.slug);
 
   const q = <T extends HTMLElement>(sel: string) => box.querySelector<T>(sel)!;
   const profile = () => profiles.load().find((p) => p.id === selected);
@@ -142,7 +143,7 @@ export const launcherGameView: View = async (root, [kind, id]) => {
       }
     } else if (el.closest('[data-report]') && match) {
       try {
-        openReportDialog({ slug: match.slug, title, launcher: kind, launchArgs: current.raw ?? '', system: await system.info() });
+        openReportDialog({ slug: match.slug, title, launcher: kind, launchArgs: current.raw ?? '', system: await system.info(), platforms: detail?.platforms });
       } catch (err) {
         toast(String(err), 'err', 8000);
       }

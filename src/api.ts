@@ -36,8 +36,18 @@ export interface GameDetail extends GameSummary {
   engines: string[];
   website: string | null;
   protonTier: string | null;
-  requirements: Record<string, Record<string, Record<string, string>>> | null;
+  protonReports: number | null;
+  requirements: { source: string; platforms: Record<string, Record<string, Record<string, string>>> } | null;
   url: string;
+}
+
+export type Checks = Record<string, Record<string, { ram: boolean | null; cpu: boolean | null; gpu: boolean | null }>>;
+
+export interface ReportOptions {
+  launchers: { value: string; label: string }[];
+  runners: { name: string; versions: string[]; recommended: boolean }[];
+  survey: Record<'starts' | 'tweaks' | 'impact' | 'performance' | 'issues', Record<string, string>>;
+  system: Record<'cpuVendors' | 'gpuVendors' | 'architectures' | 'displayServers', Record<string, string>>;
 }
 
 export interface Report {
@@ -91,8 +101,10 @@ const get = async <T>(path: string, ttl = cache.ttl): Promise<T> => {
 const post = <T>(path: string, body: unknown, token = settings.get().token): Promise<T> => invoke<T>('api_post', { base: settings.get().apiUrl, path, token, body });
 
 export const api = {
-  searchGames: (q: string, page = 1, perPage = 24) =>
-    get<SearchResult>(`/games?q=${encodeURIComponent(q)}&page=${page}&perPage=${perPage}`),
+  searchGames: (q: string, page = 1, perPage = 24, sort = '') =>
+    get<SearchResult>(`/games?q=${encodeURIComponent(q)}&page=${page}&perPage=${perPage}${sort ? `&sort=${sort}` : ''}`),
+  reportOptions: () => get<ReportOptions>('/report-options'),
+  checkRequirements: (slug: string, system: unknown) => post<{ checks: Checks }>(`/games/${encodeURIComponent(slug)}/requirements-check`, { system }),
   ping: () => get<SearchResult>('/games?perPage=1', 0),
   game: (slug: string) => get<GameDetail>(`/games/${encodeURIComponent(slug)}`),
   lookup: (launcher: string, id: string) =>

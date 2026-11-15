@@ -34,13 +34,13 @@ export const homeView: View = async (root) => {
       ${tile('#/environment', 'Environment', 'Build env variable profiles and toggle performance features.', '⚙')}
       ${tile('#/games', 'Compatibility reports', 'Read reports from the community and add your own.', '📝')}
     </div>
-    <h2 class="eyebrow mb-3">From the catalogue</h2>
+    <h2 class="eyebrow mb-3">Most reported games</h2>
     <div id="catalogue">${spinner}</div>`;
 
   const stats = root.querySelector<HTMLElement>('#stats')!;
   const catalogue = root.querySelector<HTMLElement>('#catalogue')!;
 
-  const [launchers, catalog] = await Promise.allSettled([scanLaunchers(), api.searchGames('', 1, 6)]);
+  const [launchers, catalog] = await Promise.allSettled([scanLaunchers(), api.searchGames('', 1, 6, 'popular')]);
 
   const libs: LauncherInfo[] = launchers.status === 'fulfilled' ? launchers.value : [];
   const found = libs.filter((l) => l.root);

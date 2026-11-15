@@ -11,9 +11,10 @@ const tiers: Record<string, string> = {
 };
 
 export const ratingBadge = (rating: string | null): string => {
-  const key = (rating ?? '').toLowerCase();
+  const raw = (rating ?? '').toLowerCase();
+  const key = raw === 'broken' ? 'borked' : raw;
   const cls = tiers[key] ?? 'text-gray-400 border-gray-700 bg-gray-800/50';
-  return `<span class="inline-block whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${cls}">${esc(rating ?? 'No reports')}</span>`;
+  return `<span class="inline-block whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${cls}">${esc(key || 'No reports')}</span>`;
 };
 
 export const errorBox = (message: string): string =>
