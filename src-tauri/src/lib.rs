@@ -15,6 +15,7 @@ pub fn run() {
             apply::launch_game,
             apply::read_setup,
             system::system_info,
+            system::open_url,
             runners::list_runners,
             runners::install_runner,
             runners::remove_runner

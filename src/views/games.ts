@@ -1,10 +1,11 @@
 import { api, GameSummary } from '../api';
 import { parseLaunchOptions } from '../env';
 import { profiles } from '../profiles';
+import { gameInfo, wireExternalLinks } from './gameInfo';
 import { errorBox, esc, pageHeader, ratingBadge, spinner } from '../ui';
 import type { View } from './types';
 
-const card = (g: GameSummary): string => `
+export const gameCard = (g: GameSummary): string => `
   <a href="#/games/${esc(g.slug)}" class="card card-hover group flex flex-col overflow-hidden">
     <div class="aspect-[3/4] bg-dark-800">
       ${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy" class="h-full w-full object-cover transition-transform group-hover:scale-[1.03]">` : ''}
@@ -34,7 +35,7 @@ export const gamesView: View = async (root) => {
       const data = await api.searchGames(input.value.trim(), page);
       if (mine !== seq) return;
       results.innerHTML = data.games.length
-        ? `<div class="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-4">${data.games.map(card).join('')}</div>`
+        ? `<div class="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-4">${data.games.map(gameCard).join('')}</div>`
         : '<p class="py-10 text-center text-sm text-gray-500">No games found.</p>';
       pager.innerHTML = data.pages > 1
         ? `<button class="btn btn-ghost" data-go="-1" ${page <= 1 ? 'disabled' : ''}>‹ Previous</button>
@@ -73,6 +74,7 @@ export const gameView: View = async (root, [slug]) => {
           <div class="flex flex-wrap gap-2">${game.launchers.map((l) => `<span class="rounded-lg border border-dark-600 bg-dark-800 px-2.5 py-1 font-mono text-xs text-gray-300">${esc(l.type)} · ${esc(l.appId)}</span>`).join('')}</div>
         </div>
       </div>
+      <div class="mb-7">${gameInfo(game)}</div>
       <h2 class="eyebrow mb-3">Reports</h2>
       <div class="space-y-3">${reports.length ? reports.map((r) => `
         <article class="card p-4">
@@ -82,6 +84,7 @@ export const gameView: View = async (root, [slug]) => {
           ${r.launchArgs ? `<div class="mt-2 flex items-center gap-2"><code class="min-w-0 flex-1 truncate rounded-lg bg-dark-900 px-2.5 py-1.5 font-mono text-xs text-gray-300">${esc(String(r.launchArgs))}</code><button class="btn btn-primary btn-sm" data-import="${esc(r.id)}">Import as profile</button></div>` : ''}
           ${r.notes ? `<p class="mt-2 whitespace-pre-line text-sm text-gray-300">${esc(r.notes)}</p>` : ''}
         </article>`).join('') : '<p class="text-sm text-gray-500">No reports yet.</p>'}</div>`;
+    wireExternalLinks(box);
     box.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-import]');
       const report = btn && reports.find((r) => r.id === btn.dataset.import);

@@ -22,6 +22,21 @@ export interface SearchResult {
 
 export interface GameDetail extends GameSummary {
   launchers: { type: string; appId: string }[];
+  score: number | null;
+  summary: string | null;
+  storyline: string | null;
+  releaseDate: string | null;
+  genres: string[];
+  themes: string[];
+  modes: string[];
+  platforms: string[];
+  developers: string[];
+  publishers: string[];
+  engines: string[];
+  website: string | null;
+  protonTier: string | null;
+  requirements: Record<string, Record<string, Record<string, string>>> | null;
+  url: string;
 }
 
 export interface Report {
@@ -123,7 +138,7 @@ export interface SystemInfo {
   driverVersion: string; desktop: string; displayServer: string; architecture: string; ramGb: number;
 }
 
-export const system = { info: () => invoke<SystemInfo>('system_info') };
+export const system = { info: () => invoke<SystemInfo>('system_info'), openUrl: (url: string) => invoke<void>('open_url', { url }) };
 
 export const reports = {
   submit: (slug: string, body: unknown) => post<{ id: string }>(`/games/${encodeURIComponent(slug)}/reports`, body),

@@ -1,9 +1,10 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { api, apply, system, GameSummary, LauncherInfo, LibraryGame, scanLaunchers } from '../api';
+import { api, apply, GameDetail, system, GameSummary, LauncherInfo, LibraryGame, scanLaunchers } from '../api';
 import { CurrentSetup, envLines, isEmptySetup, launcherSetup, mergeProfile, profileFromCurrent, steamLaunchOptions } from '../env';
 import { steamOptionsFor } from '../merge';
 import { assignments, profiles } from '../profiles';
 import { settings } from '../settings';
+import { gameInfo, wireExternalLinks } from './gameInfo';
 import { openReportDialog } from './reportForm';
 import { errorBox, esc, ratingBadge, spinner, toast } from '../ui';
 import type { View } from './types';
@@ -30,6 +31,7 @@ export const launcherGameView: View = async (root, [kind, id]) => {
   let game: LibraryGame | undefined;
   let current: CurrentSetup = { raw: null, env: [], wrappers: [], args: '' };
   let match: GameSummary | null = null;
+  let detail: GameDetail | null = null;
   try {
     launcher = (await scanLaunchers()).find((l) => l.kind === kind);
     game = launcher?.games.find((g) => g.id === id);
@@ -54,6 +56,7 @@ export const launcherGameView: View = async (root, [kind, id]) => {
     ]);
     current = cur;
     match = hit;
+    detail = hit ? await api.game(hit.slug).catch(() => null) : null;
   } catch (err) {
     box.innerHTML = errorBox(String(err));
     return;
@@ -100,7 +103,9 @@ export const launcherGameView: View = async (root, [kind, id]) => {
         </div>
         <p class="text-xs text-gray-500">The profile is merged with the current settings: its variables win, everything else is kept. A backup of the original file is saved next to it.</p>
       </section>
-    </div>`;
+    </div>
+    ${detail ? `<div class="mt-5">${gameInfo(detail)}</div>` : ''}`;
+  wireExternalLinks(box);
 
   const q = <T extends HTMLElement>(sel: string) => box.querySelector<T>(sel)!;
   const profile = () => profiles.load().find((p) => p.id === selected);

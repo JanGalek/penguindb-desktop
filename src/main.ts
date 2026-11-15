@@ -1,9 +1,10 @@
 import './styles.css';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { esc } from './ui';
-import { environmentView, gameView, launcherGameView, gamesView, launchersView, runnersView, settingsView, View } from './views';
+import { environmentView, homeView, gameView, launcherGameView, gamesView, launchersView, runnersView, settingsView, View } from './views';
 
 const nav = [
+  { path: 'home', label: 'Home', icon: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10', view: homeView },
   { path: 'games', label: 'Games', icon: 'M6 12h4m-2-2v4m7-1h.01M18 11h.01M17.3 5H6.7a4 4 0 0 0-3.9 3.1l-1.6 7A3 3 0 0 0 4.1 19c.8 0 1.5-.4 2-1l1.2-1.5h9.4L18 18c.5.6 1.2 1 2 1a3 3 0 0 0 2.9-3.9l-1.6-7A4 4 0 0 0 17.3 5z', view: gamesView },
   { path: 'launchers', label: 'Launchers', icon: 'M4.5 16.5c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.2 2.2 0 0 0-2.9-.1zM12 15l-3-3a22 22 0 0 1 2-3.9A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22 22 0 0 1-4 2z', view: launchersView },
   { path: 'runners', label: 'Runners', icon: 'M5 3l14 9-14 9V3z', view: runnersView },
@@ -24,7 +25,7 @@ app.innerHTML = `
   </header>
   <div class="flex min-h-0 flex-1">
   <aside class="m-3 mr-0 mt-3 flex w-60 shrink-0 flex-col rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3 backdrop-blur">
-    <a href="#/games" class="mb-5 flex items-center gap-3 px-2 py-2">
+    <a href="#/home" class="mb-5 flex items-center gap-3 px-2 py-2">
       <span class="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-violet-500 to-purple-700 text-xl shadow-lg shadow-purple-900/40">🐧</span>
       <span class="leading-tight"><span class="block text-base font-bold text-white">PenguinDB</span><span class="block text-[11px] text-gray-500">Desktop companion</span></span>
     </a>
@@ -53,7 +54,7 @@ document.querySelector('.titlebar')!.addEventListener('dblclick', (e) => {
 const root = document.getElementById('view')!;
 
 async function route(): Promise<void> {
-  const [section = 'games', ...params] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+  const [section = 'home', ...params] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   const item = nav.find((n) => n.path === section) ?? nav[0];
   const view: View = params.length && section === 'games' ? gameView : params.length > 1 && section === 'launchers' ? launcherGameView : item.view;
 
