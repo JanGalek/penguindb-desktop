@@ -1,6 +1,6 @@
 [package]
 name = "penguindb-desktop"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2021"
 authors = ["JanGalek <info@jangalek.dev>"]
 license = "MIT"
