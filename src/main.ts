@@ -1,6 +1,7 @@
 import './styles.css';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { errorBox, esc } from './ui';
+import { mountUpdater } from './updater';
 import { environmentView, homeView, installView, gameView, launcherGameView, gamesView, launchersView, runnersView, settingsView, View } from './views';
 
 const nav = [
@@ -36,7 +37,7 @@ app.innerHTML = `
         <span class="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-violet-400 opacity-0 transition-opacity" data-bar></span>
         <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${n.icon}"/></svg>${esc(n.label)}
       </a>`).join('')}</nav>
-    <p class="mt-auto px-3 text-xs text-gray-600">v0.1.0</p>
+    <div class="mt-auto px-3" id="updater"></div>
   </aside>
   <main id="view" class="min-w-0 flex-1 overflow-y-auto p-8"></main>
   </div>`;
@@ -74,5 +75,6 @@ async function route(): Promise<void> {
   }
 }
 
+void mountUpdater(document.getElementById('updater')!);
 window.addEventListener('hashchange', route);
 route();
