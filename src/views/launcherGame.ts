@@ -143,6 +143,7 @@ export const launcherGameView: View = async (root, [kind, id]) => {
     renderPreview();
   });
 
+  let heroicPaths = new Map<string, { name: string; path: string; proton: boolean }>();
   let reports: Awaited<ReturnType<typeof api.reports>>['reports'] = [];
   const loadReports = async (slug: string) => {
     const host = box.querySelector<HTMLElement>('[data-report-list]');
@@ -153,8 +154,10 @@ export const launcherGameView: View = async (root, [kind, id]) => {
       const dirs = await runners.list().catch(() => []);
       const have = dirs.flatMap((d) => d.runners.map((r) => norm(r.name)));
       const steamTools = kind === 'steam' && !game?.nonsteam ? dirs.filter((d) => d.launcher === 'steam' && d.kind === 'proton').flatMap((d) => d.runners.map((r) => r.name)) : [];
+      const heroicTools = kind === 'heroic' ? dirs.filter((d) => d.launcher === 'heroic' && (d.kind === 'proton' || d.kind === 'wine')).flatMap((d) => d.runners.map((r) => ({ name: r.name, path: r.path, proton: d.kind === 'proton' }))) : [];
+      heroicPaths = new Map(heroicTools.map((t) => [t.name, t]));
       const lutrisWine = kind === 'lutris' ? dirs.filter((d) => d.launcher === 'lutris' && d.kind === 'wine').flatMap((d) => d.runners.map((r) => r.name)) : [];
-      const folderFor = (name: string | null) => (name ? [...lutrisWine, ...steamTools].find((f) => norm(f) === norm(name)) : undefined);
+      const folderFor = (name: string | null) => (name ? [...lutrisWine, ...steamTools, ...heroicTools.map((t) => t.name)].find((f) => norm(f) === norm(name)) : undefined);
       const runnerChip = (name: string | null) => {
         if (!name) return '';
         const ok = have.some((h) => h === norm(name) || h.includes(norm(name)));
@@ -233,6 +236,10 @@ export const launcherGameView: View = async (root, [kind, id]) => {
             if (!confirm('Steam is running. Close Steam, set the compatibility tool and start it again?')) return;
             await apply.steam([{ appid: id, tool: folder }], true);
           }
+        } else if (kind === 'heroic') {
+          const tool = heroicPaths.get(folder);
+          if (!tool) throw new Error('Runner not found');
+          await apply.setHeroicRunner(id, tool.path, tool.proton);
         } else {
           await apply.setLutrisRunner(id, folder);
         }

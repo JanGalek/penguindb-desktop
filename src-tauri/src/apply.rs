@@ -430,6 +430,42 @@ pub fn launch_game(launcher: String, id: String, nonsteam: bool) -> Result<(), S
 }
 
 
+/// Selects the Wine or Proton build a Heroic game runs with; `dir` is the runner's folder, `proton` tells the two apart.
+#[tauri::command]
+pub async fn set_heroic_runner(id: String, dir: String, proton: bool) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use serde_json::{json, Value};
+        let (root, _) = find_heroic().ok_or("Heroic was not found")?;
+        if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
+            return Err("Invalid Heroic game id".into());
+        }
+        let dir = PathBuf::from(dir);
+        let name = dir.file_name().and_then(|n| n.to_str()).ok_or("Invalid runner folder")?.to_string();
+        let bin = if proton { dir.join("proton") } else { ["bin/wine64", "bin/wine"].iter().map(|b| dir.join(b)).find(|b| b.exists()).unwrap_or_else(|| dir.join("bin/wine")) };
+        if !bin.exists() {
+            return Err(format!("{} was not found", bin.display()));
+        }
+        let path = root.join("GamesConfig").join(format!("{id}.json"));
+        fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+        let mut doc: Value = match fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text).map_err(|e| format!("Invalid JSON in {}: {e}", path.display()))?,
+            Err(_) => json!({}),
+        };
+        let game = doc.as_object_mut().ok_or("Unexpected Heroic configuration layout")?.entry(id.clone()).or_insert_with(|| json!({}));
+        game.as_object_mut().ok_or("Unexpected Heroic configuration layout")?.insert(
+            "wineVersion".into(),
+            json!({ "bin": bin.display().to_string(), "name": format!("{} - {name}", if proton { "Proton" } else { "Wine" }), "type": if proton { "proton" } else { "wine" } }),
+        );
+        if path.exists() {
+            backup(&path);
+        }
+        write_atomic(&path, &serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?)?;
+        Ok(path.display().to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

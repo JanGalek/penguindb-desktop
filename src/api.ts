@@ -170,6 +170,7 @@ export const apply = {
   steam: (changes: { appid: string; options?: string; tool?: string }[], restart: boolean) => invoke<string>('apply_steam', { changes, restart }),
   lutris: (id: string, setup: LauncherSetup) => invoke<string>('apply_lutris', { setup: { id, ...setup } }),
   setLutrisRunner: (id: string, runner: string) => invoke<string>('set_lutris_runner', { id, runner }),
+  setHeroicRunner: (id: string, dir: string, proton: boolean) => invoke<string>('set_heroic_runner', { id, dir, proton }),
   readSetup: (launcher: string, id: string) => invoke<CurrentSetup>('read_setup', { launcher, id }),
   launch: (launcher: string, id: string, nonsteam: boolean) => invoke<void>('launch_game', { launcher, id, nonsteam }),
   heroic: (id: string, setup: LauncherSetup) => invoke<string>('apply_heroic', { setup: { id, ...setup } }),
