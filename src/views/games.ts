@@ -1,4 +1,6 @@
 import { api, GameSummary } from '../api';
+import { parseLaunchOptions } from '../env';
+import { profiles } from '../profiles';
 import { errorBox, esc, ratingBadge, spinner } from '../ui';
 import type { View } from './types';
 
@@ -80,8 +82,20 @@ export const gameView: View = async (root, [slug]) => {
           <div class="mb-2 flex flex-wrap items-center gap-2">${ratingBadge(r.rating)}
             <span class="text-sm text-gray-300">${esc(r.launcher ?? '')} ${r.runner ? '· ' + esc(r.runner) : ''}</span></div>
           <p class="text-xs text-gray-500">${[r.distro, r.gpu, r.driver].filter(Boolean).map(esc).join(' · ')}</p>
+          ${r.launchArgs ? `<div class="mt-2 flex items-center gap-2"><code class="min-w-0 flex-1 truncate rounded-lg bg-dark-900 px-2.5 py-1.5 font-mono text-xs text-gray-300">${esc(String(r.launchArgs))}</code><button class="btn btn-ghost !px-3 !py-1 text-xs" data-import="${esc(r.id)}">Import as profile</button></div>` : ''}
           ${r.notes ? `<p class="mt-2 whitespace-pre-line text-sm text-gray-300">${esc(r.notes)}</p>` : ''}
         </article>`).join('') : '<p class="text-sm text-gray-500">No reports yet.</p>'}</div>`;
+    box.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-import]');
+      const report = btn && reports.find((r) => r.id === btn.dataset.import);
+      if (!report?.launchArgs) return;
+      const list = profiles.load();
+      const p = parseLaunchOptions(String(report.launchArgs), `${game.title} (${report.runner ?? report.launcher ?? 'report'})`);
+      list.push(p);
+      profiles.save(list);
+      localStorage.setItem('penguindb.profile.selected', p.id);
+      location.hash = '#/environment';
+    });
   } catch (e) {
     box.innerHTML = errorBox(String(e));
   }

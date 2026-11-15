@@ -12,7 +12,9 @@ const outputs = (p: Profile): { id: string; label: string; hint: string; text: s
 export const environmentView: View = (root) => {
   const list = profiles.load();
   if (!list.length) profiles.create(list, 'Default');
-  let currentId = list[0].id;
+  const wanted = localStorage.getItem('penguindb.profile.selected');
+  localStorage.removeItem('penguindb.profile.selected');
+  let currentId = list.find((p) => p.id === wanted)?.id ?? list[0].id;
   const current = (): Profile => list.find((p) => p.id === currentId) ?? list[0];
   const persist = () => profiles.save(list);
 

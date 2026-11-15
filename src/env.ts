@@ -105,3 +105,65 @@ export const envLines = (profile: Profile): string => effectiveEnv(profile).map(
 
 /** Wrapper commands (GameMode, MangoHud, ...) for launchers with a separate command-prefix field. */
 export const wrapperCommand = (profile: Profile): string => active(profile).flatMap((t) => (t.wrapper ? [t.wrapper] : [])).join(' ');
+
+const tokenize = (input: string): string[] => {
+  const tokens: string[] = [];
+  let cur = '';
+  let quote: string | null = null;
+  let has = false;
+  for (let i = 0; i < input.length; i++) {
+    const c = input[i];
+    if (quote) {
+      if (c === quote) quote = null;
+      else if (c === '\\' && quote === '"' && i + 1 < input.length) cur += input[++i];
+      else cur += c;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      has = true;
+    } else if (/\s/.test(c)) {
+      if (cur || has) tokens.push(cur);
+      cur = '';
+      has = false;
+    } else cur += c;
+  }
+  if (cur || has) tokens.push(cur);
+  return tokens;
+};
+
+/** Turns a Steam-style launch string ("A=1 gamemoderun %command% -x") into a profile; known options become toggles. */
+export const parseLaunchOptions = (input: string, name = 'Imported'): Profile => {
+  const profile = newProfile(name);
+  const tokens = tokenize(input);
+  const cmd = tokens.indexOf('%command%');
+  const before = cmd === -1 ? tokens : tokens.slice(0, cmd);
+  const after = cmd === -1 ? [] : tokens.slice(cmd + 1);
+  const rest: string[] = [];
+  const vars: [string, string][] = [];
+  for (const t of before) {
+    const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s.exec(t);
+    if (m && rest.length === 0) vars.push([m[1], m[2]]);
+    else rest.push(t);
+  }
+  const used = new Set<number>();
+  for (const toggle of TOGGLES) {
+    if (toggle.wrapper && !toggle.env) {
+      const w = toggle.wrapper.split(' ');
+      const at = rest.findIndex((_, i) => w.every((p, j) => rest[i + j] === p));
+      if (at !== -1) {
+        w.forEach((_, j) => used.add(at + j));
+        profile.toggles.push(toggle.id);
+      }
+    }
+  }
+  for (const toggle of TOGGLES) {
+    if (!toggle.env) continue;
+    const entries = Object.entries(toggle.env);
+    if (entries.every(([k, v]) => vars.some(([vk, vv]) => vk === k && vv === v))) {
+      for (const [k] of entries) vars.splice(vars.findIndex(([vk]) => vk === k), 1);
+      profile.toggles.push(toggle.id);
+    }
+  }
+  profile.vars = vars.map(([key, value]) => ({ key, value, enabled: true }));
+  profile.args = [...rest.filter((_, i) => !used.has(i)), ...after].map((t) => (/\s/.test(t) ? shellQuote(t) : t)).join(' ');
+  return profile;
+};

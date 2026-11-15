@@ -29,6 +29,7 @@ export interface Report {
   launcher: string | null;
   runner: string | null;
   notes: string | null;
+  launchArgs: string | null;
   distro: string | null;
   [key: string]: unknown;
 }
