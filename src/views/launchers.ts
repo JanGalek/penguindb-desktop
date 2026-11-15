@@ -35,7 +35,7 @@ const gameCard = (l: LauncherInfo, g: LibraryGame): string => `
     <div class="flex flex-1 flex-col gap-2.5 p-3">
       <p class="title line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-snug text-white">${esc(g.title || (l.kind === 'steam' ? `Steam app ${g.id}` : g.id))}</p>
       <div class="result min-h-5 text-xs text-gray-500"></div>
-      ${g.installed && l.kind !== 'bottles' ? profileControls(l, g) : ''}
+      ${g.installed && l.kind !== 'bottles' ? `<button class="btn btn-play btn-sm" data-play>▶ Play</button>${profileControls(l, g)}` : ''}
     </div>
   </li>`;
 
@@ -216,6 +216,16 @@ export const launchersView: View = async (root) => {
     }
     const li = rowOf(el);
     if (!li) return;
+    if (el.closest('[data-play]')) {
+      const { launcher, id, nonsteam } = li.dataset as Record<string, string>;
+      try {
+        await apply.launch(launcher, id, nonsteam === 'true');
+        toast(`Starting ${li.dataset.title || id}…`);
+      } catch (err) {
+        toast(String(err), 'err', 8000);
+      }
+      return;
+    }
     const profile = profileOf(li);
     if (el.closest('[data-copy-profile]') && profile) {
       const btn = el.closest<HTMLElement>('[data-copy-profile]')!;

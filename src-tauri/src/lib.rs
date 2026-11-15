@@ -11,6 +11,7 @@ pub fn run() {
             apply::apply_steam,
             apply::apply_lutris,
             apply::apply_heroic,
+            apply::launch_game,
             runners::list_runners,
             runners::install_runner,
             runners::remove_runner

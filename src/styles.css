@@ -100,3 +100,5 @@ select.field option { background: #0f1424; color: #e5e7eb; }
 .wbtn { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: .6rem; color: #9ca3af; transition: background .15s, color .15s; }
 .wbtn:hover { background: rgba(255, 255, 255, .08); color: #fff; }
 .wbtn-close:hover { background: #ef4444; color: #fff; }
+.btn-play { background: rgba(16, 185, 129, .16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, .35); }
+.btn-play:hover:not(:disabled) { background: rgba(16, 185, 129, .28); color: #fff; }

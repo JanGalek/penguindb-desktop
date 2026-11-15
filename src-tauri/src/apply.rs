@@ -253,3 +253,29 @@ pub async fn apply_heroic(setup: Setup) -> Result<String, String> {
     .await
     .map_err(|e| e.to_string())?
 }
+/// Starts a game through its launcher's URL handler (the launcher opens itself if needed).
+#[tauri::command]
+pub fn launch_game(launcher: String, id: String, nonsteam: bool) -> Result<(), String> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')) {
+        return Err("Invalid game id".into());
+    }
+    let url = match launcher.as_str() {
+        "steam" if nonsteam => {
+            let appid: u64 = id.parse().map_err(|_| "Invalid shortcut id")?;
+            format!("steam://rungameid/{}", (appid << 32) | 0x0200_0000)
+        }
+        "steam" => format!("steam://rungameid/{id}"),
+        "lutris" => format!("lutris:rungame/{id}"),
+        "heroic" => format!("heroic://launch/{id}"),
+        _ => return Err("This launcher cannot start games from here".into()),
+    };
+    Command::new("xdg-open")
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Cannot start the game: {e}"))
+}
+
