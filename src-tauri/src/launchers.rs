@@ -7,6 +7,19 @@ use std::path::{Path, PathBuf};
 pub struct LibraryGame {
     pub id: String,
     pub title: String,
+    pub installed: bool,
+    pub cover: Option<String>,
+    pub nonsteam: bool,
+}
+
+impl LibraryGame {
+    fn new(id: String, title: String, installed: bool, cover: Option<String>) -> Self {
+        Self { id, title, installed, cover, nonsteam: false }
+    }
+}
+
+fn existing(candidates: impl IntoIterator<Item = PathBuf>) -> Option<String> {
+    candidates.into_iter().find(|p| p.is_file()).map(|p| p.display().to_string())
 }
 
 #[derive(Serialize)]
@@ -70,6 +83,7 @@ fn scan_steam() -> LauncherInfo {
         }
     }
 
+    let mut installed = std::collections::HashSet::new();
     for dir in libraries {
         let Ok(entries) = fs::read_dir(&dir) else { continue };
         for entry in entries.flatten() {
@@ -82,10 +96,67 @@ fn scan_steam() -> LauncherInfo {
             if STEAM_TOOLS.iter().any(|t| title.starts_with(t)) {
                 continue;
             }
-            info.games.push(LibraryGame { id, title });
+            installed.insert(id.clone());
+            info.games.push(LibraryGame::new(id.clone(), title, true, steam_cover(&root, &id)));
         }
     }
+
+    // Owned but not installed games are known only by id; the UI resolves their titles through the API.
+    let users = fs::read_dir(root.join("userdata")).map(|d| d.flatten().map(|e| e.path()).collect::<Vec<_>>()).unwrap_or_default();
+    let mut owned = std::collections::BTreeSet::new();
+    for user in &users {
+        for entry in fs::read_dir(user.join("config/librarycache")).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Some(id) = name.strip_suffix(".json").filter(|i| i.chars().all(|c| c.is_ascii_digit())) {
+                owned.insert(id.to_string());
+            }
+        }
+    }
+    for id in owned.iter().filter(|id| !installed.contains(*id)) {
+        info.games.push(LibraryGame::new(id.clone(), String::new(), false, steam_cover(&root, id)));
+    }
+
+    for user in &users {
+        let Ok(data) = fs::read(user.join("config/shortcuts.vdf")) else { continue };
+        for (appid, title) in parse_shortcuts(&data) {
+            let cover = existing(["png", "jpg", "jpeg", "webp"].map(|e| user.join(format!("config/grid/{appid}p.{e}"))));
+            let mut game = LibraryGame::new(appid.to_string(), title, true, cover);
+            game.nonsteam = true;
+            info.games.push(game);
+        }
+    }
+    info.games.sort_by_key(|a| a.title.to_lowercase());
     info
+}
+
+fn steam_cover(root: &Path, id: &str) -> Option<String> {
+    let dir = root.join("appcache/librarycache").join(id);
+    let mut candidates = vec![dir.join("library_600x900.jpg")];
+    for sub in fs::read_dir(&dir).into_iter().flatten().flatten().filter(|e| e.path().is_dir()) {
+        candidates.push(sub.path().join("library_600x900.jpg"));
+    }
+    candidates.push(dir.join("header.jpg"));
+    Some(existing(candidates).unwrap_or_else(|| format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/library_600x900.jpg")))
+}
+
+/// Extracts `(appid, AppName)` pairs from Steam's binary `shortcuts.vdf`.
+fn parse_shortcuts(data: &[u8]) -> Vec<(u32, String)> {
+    let find = |needle: &[u8], from: usize| data.get(from..).and_then(|d| d.windows(needle.len()).position(|w| w.eq_ignore_ascii_case(needle))).map(|i| i + from);
+    let mut out = vec![];
+    let mut pos = 0;
+    while let Some(i) = find(b"\x02appid\0", pos) {
+        let start = i + 7;
+        let Some(bytes) = data.get(start..start + 4) else { break };
+        let appid = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        let next = find(b"\x02appid\0", start + 4).unwrap_or(data.len());
+        if let Some(n) = find(b"\x01appname\0", start).filter(|n| *n < next) {
+            let from = n + 9;
+            let end = data[from..].iter().position(|b| *b == 0).map_or(data.len(), |e| from + e);
+            out.push((appid, String::from_utf8_lossy(&data[from..end]).into_owned()));
+        }
+        pos = next;
+    }
+    out
 }
 
 fn scan_lutris() -> LauncherInfo {
@@ -100,8 +171,12 @@ fn scan_lutris() -> LauncherInfo {
 
     let db = root.join("pga.db");
     let result = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY).and_then(|conn| {
-        let mut stmt = conn.prepare("SELECT slug, name FROM games WHERE installed = 1 ORDER BY name")?;
-        let rows = stmt.query_map([], |r| Ok(LibraryGame { id: r.get(0)?, title: r.get(1)? }))?;
+        let mut stmt = conn.prepare("SELECT slug, name, installed FROM games ORDER BY name")?;
+        let rows = stmt.query_map([], |r| {
+            let slug: String = r.get(0)?;
+            let cover = existing(["jpg", "png"].map(|e| root.join(format!("coverart/{slug}.{e}")))).or_else(|| existing(["jpg", "png"].map(|e| root.join(format!("banners/{slug}.{e}")))));
+            Ok(LibraryGame::new(slug, r.get(1)?, r.get::<_, Option<i64>>(2)?.unwrap_or(0) == 1, cover))
+        })?;
         rows.collect::<Result<Vec<_>, _>>()
     });
     match result {
@@ -122,30 +197,41 @@ fn scan_heroic() -> LauncherInfo {
     info.flatpak = is_flatpak;
 
     let read = |rel: &str| -> Option<serde_json::Value> { serde_json::from_str(&fs::read_to_string(root.join(rel)).ok()?).ok() };
-    let titles = |rel: &str| -> std::collections::HashMap<String, String> {
-        read(rel)
-            .and_then(|v| v.get("games").and_then(|g| g.as_array().cloned()))
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|g| Some((g.get("app_name")?.as_str()?.to_string(), g.get("title")?.as_str()?.to_string())))
-            .collect()
-    };
+    let str_of = |g: &serde_json::Value, key: &str| g.get(key).and_then(|v| v.as_str()).map(str::to_string);
 
+    let mut installed = std::collections::HashSet::new();
+    if let Some(epic) = read("legendaryConfig/legendary/installed.json").and_then(|v| v.as_object().cloned()) {
+        installed.extend(epic.keys().cloned());
+    }
+    if let Some(gog) = read("gog_store/installed.json").and_then(|v| v.get("installed").and_then(|i| i.as_array().cloned())) {
+        installed.extend(gog.iter().filter_map(|g| str_of(g, "appName")));
+    }
+
+    let mut seen = std::collections::HashSet::new();
+    for rel in ["store_cache/legendary_library.json", "store_cache/gog_library.json", "store_cache/nile_library.json", "gog_store/library.json", "sideload_apps/library.json"] {
+        let Some(value) = read(rel) else { continue };
+        let list = match &value {
+            serde_json::Value::Array(a) => a.clone(),
+            v => v.get("library").or_else(|| v.get("games")).and_then(|g| g.as_array().cloned()).unwrap_or_default(),
+        };
+        for g in list {
+            let (Some(id), Some(title)) = (str_of(&g, "app_name"), str_of(&g, "title")) else { continue };
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let is_installed = installed.contains(&id) || g.get("is_installed").and_then(|v| v.as_bool()).unwrap_or(false);
+            let cover = str_of(&g, "art_cover").or_else(|| str_of(&g, "art_square")).filter(|c| c.starts_with("http"));
+            info.games.push(LibraryGame::new(id, title, is_installed, cover));
+        }
+    }
+    // Installed games missing from the library cache are still listed.
     if let Some(epic) = read("legendaryConfig/legendary/installed.json").and_then(|v| v.as_object().cloned()) {
         for (id, game) in epic {
-            let title = game.get("title").and_then(|t| t.as_str()).unwrap_or(&id).to_string();
-            info.games.push(LibraryGame { id, title });
+            if seen.insert(id.clone()) {
+                let title = str_of(&game, "title").unwrap_or_else(|| id.clone());
+                info.games.push(LibraryGame::new(id, title, true, None));
+            }
         }
-    }
-    let gog_titles = titles("gog_store/library.json");
-    if let Some(gog) = read("gog_store/installed.json").and_then(|v| v.get("installed").and_then(|i| i.as_array().cloned())) {
-        for game in gog {
-            let Some(id) = game.get("appName").and_then(|a| a.as_str()) else { continue };
-            info.games.push(LibraryGame { id: id.to_string(), title: gog_titles.get(id).cloned().unwrap_or_else(|| id.to_string()) });
-        }
-    }
-    for (id, title) in titles("sideload_apps/library.json") {
-        info.games.push(LibraryGame { id, title });
     }
     info.games.sort_by_key(|a| a.title.to_lowercase());
     info
@@ -172,7 +258,7 @@ fn scan_bottles() -> LauncherInfo {
             Some(runner) => format!("{name} · {runner}"),
             None => name,
         };
-        info.games.push(LibraryGame { id, title });
+        info.games.push(LibraryGame::new(id, title, true, None));
     }
     info.games.sort_by_key(|a| a.title.to_lowercase());
     info
@@ -198,10 +284,18 @@ mod tests {
     }
 
     #[test]
+    fn parses_shortcuts() {
+        let mut d = b"\0shortcuts\0\x000\0\x02appid\0".to_vec();
+        d.extend_from_slice(&0x8000_0001u32.to_le_bytes());
+        d.extend_from_slice(b"\x01AppName\0My Game\0\x08\x08");
+        assert_eq!(super::parse_shortcuts(&d), vec![(0x8000_0001, "My Game".to_string())]);
+    }
+
+    #[test]
     #[ignore = "reads the launchers installed on this machine"]
     fn scans_this_machine() {
         for l in [super::scan_steam(), super::scan_lutris(), super::scan_heroic(), super::scan_bottles()] {
-            println!("{}: root={:?} games={} err={:?} first={:?}", l.kind, l.root, l.games.len(), l.error, l.games.first().map(|g| &g.title));
+            println!("{}: root={:?} games={} installed={} nonsteam={} err={:?} first={:?}", l.kind, l.root, l.games.len(), l.games.iter().filter(|g| g.installed).count(), l.games.iter().filter(|g| g.nonsteam).count(), l.error, l.games.first().map(|g| &g.title));
         }
     }
 }

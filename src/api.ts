@@ -36,6 +36,9 @@ export interface Report {
 export interface LibraryGame {
   id: string;
   title: string;
+  installed: boolean;
+  cover: string | null;
+  nonsteam: boolean;
 }
 
 export interface LauncherInfo {
