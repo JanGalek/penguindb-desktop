@@ -112,3 +112,6 @@ dialog.report-dialog { margin: auto; width: min(42rem, 94vw); max-height: 90vh; 
 .choice input:checked + .choice-body { border-color: #a78bfa; background: rgb(139 92 246 / .15); color: #fff; }
 .chip { border-radius: 9999px; border: 1px solid rgb(255 255 255 / .12); padding: .15rem .65rem; font-size: .75rem; color: #c4b5fd; }
 .chip:hover { background: rgb(139 92 246 / .15); }
+
+dialog.lightbox { margin: auto; max-width: 96vw; max-height: 96vh; border: 0; background: transparent; color: #e5e7eb; padding: 1rem; overflow: visible; }
+.lightbox::backdrop { background: rgb(0 0 0 / 0.85); backdrop-filter: blur(6px); }

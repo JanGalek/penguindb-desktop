@@ -1,5 +1,6 @@
 import { api, Extras, GameDetail, system } from '../api';
 import { esc, ratingBadge, toast } from '../ui';
+import { openLightbox } from './lightbox';
 
 const fact = (label: string, values: (string | null | undefined)[] | string | null | undefined): string => {
   const list = (Array.isArray(values) ? values : [values]).filter((v): v is string => !!v);
@@ -24,7 +25,7 @@ export const gameInfo = (d: GameDetail): string => {
   const facts = [
     fact('Released', d.releaseDate), fact('Developers', d.developers), fact('Publishers', d.publishers), fact('Genres', d.genres),
     fact('Themes', d.themes), fact('Modes', d.modes), fact('Platforms', d.platforms), fact('Engine', d.engines),
-    fact('Score', d.score === null ? null : `${d.score} / 10`),
+    fact('Score', d.score == null ? null : `${d.score} / 10`),
   ].join('');
   
   return `
@@ -88,8 +89,8 @@ const tabBody = (e: Extras, tab: (typeof TABS)[number][0]): string => {
   switch (tab) {
     case 'variants': return `<div class="grid gap-2 sm:grid-cols-2">${e.variants.map(gameRow).join('')}</div>`;
     case 'mods': return `<div class="grid gap-2 sm:grid-cols-2">${e.mods.map(gameRow).join('')}</div>`;
-    case 'videos': return `<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">${e.videos.map((v) => `<button type="button" data-open-url="${esc(v.url)}" class="group text-left"><div class="aspect-video overflow-hidden rounded-xl border border-white/10 bg-black/40">${v.thumbnail ? `<img src="${esc(v.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer" class="size-full object-cover group-hover:opacity-80">` : ''}</div><p class="mt-1 truncate text-xs text-gray-400">▶ ${esc(v.title ?? 'Video')}</p></button>`).join('')}</div>`;
-    case 'screenshots': return `<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">${e.screenshots.map((s) => `<button type="button" data-open-url="${esc(s.url)}" class="aspect-video overflow-hidden rounded-xl border border-white/10 bg-black/40"><img src="${esc(s.url)}" alt="${esc(s.title ?? '')}" loading="lazy" referrerpolicy="no-referrer" class="size-full object-cover hover:opacity-80"></button>`).join('')}</div>`;
+    case 'videos': return `<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">${e.videos.map((v) => `<button type="button" data-media="video:${e.videos.indexOf(v)}" class="group text-left"><div class="aspect-video overflow-hidden rounded-xl border border-white/10 bg-black/40">${v.thumbnail ? `<img src="${esc(v.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer" class="size-full object-cover group-hover:opacity-80">` : ''}</div><p class="mt-1 truncate text-xs text-gray-400">▶ ${esc(v.title ?? 'Video')}</p></button>`).join('')}</div>`;
+    case 'screenshots': return `<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">${e.screenshots.map((s) => `<button type="button" data-media="image:${e.screenshots.indexOf(s)}" class="aspect-video overflow-hidden rounded-xl border border-white/10 bg-black/40"><img src="${esc(s.url)}" alt="${esc(s.title ?? '')}" loading="lazy" referrerpolicy="no-referrer" class="size-full object-cover hover:opacity-80"></button>`).join('')}</div>`;
     case 'guides': return `<div class="space-y-2">${e.guides.map((g) => linkRow(g.url, g.title, `${g.category} · ${g.language} — ${g.excerpt}`)).join('')}</div>`;
     case 'articles': return `<div class="space-y-2">${e.articles.map((a) => linkRow(a.url, a.title, a.excerpt ?? '')).join('')}</div>`;
   }
@@ -108,6 +109,12 @@ export const wireExtras = async (box: HTMLElement, slug: string): Promise<void> 
       host.innerHTML = `<div class="tabs flex-wrap" role="tablist">${tabs.map(([k, l]) => `<button class="tab" role="tab" aria-selected="${k === current}" data-extra-tab="${k}">${l} <span class="text-gray-500">${e[k].length}</span></button>`).join('')}</div>${tabBody(e, current)}`;
     };
     host.addEventListener('click', (ev) => {
+      const media = (ev.target as HTMLElement).closest<HTMLElement>('[data-media]')?.dataset.media;
+      if (media) {
+        const [type, n] = media.split(':');
+        openLightbox(type === 'video' ? e.videos.map((v) => ({ kind: 'video', url: v.url, title: v.title })) : e.screenshots.map((x) => ({ kind: 'image', url: x.url, title: x.title })), Number(n));
+        return;
+      }
       const k = (ev.target as HTMLElement).closest<HTMLElement>('[data-extra-tab]')?.dataset.extraTab as typeof current | undefined;
       if (k) {
         current = k;

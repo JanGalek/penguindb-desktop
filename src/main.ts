@@ -1,6 +1,6 @@
 import './styles.css';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { esc } from './ui';
+import { errorBox, esc } from './ui';
 import { environmentView, homeView, gameView, launcherGameView, gamesView, launchersView, runnersView, settingsView, View } from './views';
 
 const nav = [
@@ -66,7 +66,11 @@ async function route(): Promise<void> {
     a.querySelector('[data-bar]')!.classList.toggle('opacity-0', !on);
   });
   root.scrollTop = 0;
-  await view(root, params);
+  try {
+    await view(root, params);
+  } catch (err) {
+    root.innerHTML = errorBox(String(err));
+  }
 }
 
 window.addEventListener('hashchange', route);
