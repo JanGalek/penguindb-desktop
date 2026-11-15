@@ -3,7 +3,7 @@ import { api, auth, feedback, system } from '../api';
 import { getVersion } from '@tauri-apps/api/app';
 import { tail } from '../log';
 import { settings } from '../settings';
-import { DRAFT_KEY, esc, pageHeader, toast } from '../ui';
+import { DRAFT_KEY, avatarHtml, esc, pageHeader, toast } from '../ui';
 import type { View } from './types';
 
 export const settingsView: View = (root) => {
@@ -22,7 +22,7 @@ export const settingsView: View = (root) => {
         <section class="card space-y-4 p-5">
           <h2 class="eyebrow">Account</h2>
           <div class="flex items-center gap-3">
-            <span class="grid h-11 w-11 place-items-center rounded-full bg-gradient-to-br from-violet-500 to-purple-700 text-lg font-bold text-white">${esc((s.username || '?')[0].toUpperCase())}</span>
+            <span id="avatar" class="shrink-0">${avatarHtml(undefined, s.username)}</span>
             <div><p class="font-semibold text-white">${esc(s.username)}</p><p id="counts" class="text-xs text-gray-500">Signed in</p></div>
           </div>
           <button id="logout" class="btn btn-danger">Sign out</button>
@@ -142,6 +142,8 @@ export const settingsView: View = (root) => {
         const n = Object.values(me.libraryCounts ?? {}).reduce((a, b) => a + b, 0);
         const el = root.querySelector('#counts');
         if (el) el.textContent = `${n} games in your library`;
+        const av = root.querySelector('#avatar');
+        if (av && me.avatar) av.innerHTML = avatarHtml(me.avatar, s.username);
       }).catch(() => {
         settings.save({ ...settings.get(), token: '', username: '' });
         toast('Session expired, please sign in again.', 'err');

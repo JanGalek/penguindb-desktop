@@ -198,6 +198,8 @@ export interface SystemInfo {
 
 export const system = { info: () => invoke<SystemInfo>('system_info'), openUrl: (url: string) => invoke<void>('open_url', { url }) };
 
+export interface AvatarInfo { type: string; url: string | null; body: string; bg: string; accessory: number }
+
 export const feedback = {
   send: (type: 'bug' | 'other', message: string) => post<{ ok: boolean }>('/me/issues', { type, message }),
 };
@@ -220,7 +222,7 @@ export const auth = {
   login: (email: string, password: string, totp?: string) =>
     post<{ token: string; user: { id: string; name: string } }>('/auth/login', { email, password, totp: totp || undefined, device: 'PenguinDB Desktop' }, ''),
   logout: () => post<unknown>('/auth/logout', {}),
-  me: () => get<{ id: string; username: string; libraryCounts?: Record<string, number> }>('/me', 0),
+  me: () => get<{ id: string; username: string; libraryCounts?: Record<string, number>; avatar?: AvatarInfo }>('/me', 0),
 };
 
 export interface InstallRequest { installer: string; runnerDir: string; proton: boolean; folder: string; env: [string, string][] }
