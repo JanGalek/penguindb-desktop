@@ -193,7 +193,7 @@ export const custom = {
 
 export interface SystemInfo {
   distro: string; kernel: string; cpu: string; cpuVendor: string; gpuModel: string; gpuVendor: string;
-  driverVersion: string; desktop: string; displayServer: string; architecture: string; ramGb: number; ramUsedMb: number;
+  driverVersion: string; desktop: string; displayServer: string; architecture: string; ramGb: number;
 }
 
 export const system = { info: () => invoke<SystemInfo>('system_info'), openUrl: (url: string) => invoke<void>('open_url', { url }) };

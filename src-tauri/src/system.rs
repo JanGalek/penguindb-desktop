@@ -34,7 +34,6 @@ pub struct SystemInfo {
     pub display_server: String,
     pub architecture: String,
     pub ram_gb: u64,
-    pub ram_used_mb: u64,
 }
 
 fn os_release() -> String {
@@ -196,9 +195,6 @@ pub async fn system_info() -> SystemInfo {
         }
         .to_string();
         let ram_kb: u64 = field(&fs::read_to_string("/proc/meminfo").unwrap_or_default(), "MemTotal").split_whitespace().next().and_then(|v| v.parse().ok()).unwrap_or(0);
-        let meminfo = fs::read_to_string("/proc/meminfo").unwrap_or_default();
-        let kb = |k: &str| -> u64 { field(&meminfo, k).split_whitespace().next().and_then(|v| v.parse().ok()).unwrap_or(0) };
-        let ram_used_mb = kb("MemTotal").saturating_sub(kb("MemAvailable")) / 1024;
         let (gpu_model, gpu_vendor) = gpu();
         let env = |k: &str| std::env::var(k).unwrap_or_default();
         SystemInfo {
@@ -213,7 +209,6 @@ pub async fn system_info() -> SystemInfo {
             display_server: env("XDG_SESSION_TYPE").to_lowercase().replace("tty", ""),
             architecture: std::env::consts::ARCH.to_string(),
             ram_gb: (ram_kb as f64 / 1024.0 / 1024.0).ceil() as u64,
-            ram_used_mb,
         }
     })
     .await
