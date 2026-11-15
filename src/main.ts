@@ -1,7 +1,7 @@
 import './styles.css';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { esc } from './ui';
-import { environmentView, gameView, gamesView, launchersView, runnersView, settingsView, View } from './views';
+import { environmentView, gameView, launcherGameView, gamesView, launchersView, runnersView, settingsView, View } from './views';
 
 const nav = [
   { path: 'games', label: 'Games', icon: 'M6 12h4m-2-2v4m7-1h.01M18 11h.01M17.3 5H6.7a4 4 0 0 0-3.9 3.1l-1.6 7A3 3 0 0 0 4.1 19c.8 0 1.5-.4 2-1l1.2-1.5h9.4L18 18c.5.6 1.2 1 2 1a3 3 0 0 0 2.9-3.9l-1.6-7A4 4 0 0 0 17.3 5z', view: gamesView },
@@ -55,7 +55,7 @@ const root = document.getElementById('view')!;
 async function route(): Promise<void> {
   const [section = 'games', ...params] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   const item = nav.find((n) => n.path === section) ?? nav[0];
-  const view: View = section === 'games' && params.length ? gameView : item.view;
+  const view: View = params.length && section === 'games' ? gameView : params.length > 1 && section === 'launchers' ? launcherGameView : item.view;
 
   document.querySelectorAll<HTMLElement>('[data-nav]').forEach((a) => {
     const on = a.dataset.nav === item.path;

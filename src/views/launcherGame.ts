@@ -1,0 +1,177 @@
+import { convertFileSrc } from '@tauri-apps/api/core';
+import { api, apply, GameSummary, LauncherInfo, LibraryGame, scanLaunchers } from '../api';
+import { CurrentSetup, envLines, isEmptySetup, launcherSetup, mergeProfile, profileFromCurrent, steamLaunchOptions } from '../env';
+import { steamOptionsFor } from '../merge';
+import { assignments, profiles } from '../profiles';
+import { errorBox, esc, ratingBadge, spinner, toast } from '../ui';
+import type { View } from './types';
+
+const coverSrc = (cover: string | null): string => (!cover ? '' : cover.startsWith('http') ? cover : convertFileSrc(cover));
+
+const currentCard = (current: CurrentSetup): string => {
+  if (isEmptySetup(current)) return '<p class="text-sm text-gray-500">No custom launch settings yet. Anything you apply will be added without touching other options.</p>';
+  const row = (label: string, body: string) => `<div><p class="eyebrow mb-1">${label}</p>${body}</div>`;
+  const code = (text: string) => `<code class="block overflow-x-auto whitespace-pre rounded-lg bg-black/30 px-3 py-2 font-mono text-xs text-gray-200">${esc(text)}</code>`;
+  return `<div class="space-y-3">
+    ${current.raw ? row('Launch options', code(current.raw)) : ''}
+    ${current.env.length ? row('Environment variables', code(current.env.map(([k, v]) => `${k}=${v}`).join('\n'))) : ''}
+    ${current.wrappers.length ? row('Command prefix', code(current.wrappers.join('\n'))) : ''}
+    ${current.args.trim() ? row('Arguments', code(current.args)) : ''}
+  </div>`;
+};
+
+export const launcherGameView: View = async (root, [kind, id]) => {
+  root.innerHTML = `<a href="#/launchers" class="btn btn-ghost btn-sm mb-5">‹ Launchers</a><div id="detail">${spinner}</div>`;
+  const box = root.querySelector<HTMLElement>('#detail')!;
+
+  let launcher: LauncherInfo | undefined;
+  let game: LibraryGame | undefined;
+  let current: CurrentSetup = { raw: null, env: [], wrappers: [], args: '' };
+  let match: GameSummary | null = null;
+  try {
+    launcher = (await scanLaunchers()).find((l) => l.kind === kind);
+    game = launcher?.games.find((g) => g.id === id);
+    if (!launcher || !game) {
+      box.innerHTML = errorBox('This game was not found. It may have been removed; try Rescan in Launchers.');
+      return;
+    }
+    const steamApp = kind === 'steam' && !game.nonsteam;
+    const [cur, hit] = await Promise.all([
+      apply.readSetup(kind, id).catch(() => current),
+      (async () => {
+        try {
+          if (steamApp) {
+            const found = (await api.lookup('steam', id)).games[0];
+            if (found) return found;
+          }
+          return game!.title ? ((await api.searchGames(game!.title, 1, 1)).games[0] ?? null) : null;
+        } catch {
+          return null;
+        }
+      })(),
+    ]);
+    current = cur;
+    match = hit;
+  } catch (err) {
+    box.innerHTML = errorBox(String(err));
+    return;
+  }
+
+  const g = game;
+  const l = launcher!;
+  const title = g.title || match?.title || (kind === 'steam' ? `Steam app ${g.id}` : g.id);
+  const canApply = g.installed && (kind === 'lutris' || kind === 'heroic' || (kind === 'steam' && !g.nonsteam));
+  const canPlay = g.installed && kind !== 'bottles';
+  const list = profiles.load();
+  const stored = assignments.load()[`${kind}:${id}`] ?? '';
+  let selected = list.some((p) => p.id === stored) ? stored : '';
+
+  box.innerHTML = `
+    <div class="mb-7 flex flex-wrap gap-6">
+      ${g.cover ? `<img src="${esc(coverSrc(g.cover))}" alt="" class="h-56 rounded-2xl border border-white/10 shadow-2xl shadow-black/50">` : ''}
+      <div class="min-w-0 flex-1 space-y-3">
+        <div class="flex items-center gap-2"><span class="chip">${esc(l.name)}${l.flatpak ? ' · Flatpak' : ''}</span>${g.nonsteam ? '<span class="chip">Non-Steam</span>' : ''}<span class="chip">${g.installed ? 'Installed' : 'Not installed'}</span></div>
+        <h1 class="page-title">${esc(title)}</h1>
+        <p class="font-mono text-xs text-gray-500">${esc(g.id)}</p>
+        <div class="flex flex-wrap items-center gap-3">
+          ${match ? `<a href="#/games/${esc(match.slug)}" class="inline-flex items-center gap-2 text-sm text-violet-300 hover:text-violet-200">${ratingBadge(match.rating)} <span>${match.reportCount} reports on PenguinDB ›</span></a>` : '<span class="text-sm text-gray-500">Not in the PenguinDB database</span>'}
+        </div>
+        ${canPlay ? '<button class="btn btn-play" data-play>▶ Play</button>' : ''}
+      </div>
+    </div>
+    <div class="grid gap-5 lg:grid-cols-2">
+      <section class="card space-y-4 p-5">
+        <div class="flex items-center justify-between"><h2 class="eyebrow">Current settings</h2>
+          ${isEmptySetup(current) ? '' : '<button class="btn btn-ghost btn-sm" data-save-profile>Save as profile</button>'}</div>
+        <div data-current>${currentCard(current)}</div>
+      </section>
+      <section class="card space-y-4 p-5">
+        <h2 class="eyebrow">Apply a profile</h2>
+        ${list.length ? `<select class="field" data-profile><option value="">Choose a profile…</option>${list.map((p) => `<option value="${esc(p.id)}" ${p.id === selected ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : '<p class="text-sm text-gray-500">No profiles yet. Create one in Environment.</p>'}
+        <div data-preview class="space-y-2"></div>
+        <div class="flex flex-wrap gap-2">
+          <button class="btn btn-ghost" data-copy disabled>Copy</button>
+          ${canApply ? '<button class="btn btn-primary" data-apply disabled>Apply</button>' : '<span class="text-xs text-gray-500">Applying is available for installed Steam, Lutris and Heroic games.</span>'}
+        </div>
+        <p class="text-xs text-gray-500">The profile is merged with the current settings: its variables win, everything else is kept. A backup of the original file is saved next to it.</p>
+      </section>
+    </div>`;
+
+  const q = <T extends HTMLElement>(sel: string) => box.querySelector<T>(sel)!;
+  const profile = () => profiles.load().find((p) => p.id === selected);
+
+  const resulting = (): string => {
+    const p = profile()!;
+    const merged = isEmptySetup(current) ? p : mergeProfile(profileFromCurrent(current), p);
+    return kind === 'steam' ? steamLaunchOptions(merged) : envLines(merged) + (launcherSetup(merged).wrappers.length ? `\n\nPrefix: ${launcherSetup(merged).wrappers.join(' ')}` : '') + (merged.args ? `\nArguments: ${merged.args}` : '');
+  };
+
+  const renderPreview = () => {
+    const p = profile();
+    q('[data-preview]').innerHTML = p ? `<p class="eyebrow">Result</p><code class="block max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/30 px-3 py-2 font-mono text-xs text-gray-200">${esc(resulting())}</code>` : '';
+    box.querySelectorAll<HTMLButtonElement>('[data-copy], [data-apply]').forEach((b) => (b.disabled = !p));
+  };
+  renderPreview();
+
+  box.addEventListener('change', (e) => {
+    const sel = (e.target as HTMLElement).closest<HTMLSelectElement>('[data-profile]');
+    if (!sel) return;
+    selected = sel.value;
+    assignments.set(`${kind}:${id}`, selected);
+    renderPreview();
+  });
+
+  box.addEventListener('click', async (e) => {
+    const el = e.target as HTMLElement;
+    if (el.closest('[data-play]')) {
+      try {
+        await apply.launch(kind, id, g.nonsteam);
+        toast(`Starting ${title}…`);
+      } catch (err) {
+        toast(String(err), 'err', 8000);
+      }
+    } else if (el.closest('[data-save-profile]')) {
+      const all = profiles.load();
+      const p = profileFromCurrent(current, `${title} (current)`);
+      all.push(p);
+      profiles.save(all);
+      localStorage.setItem('penguindb.profile.selected', p.id);
+      location.hash = '#/environment';
+    } else if (el.closest('[data-copy]') && profile()) {
+      const btn = el.closest<HTMLElement>('[data-copy]')!;
+      try {
+        await navigator.clipboard.writeText(resulting());
+        btn.textContent = 'Copied';
+      } catch {
+        btn.textContent = 'Failed';
+      }
+      setTimeout(() => (btn.textContent = 'Copy'), 1500);
+    } else if (el.closest('[data-apply]') && profile()) {
+      const btn = el.closest<HTMLButtonElement>('[data-apply]')!;
+      const p = profile()!;
+      btn.disabled = true;
+      try {
+        if (kind === 'steam') {
+          const options = await steamOptionsFor(id, p);
+          try {
+            await apply.steam([{ appid: id, options }], false);
+          } catch (err) {
+            if (String(err) !== 'steam_running') throw err;
+            if (!confirm('Steam is running and rewrites its settings when it quits. Close Steam, apply the change and start it again?')) return;
+            await apply.steam([{ appid: id, options }], true);
+          }
+        } else {
+          await (kind === 'lutris' ? apply.lutris : apply.heroic)(id, launcherSetup(p));
+        }
+        toast(`Applied “${p.name}” to ${title}.`);
+        current = await apply.readSetup(kind, id).catch(() => current);
+        q('[data-current]').innerHTML = currentCard(current);
+        renderPreview();
+      } catch (err) {
+        toast(String(err), 'err', 8000);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+  });
+};

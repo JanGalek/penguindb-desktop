@@ -4,3 +4,4 @@ export { environmentView } from './environment';
 export { launchersView } from './launchers';
 export { runnersView } from './runners';
 export { settingsView } from './settings';
+export { launcherGameView } from './launcherGame';

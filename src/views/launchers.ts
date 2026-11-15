@@ -1,6 +1,7 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { api, apply, GameSummary, LauncherInfo, LibraryGame, scanLaunchers, SteamStatus } from '../api';
 import { envLines, launcherSetup, steamLaunchOptions } from '../env';
+import { steamOptionsFor } from '../merge';
 import { assignments, profiles } from '../profiles';
 import { errorBox, esc, pageHeader, ratingBadge, spinner, toast } from '../ui';
 import type { View } from './types';
@@ -30,10 +31,11 @@ const gameCard = (l: LauncherInfo, g: LibraryGame): string => `
   <li class="card card-hover flex flex-col overflow-hidden" data-launcher="${l.kind}" data-id="${esc(g.id)}" data-title="${esc(g.title)}" data-nonsteam="${g.nonsteam}">
     <div class="cover relative overflow-hidden">
       ${g.cover ? `<img src="${esc(coverSrc(g.cover))}" loading="lazy" alt="" class="h-full w-full object-cover">` : `<div class="grid h-full place-items-center text-4xl opacity-40">${launcherIcons[l.kind]}</div>`}
-      ${g.nonsteam ? '<span class="chip absolute left-2 top-2 backdrop-blur">Non-Steam</span>' : ''}
+      <a href="#/launchers/${l.kind}/${encodeURIComponent(g.id)}" class="absolute inset-0" aria-label="Details"></a>
+      ${g.nonsteam ? '<span class="chip pointer-events-none absolute left-2 top-2 backdrop-blur">Non-Steam</span>' : ''}
     </div>
     <div class="flex flex-1 flex-col gap-2.5 p-3">
-      <p class="title line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-snug text-white">${esc(g.title || (l.kind === 'steam' ? `Steam app ${g.id}` : g.id))}</p>
+      <a href="#/launchers/${l.kind}/${encodeURIComponent(g.id)}" class="title line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-snug text-white hover:text-violet-300">${esc(g.title || (l.kind === 'steam' ? `Steam app ${g.id}` : g.id))}</a>
       <div class="result min-h-5 text-xs text-gray-500"></div>
       ${g.installed && l.kind !== 'bottles' ? `<button class="btn btn-play btn-sm" data-play>▶ Play</button>${profileControls(l, g)}` : ''}
     </div>
@@ -142,7 +144,7 @@ export const launchersView: View = async (root) => {
     if (!l || !grid) return;
     const games = visibleGames(l);
     grid.innerHTML = games.length
-      ? `<ul class="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-4">${games.slice(0, limit).map((g) => gameCard(l, g)).join('')}</ul>
+      ? `<ul class="grid grid-cols-[repeat(auto-fill,minmax(13.5rem,1fr))] gap-4">${games.slice(0, limit).map((g) => gameCard(l, g)).join('')}</ul>
          ${games.length > limit ? `<div class="mt-6 text-center"><button class="btn btn-ghost" data-more>Show more (${games.length - limit})</button></div>` : ''}`
       : '<div class="card p-10 text-center text-sm text-gray-500">Nothing here.</div>';
     grid.querySelectorAll('li').forEach((li) => observer.observe(li));
@@ -241,7 +243,7 @@ export const launchersView: View = async (root) => {
       btn.disabled = true;
       const { launcher, id } = li.dataset as Record<string, string>;
       try {
-        if (launcher === 'steam') await applySteam([{ appid: id, options: steamLaunchOptions(profile) }], false);
+        if (launcher === 'steam') await applySteam([{ appid: id, options: await steamOptionsFor(id, profile) }], false);
         else {
           await (launcher === 'lutris' ? apply.lutris : apply.heroic)(id, launcherSetup(profile));
           toast(`Applied “${profile.name}” to ${li.querySelector('.title')?.textContent}. Restart ${launcher === 'lutris' ? 'Lutris' : 'Heroic'} if it is open.`);

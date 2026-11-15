@@ -50,6 +50,97 @@ fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
     fs::rename(&tmp, path).map_err(|e| format!("Cannot replace {}: {e}", path.display()))
 }
 
+/// Appends `addition` to what a game already has unless it is already part of it.
+fn merge_words(current: &str, addition: &str) -> String {
+    let (current, addition) = (current.trim(), addition.trim());
+    if current.is_empty() || addition.is_empty() {
+        return format!("{current}{addition}");
+    }
+    if current.contains(addition) {
+        current.to_string()
+    } else {
+        format!("{current} {addition}")
+    }
+}
+
+#[derive(Serialize, Default)]
+pub struct CurrentSetup {
+    /// Steam stores everything in one launch-options string.
+    pub raw: Option<String>,
+    pub env: Vec<(String, String)>,
+    pub wrappers: Vec<String>,
+    pub args: String,
+}
+
+fn read_steam(id: &str) -> Result<CurrentSetup, String> {
+    let (root, _) = find_steam().ok_or("Steam was not found")?;
+    for user in fs::read_dir(root.join("userdata")).into_iter().flatten().flatten() {
+        let Ok(text) = fs::read_to_string(user.path().join("config/localconfig.vdf")) else { continue };
+        let Ok(mut tree) = vdf::parse(&text) else { continue };
+        let found = (|| -> Result<Option<String>, String> {
+            let store = vdf::child(&mut tree, "UserLocalConfigStore")?;
+            let software = vdf::child(store, "Software")?;
+            let valve = vdf::child(software, "Valve")?;
+            let steam = vdf::child(valve, "Steam")?;
+            let apps = vdf::child(steam, "apps")?;
+            let app = vdf::child(apps, id)?;
+            Ok(app.iter().find_map(|(k, n)| match n {
+                vdf::Node::Value(v) if k.eq_ignore_ascii_case("LaunchOptions") && !v.trim().is_empty() => Some(v.clone()),
+                _ => None,
+            }))
+        })()?;
+        if found.is_some() {
+            return Ok(CurrentSetup { raw: found, ..Default::default() });
+        }
+    }
+    Ok(CurrentSetup::default())
+}
+
+fn read_lutris(id: &str) -> Result<CurrentSetup, String> {
+    let (root, is_flatpak) = find_lutris().ok_or("Lutris was not found")?;
+    let path = lutris_config_file(&root, is_flatpak, id)?;
+    let Ok(text) = fs::read_to_string(&path) else { return Ok(CurrentSetup::default()) };
+    let doc: serde_yaml::Value = serde_yaml::from_str(&text).map_err(|e| format!("Invalid YAML in {}: {e}", path.display()))?;
+    let text_of = |v: Option<&serde_yaml::Value>| match v {
+        Some(serde_yaml::Value::String(s)) => s.clone(),
+        Some(serde_yaml::Value::Number(n)) => n.to_string(),
+        Some(serde_yaml::Value::Bool(b)) => b.to_string(),
+        _ => String::new(),
+    };
+    let env = doc["system"]["env"].as_mapping().map(|m| m.iter().map(|(k, v)| (text_of(Some(k)), text_of(Some(v)))).collect()).unwrap_or_default();
+    let prefix = text_of(doc["system"].get("prefix_command"));
+    Ok(CurrentSetup { raw: None, env, wrappers: if prefix.trim().is_empty() { vec![] } else { vec![prefix.trim().to_string()] }, args: text_of(doc["game"].get("args")) })
+}
+
+fn read_heroic(id: &str) -> Result<CurrentSetup, String> {
+    use serde_json::Value;
+    let (root, _) = find_heroic().ok_or("Heroic was not found")?;
+    if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
+        return Err("Invalid Heroic game id".into());
+    }
+    let Ok(text) = fs::read_to_string(root.join("GamesConfig").join(format!("{id}.json"))) else { return Ok(CurrentSetup::default()) };
+    let doc: Value = serde_json::from_str(&text).map_err(|e| format!("Invalid Heroic configuration: {e}"))?;
+    let game = &doc[id];
+    let str_of = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let env = game["enviromentOptions"].as_array().map(|l| l.iter().map(|e| (str_of(e, "key"), str_of(e, "value"))).collect()).unwrap_or_default();
+    let wrappers = game["wrapperOptions"].as_array().map(|l| l.iter().map(|e| format!("{} {}", str_of(e, "exe"), str_of(e, "args")).trim().to_string()).collect()).unwrap_or_default();
+    Ok(CurrentSetup { raw: None, env, wrappers, args: str_of(game, "launcherArgs") })
+}
+
+/// Reads what a game is already configured with, so applying a profile can keep it.
+#[tauri::command]
+pub async fn read_setup(launcher: String, id: String) -> Result<CurrentSetup, String> {
+    tauri::async_runtime::spawn_blocking(move || match launcher.as_str() {
+        "steam" if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) => read_steam(&id),
+        "steam" => Ok(CurrentSetup::default()),
+        "lutris" => read_lutris(&id),
+        "heroic" => read_heroic(&id),
+        _ => Ok(CurrentSetup::default()),
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 // ---- Steam ----
 
 fn steam_running() -> bool {
@@ -183,10 +274,13 @@ pub async fn apply_lutris(setup: Setup) -> Result<String, String> {
             }
         }
         if !setup.wrappers.is_empty() {
-            system.insert("prefix_command".into(), setup.wrappers.join(" ").into());
+            let current = system.get("prefix_command").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            system.insert("prefix_command".into(), setup.wrappers.iter().fold(current, |acc, w| merge_words(&acc, w)).into());
         }
         if !setup.args.trim().is_empty() {
-            yaml_map(&mut doc, "game")?.insert("args".into(), setup.args.trim().into());
+            let game = yaml_map(&mut doc, "game")?;
+            let current = game.get("args").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            game.insert("args".into(), merge_words(&current, setup.args.trim()).into());
         }
 
         backup(&path);
@@ -241,7 +335,8 @@ pub async fn apply_heroic(setup: Setup) -> Result<String, String> {
             }
         }
         if !setup.args.trim().is_empty() {
-            game.insert("launcherArgs".into(), json!(setup.args.trim()));
+            let current = game.get("launcherArgs").and_then(Value::as_str).unwrap_or("").to_string();
+            game.insert("launcherArgs".into(), json!(merge_words(&current, setup.args.trim())));
         }
 
         if path.exists() {

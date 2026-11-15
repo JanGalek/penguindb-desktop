@@ -180,3 +180,27 @@ export const launcherSetup = (profile: Profile): LauncherSetup => ({
   wrappers: active(profile).flatMap((t) => (t.wrapper ? [t.wrapper] : [])),
   args: profile.args.trim(),
 });
+
+export interface CurrentSetup {
+  raw: string | null;
+  env: [string, string][];
+  wrappers: string[];
+  args: string;
+}
+
+export const isEmptySetup = (c: CurrentSetup): boolean => !c.raw?.trim() && !c.env.length && !c.wrappers.length && !c.args.trim();
+
+/** What a game is configured with right now, as a profile. */
+export const profileFromCurrent = (current: CurrentSetup, name = 'Current'): Profile => {
+  if (current.raw?.trim()) return parseLaunchOptions(current.raw, name);
+  const env = current.env.map(([k, v]) => `${k}=${shellQuote(v)}`);
+  return parseLaunchOptions([...env, ...current.wrappers, '%command%', current.args].filter(Boolean).join(' '), name);
+};
+
+/** Adds a profile on top of existing settings: its variables win, existing extras are kept. */
+export const mergeProfile = (existing: Profile, added: Profile): Profile => {
+  const vars = [...existing.vars.filter((v) => !added.vars.some((a) => a.key === v.key)), ...added.vars];
+  const args = existing.args.includes(added.args.trim()) ? existing.args : `${existing.args} ${added.args}`.trim();
+  const kept = existing.toggles.filter((id) => !TOGGLES.find((t) => t.id === id)?.conflicts?.some((c) => added.toggles.includes(c)));
+  return { ...added, toggles: [...new Set([...kept, ...added.toggles])], vars, args };
+};
