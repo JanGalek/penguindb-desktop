@@ -41,14 +41,14 @@ jobs:
     if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install system libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libgtk-3-dev libsoup-3.0-dev
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -72,7 +72,7 @@ jobs:
           cp src-tauri/target/release/bundle/appimage/*.AppImage "out/PenguinDB-nightly-${{ needs.changes.outputs.sha }}-x86_64.AppImage"
           cp src-tauri/target/release/bundle/deb/*.deb "out/PenguinDB-nightly-${{ needs.changes.outputs.sha }}-amd64.deb"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: nightly-linux
           if-no-files-found: error
@@ -92,12 +92,17 @@ jobs:
             webkit2gtk4.1-devel gtk3-devel libsoup3-devel librsvg2-devel openssl-devel \
             libappindicator-gtk3-devel libxdo-devel patchelf
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Rust
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: fedora44
 
       - run: npm ci
 
@@ -111,7 +116,7 @@ jobs:
           mkdir -p out
           cp src-tauri/target/release/bundle/rpm/*.rpm "out/PenguinDB-nightly-${{ needs.changes.outputs.sha }}.fedora44.x86_64.rpm"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: nightly-rpm-fedora44
           if-no-files-found: error
@@ -123,7 +128,7 @@ jobs:
     if: ${{ always() && needs.linux.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true

@@ -12,7 +12,7 @@ jobs:
   linux:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check that the tag matches the app version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -25,7 +25,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libgtk-3-dev libsoup-3.0-dev
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -85,7 +85,7 @@ jobs:
             webkit2gtk3-devel gtk3-devel libsoup-devel librsvg-devel libopenssl-devel \
             libappindicator3-devel xdotool-devel patchelf
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check that the tag matches the app version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -98,6 +98,11 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.name }}
+
       - run: npm ci
 
       - name: Build the rpm against this distribution's libraries
@@ -109,7 +114,7 @@ jobs:
           version=$(jq -r .version src-tauri/tauri.conf.json)
           cp src-tauri/target/release/bundle/rpm/*.rpm "out/PenguinDB-${version}-1.${{ matrix.name }}.x86_64.rpm"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rpm-${{ matrix.name }}
           if-no-files-found: error
@@ -128,7 +133,12 @@ jobs:
           pacman -S --noconfirm --needed base-devel git jq curl wget file nodejs npm rust \
             webkit2gtk-4.1 gtk3 libsoup3 librsvg openssl libappindicator-gtk3 xdotool sudo
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: arch
 
       - name: Build the binary
         run: |
@@ -171,7 +181,7 @@ jobs:
           cd pkg && su builder -c "makepkg -f --nodeps"
           mkdir -p ../out && cp ./*.pkg.tar.zst ../out/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: arch
           if-no-files-found: error
@@ -183,7 +193,7 @@ jobs:
     if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.linux.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
