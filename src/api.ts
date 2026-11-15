@@ -167,7 +167,7 @@ export interface SteamStatus {
 
 export const apply = {
   steamStatus: () => invoke<SteamStatus>('steam_status'),
-  steam: (changes: { appid: string; options: string }[], restart: boolean) => invoke<string>('apply_steam', { changes, restart }),
+  steam: (changes: { appid: string; options?: string; tool?: string }[], restart: boolean) => invoke<string>('apply_steam', { changes, restart }),
   lutris: (id: string, setup: LauncherSetup) => invoke<string>('apply_lutris', { setup: { id, ...setup } }),
   setLutrisRunner: (id: string, runner: string) => invoke<string>('set_lutris_runner', { id, runner }),
   readSetup: (launcher: string, id: string) => invoke<CurrentSetup>('read_setup', { launcher, id }),

@@ -152,8 +152,9 @@ export const launcherGameView: View = async (root, [kind, id]) => {
       const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
       const dirs = await runners.list().catch(() => []);
       const have = dirs.flatMap((d) => d.runners.map((r) => norm(r.name)));
+      const steamTools = kind === 'steam' && !game?.nonsteam ? dirs.filter((d) => d.launcher === 'steam' && d.kind === 'proton').flatMap((d) => d.runners.map((r) => r.name)) : [];
       const lutrisWine = kind === 'lutris' ? dirs.filter((d) => d.launcher === 'lutris' && d.kind === 'wine').flatMap((d) => d.runners.map((r) => r.name)) : [];
-      const folderFor = (name: string | null) => (name ? lutrisWine.find((f) => norm(f) === norm(name)) : undefined);
+      const folderFor = (name: string | null) => (name ? [...lutrisWine, ...steamTools].find((f) => norm(f) === norm(name)) : undefined);
       const runnerChip = (name: string | null) => {
         if (!name) return '';
         const ok = have.some((h) => h === norm(name) || h.includes(norm(name)));
@@ -222,9 +223,20 @@ export const launcherGameView: View = async (root, [kind, id]) => {
         toast(String(err), 'err', 8000);
       }
     } else if (el.closest('[data-use-runner]')) {
+      const folder = el.closest<HTMLElement>('[data-use-runner]')!.dataset.useRunner!;
       try {
-        await apply.setLutrisRunner(id, el.closest<HTMLElement>('[data-use-runner]')!.dataset.useRunner!);
-        toast('Wine runner set for this game.');
+        if (kind === 'steam') {
+          try {
+            await apply.steam([{ appid: id, tool: folder }], false);
+          } catch (err) {
+            if (String(err) !== 'steam_running') throw err;
+            if (!confirm('Steam is running. Close Steam, set the compatibility tool and start it again?')) return;
+            await apply.steam([{ appid: id, tool: folder }], true);
+          }
+        } else {
+          await apply.setLutrisRunner(id, folder);
+        }
+        toast('Runner set for this game.');
       } catch (err) {
         toast(String(err), 'err', 8000);
       }

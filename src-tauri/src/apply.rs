@@ -21,7 +21,11 @@ pub struct Setup {
 #[derive(Deserialize)]
 pub struct SteamChange {
     pub appid: String,
-    pub options: String,
+    #[serde(default)]
+    pub options: Option<String>,
+    /// Name of a folder in compatibilitytools.d to run the game with.
+    #[serde(default)]
+    pub tool: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -161,6 +165,32 @@ fn steam_command(is_flatpak: bool, args: &[&str]) -> Command {
     cmd
 }
 
+fn set_compat_tools(root: &Path, changes: &[SteamChange]) -> Result<(), String> {
+    let path = root.join("config/config.vdf");
+    let text = fs::read_to_string(&path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+    let mut tree = vdf::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let store = vdf::child(&mut tree, "InstallConfigStore")?;
+    let software = vdf::child(store, "Software")?;
+    let valve = vdf::child(software, "Valve")?;
+    let steam = vdf::child(valve, "Steam")?;
+    let mapping = vdf::child(steam, "CompatToolMapping")?;
+    for change in changes {
+        let Some(tool) = change.tool.as_deref().filter(|t| !t.is_empty()) else { continue };
+        if change.appid.is_empty() || !change.appid.chars().all(|c| c.is_ascii_digit()) {
+            return Err(format!("Invalid Steam app id: {}", change.appid));
+        }
+        if tool.contains(['/', '\\', '"']) || tool.starts_with('.') {
+            return Err("Invalid compatibility tool name".into());
+        }
+        let entry = vdf::child(mapping, &change.appid)?;
+        vdf::set_value(entry, "name", tool);
+        vdf::set_value(entry, "config", "");
+        vdf::set_value(entry, "priority", "250");
+    }
+    backup(&path);
+    write_atomic(&path, &vdf::serialize(&tree))
+}
+
 fn set_launch_options(root: &Path, changes: &[SteamChange]) -> Result<usize, String> {
     let mut written = 0;
     for user in fs::read_dir(root.join("userdata")).into_iter().flatten().flatten() {
@@ -176,7 +206,9 @@ fn set_launch_options(root: &Path, changes: &[SteamChange]) -> Result<usize, Str
             if !change.appid.chars().all(|c| c.is_ascii_digit()) || change.appid.is_empty() {
                 return Err(format!("Invalid Steam app id: {}", change.appid));
             }
-            vdf::set_value(vdf::child(apps, &change.appid)?, "LaunchOptions", &change.options);
+            if let Some(options) = &change.options {
+                vdf::set_value(vdf::child(apps, &change.appid)?, "LaunchOptions", options);
+            }
         }
         backup(&path);
         write_atomic(&path, &vdf::serialize(&tree))?;
@@ -218,7 +250,10 @@ pub async fn apply_steam(changes: Vec<SteamChange>, restart: bool) -> Result<Str
                 std::thread::sleep(Duration::from_millis(500));
             }
         }
-        let written = if changes.is_empty() { 0 } else { set_launch_options(&root, &changes)? };
+        let written = if changes.iter().all(|c| c.options.is_none()) { 0 } else { set_launch_options(&root, &changes)? };
+        if changes.iter().any(|c| c.tool.is_some()) {
+            set_compat_tools(&root, &changes)?;
+        }
         if running {
             steam_command(is_flatpak, &[]).spawn().map_err(|e| format!("Cannot start Steam: {e}"))?;
         }
@@ -394,3 +429,22 @@ pub fn launch_game(launcher: String, id: String, nonsteam: bool) -> Result<(), S
         .map_err(|e| format!("Cannot start the game: {e}"))
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_compat_tool_mapping() {
+        let root = std::env::temp_dir().join(format!("penguindb-compat-{}", std::process::id()));
+        fs::create_dir_all(root.join("config")).unwrap();
+        fs::write(root.join("config/config.vdf"), "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"Other\"\t\t\"1\"\n\t\t\t}\n\t\t}\n\t}\n}\n").unwrap();
+        let change = SteamChange { appid: "242920".into(), options: None, tool: Some("GE-Proton10-1".into()) };
+        set_compat_tools(&root, &[change]).unwrap();
+        let out = fs::read_to_string(root.join("config/config.vdf")).unwrap();
+        assert!(out.contains("\"CompatToolMapping\"") && out.contains("\"242920\"") && out.contains("\"GE-Proton10-1\"") && out.contains("\"Other\""));
+        let bad = SteamChange { appid: "1".into(), options: None, tool: Some("../x".into()) };
+        assert!(set_compat_tools(&root, &[bad]).is_err());
+        fs::remove_dir_all(&root).unwrap();
+    }
+}
