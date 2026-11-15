@@ -46,6 +46,11 @@ pub async fn api_get(base: String, path: String, token: Option<String>) -> Resul
 }
 
 #[tauri::command]
+pub async fn api_put(base: String, path: String, token: Option<String>, body: Option<Value>) -> Result<Value, String> {
+    request(reqwest::Method::PUT, base, path, token, body).await
+}
+
+#[tauri::command]
 pub async fn api_post(base: String, path: String, token: Option<String>, body: Option<Value>) -> Result<Value, String> {
     request(reqwest::Method::POST, base, path, token, body).await
 }

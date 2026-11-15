@@ -1,4 +1,4 @@
-import { api, GameDetail, system } from '../api';
+import { api, Extras, GameDetail, system } from '../api';
 import { esc, ratingBadge, toast } from '../ui';
 
 const fact = (label: string, values: (string | null | undefined)[] | string | null | undefined): string => {
@@ -26,8 +26,7 @@ export const gameInfo = (d: GameDetail): string => {
     fact('Themes', d.themes), fact('Modes', d.modes), fact('Platforms', d.platforms), fact('Engine', d.engines),
     fact('Score', d.score === null ? null : `${d.score} / 10`),
   ].join('');
-  const about = d.summary || d.storyline;
-  if (!about && !facts && !d.requirements && !d.protonTier) return '';
+  
   return `
     <div class="space-y-5">
       <section class="card space-y-4 p-5">
@@ -40,6 +39,7 @@ export const gameInfo = (d: GameDetail): string => {
         ${d.website ? `<button class="text-sm text-violet-300 hover:text-violet-200" data-open-url="${esc(d.website)}">Official website ↗</button>` : ''}
       </section>
       ${requirements(d.requirements)}
+      <section data-extras class="card space-y-4 p-5" hidden></section>
     </div>`;
 };
 
@@ -71,5 +71,52 @@ export const wireRequirementChecks = async (box: HTMLElement, slug: string): Pro
     if (note && any) note.textContent = 'Compared with your system';
   } catch {
     /* the comparison is optional */
+  }
+};
+
+const TABS = [['variants', 'Variants'], ['mods', 'Mods'], ['videos', 'Videos'], ['screenshots', 'Screenshots'], ['guides', 'Guides'], ['articles', 'Articles']] as const;
+
+const gameRow = (g: Extras['variants'][number]): string =>
+  `<a href="#/games/${esc(g.slug)}" class="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-2 hover:border-violet-400/50">
+    ${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" class="h-14 w-10 rounded object-cover">` : '<div class="h-14 w-10 rounded bg-white/5"></div>'}
+    <div class="min-w-0 flex-1"><p class="truncate text-sm text-gray-100">${esc(g.title)}</p><p class="text-xs capitalize text-gray-500">${esc(g.kind)}</p></div>${ratingBadge(g.rating)}</a>`;
+
+const linkRow = (url: string, title: string, sub: string): string =>
+  `<button type="button" data-open-url="${esc(url)}" class="block w-full rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left hover:border-violet-400/50"><p class="text-sm text-gray-100">${esc(title)} ↗</p>${sub ? `<p class="mt-1 line-clamp-2 text-xs text-gray-500">${esc(sub)}</p>` : ''}</button>`;
+
+const tabBody = (e: Extras, tab: (typeof TABS)[number][0]): string => {
+  switch (tab) {
+    case 'variants': return `<div class="grid gap-2 sm:grid-cols-2">${e.variants.map(gameRow).join('')}</div>`;
+    case 'mods': return `<div class="grid gap-2 sm:grid-cols-2">${e.mods.map(gameRow).join('')}</div>`;
+    case 'videos': return `<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">${e.videos.map((v) => `<button type="button" data-open-url="${esc(v.url)}" class="group text-left"><div class="aspect-video overflow-hidden rounded-xl border border-white/10 bg-black/40">${v.thumbnail ? `<img src="${esc(v.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer" class="size-full object-cover group-hover:opacity-80">` : ''}</div><p class="mt-1 truncate text-xs text-gray-400">▶ ${esc(v.title ?? 'Video')}</p></button>`).join('')}</div>`;
+    case 'screenshots': return `<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">${e.screenshots.map((s) => `<button type="button" data-open-url="${esc(s.url)}" class="aspect-video overflow-hidden rounded-xl border border-white/10 bg-black/40"><img src="${esc(s.url)}" alt="${esc(s.title ?? '')}" loading="lazy" referrerpolicy="no-referrer" class="size-full object-cover hover:opacity-80"></button>`).join('')}</div>`;
+    case 'guides': return `<div class="space-y-2">${e.guides.map((g) => linkRow(g.url, g.title, `${g.category} · ${g.language} — ${g.excerpt}`)).join('')}</div>`;
+    case 'articles': return `<div class="space-y-2">${e.articles.map((a) => linkRow(a.url, a.title, a.excerpt ?? '')).join('')}</div>`;
+  }
+};
+
+/** Loads variants, mods, videos, screenshots, guides and articles and shows them as tabs. */
+export const wireExtras = async (box: HTMLElement, slug: string): Promise<void> => {
+  const host = box.querySelector<HTMLElement>('[data-extras]');
+  if (!host) return;
+  try {
+    const e = await api.extras(slug);
+    const tabs = TABS.filter(([k]) => e[k].length);
+    if (!tabs.length) return;
+    let current: (typeof TABS)[number][0] = tabs[0][0];
+    const render = () => {
+      host.innerHTML = `<div class="tabs flex-wrap" role="tablist">${tabs.map(([k, l]) => `<button class="tab" role="tab" aria-selected="${k === current}" data-extra-tab="${k}">${l} <span class="text-gray-500">${e[k].length}</span></button>`).join('')}</div>${tabBody(e, current)}`;
+    };
+    host.addEventListener('click', (ev) => {
+      const k = (ev.target as HTMLElement).closest<HTMLElement>('[data-extra-tab]')?.dataset.extraTab as typeof current | undefined;
+      if (k) {
+        current = k;
+        render();
+      }
+    });
+    host.hidden = false;
+    render();
+  } catch {
+    /* extras are optional */
   }
 };

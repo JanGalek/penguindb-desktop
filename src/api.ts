@@ -50,6 +50,15 @@ export interface ReportOptions {
   system: Record<'cpuVendors' | 'gpuVendors' | 'architectures' | 'displayServers', Record<string, string>>;
 }
 
+export interface Extras {
+  variants: (GameSummary & { kind: string })[];
+  mods: (GameSummary & { kind: string })[];
+  videos: { url: string; title: string | null; thumbnail: string | null }[];
+  screenshots: { url: string; title: string | null }[];
+  guides: { title: string; excerpt: string; language: string; category: string; url: string }[];
+  articles: { title: string; excerpt: string | null; url: string }[];
+}
+
 export interface Report {
   id: string;
   rating: string;
@@ -103,6 +112,7 @@ const post = <T>(path: string, body: unknown, token = settings.get().token): Pro
 export const api = {
   searchGames: (q: string, page = 1, perPage = 24, sort = '') =>
     get<SearchResult>(`/games?q=${encodeURIComponent(q)}&page=${page}&perPage=${perPage}${sort ? `&sort=${sort}` : ''}`),
+  extras: (slug: string) => get<Extras>(`/games/${encodeURIComponent(slug)}/extras`),
   reportOptions: () => get<ReportOptions>('/report-options'),
   checkRequirements: (slug: string, system: unknown) => post<{ checks: Checks }>(`/games/${encodeURIComponent(slug)}/requirements-check`, { system }),
   ping: () => get<SearchResult>('/games?perPage=1', 0),
@@ -177,6 +187,12 @@ export const reports = {
     cache.forget(`/games/${encodeURIComponent(slug)}`);
     return r;
   },
+};
+
+export const library = {
+  /** Sends the games found on this computer to the signed-in account. */
+  sync: (provider: string, items: { ref: string; title: string }[]) =>
+    invoke<{ added?: number; updated?: number }>('api_put', { base: settings.get().apiUrl, path: '/me/library', token: settings.get().token, body: { provider, items, replace: false } }),
 };
 
 export const auth = {

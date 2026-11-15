@@ -1,9 +1,10 @@
 import { findMatch } from '../matches';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { apply, GameSummary, LauncherInfo, LibraryGame, scanLaunchers, SteamStatus } from '../api';
+import { apply, library, GameSummary, LauncherInfo, LibraryGame, scanLaunchers, SteamStatus } from '../api';
 import { envLines, launcherSetup, steamLaunchOptions } from '../env';
 import { steamOptionsFor } from '../merge';
 import { assignments, profiles } from '../profiles';
+import { settings } from '../settings';
 import { errorBox, esc, pageHeader, ratingBadge, spinner, toast } from '../ui';
 import type { View } from './types';
 
@@ -43,7 +44,7 @@ const gameCard = (l: LauncherInfo, g: LibraryGame): string => `
   </li>`;
 
 export const launchersView: View = async (root) => {
-  root.innerHTML = `${pageHeader('Launchers', 'Libraries found on this computer, matched against PenguinDB. Pick a profile and apply it to a game.', '<button id="rescan" class="btn btn-ghost">Rescan</button>')}
+  root.innerHTML = `${pageHeader('Launchers', 'Libraries found on this computer, matched against PenguinDB. Pick a profile and apply it to a game.', `${settings.get().token ? '<button id="sync" class="btn btn-ghost">Sync with account</button>' : ''}<button id="rescan" class="btn btn-ghost">Rescan</button>`)}
     <div id="steam-banner"></div>
     <div id="list">${spinner}</div>`;
   const list = root.querySelector<HTMLElement>('#list')!;
@@ -294,5 +295,29 @@ export const launchersView: View = async (root) => {
     }
   };
   root.querySelector('#rescan')!.addEventListener('click', load);
+  root.querySelector<HTMLButtonElement>('#sync')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    btn.disabled = true;
+    try {
+      const found = await scanLaunchers();
+      let sent = 0;
+      for (const l of found) {
+        const own = l.games.filter((g) => !g.nonsteam && g.title);
+        if (l.kind === 'steam') {
+          const items = l.games.filter((g) => !g.nonsteam).map((g) => ({ ref: g.id, title: g.title }));
+          if (items.length) await library.sync('steam', items);
+          sent += items.length;
+        }
+        const rest = l.kind === 'steam' ? l.games.filter((g) => g.nonsteam && g.title) : own;
+        if (rest.length) await library.sync('other', rest.map((g) => ({ ref: `${l.kind}:${g.id}`, title: g.title })));
+        sent += rest.length;
+      }
+      toast(`${sent} games synced with your account.`);
+    } catch (err) {
+      toast(String(err), 'err', 8000);
+    } finally {
+      btn.disabled = false;
+    }
+  });
   await load();
 };

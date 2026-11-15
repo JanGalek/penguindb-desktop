@@ -13,6 +13,8 @@ const SOURCES = [
   { id: 'vkd3d-proton', label: 'VKD3D-Proton', kind: 'vkd3d', hint: 'Direct3D 12 to Vulkan translation (Lutris, Bottles).' },
 ] as const;
 
+const isInstalledName = (name: string, tag: string): boolean => name === tag || name.includes(tag.replace(/^v/, ''));
+
 export const runnersView: View = async (root) => {
   root.innerHTML = `${pageHeader('Runners', 'Install and manage Proton, DXVK and VKD3D builds for your launchers.', '<button id="refresh" class="btn btn-ghost">Refresh</button>')}
     <section class="card mb-8 p-5">
@@ -43,8 +45,16 @@ export const runnersView: View = async (root) => {
       q('#releases').innerHTML = `<p class="py-6 text-center text-sm text-gray-500">No launcher found that can use ${esc(source.label)}.</p>`;
     } else {
       const have = [...target.runners.map((r) => r.name)];
-      const isInstalled = (r: Release) => have.some((h) => h === r.tag || h.includes(r.tag.replace(/^v/, '')));
-      q('#releases').innerHTML = `<ul class="max-h-80 divide-y divide-white/5 overflow-y-auto">${data.slice(0, 40).map((r) => `
+      const isInstalled = (r: Release) => have.some((h) => isInstalledName(h, r.tag));
+      const latest = data[0];
+      const older = latest ? target.runners.filter((r) => r.name.toLowerCase().startsWith(source.id) && !isInstalledName(r.name, latest.tag)) : [];
+      const banner = latest ? `<div class="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-violet-400/30 bg-violet-500/10 p-3" data-tag="${esc(latest.tag)}">
+          <span class="chip !bg-violet-500/25 !text-violet-200">Latest</span>
+          <div class="min-w-0 flex-1"><p class="truncate text-sm font-semibold text-white">${esc(latest.tag)}</p><p class="text-xs text-gray-400">${esc(latest.published)} · ${formatSize(latest.size)}${older.length ? ` · installed: ${esc(older.map((r) => r.name).join(', '))}` : ''}</p></div>
+          <span class="progress text-xs text-gray-400"></span>
+          ${isInstalled(latest) ? '<span class="chip !bg-emerald-500/15 !text-emerald-300">Up to date</span>' : `<button class="btn btn-primary btn-sm" data-install="${esc(latest.tag)}" ${older.length ? `data-replace="${esc(older.map((r) => r.path).join('\n'))}"` : ''}>${older.length ? 'Update' : 'Install latest'}</button>`}
+        </div>` : '';
+      q('#releases').innerHTML = `${banner}<ul class="max-h-80 divide-y divide-white/5 overflow-y-auto">${data.slice(0, 40).map((r) => `
         <li class="flex items-center gap-3 py-2.5" data-tag="${esc(r.tag)}">
           <div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-gray-100">${esc(r.tag)}</p><p class="text-xs text-gray-500">${esc(r.published)} · ${formatSize(r.size)}</p></div>
           <span class="progress text-xs text-gray-400"></span>
@@ -106,7 +116,7 @@ export const runnersView: View = async (root) => {
   };
 
   const unlisten = await listen<RunnerProgress>('runner-progress', ({ payload: p }) => {
-    const out = root.querySelector<HTMLElement>(`li[data-tag="${CSS.escape(p.tag)}"] .progress`);
+    const out = root.querySelector<HTMLElement>(`[data-tag="${CSS.escape(p.tag)}"] .progress`);
     if (!out) return;
     out.textContent = p.stage === 'download' ? (p.total ? `${Math.round((p.downloaded / p.total) * 100)}%` : formatSize(p.downloaded)) : p.stage === 'extract' ? 'Extracting…' : '';
   });
@@ -127,6 +137,10 @@ export const runnersView: View = async (root) => {
       root.querySelectorAll<HTMLButtonElement>('[data-install]').forEach((b) => (b.disabled = true));
       try {
         await runners.install(source.id, release.tag, release.url, q<HTMLSelectElement>('#target').value);
+        const replace = install.dataset.replace?.split('\n').filter(Boolean) ?? [];
+        if (replace.length && confirm(`${release.tag} installed. Remove the older version${replace.length > 1 ? 's' : ''}?`)) {
+          for (const path of replace) await runners.remove(path);
+        }
         toast(`${release.tag} installed.`);
       } catch (err) {
         toast(String(err), 'err', 8000);

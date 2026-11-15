@@ -6,7 +6,7 @@ import { CurrentSetup, envLines, isEmptySetup, launcherSetup, mergeProfile, prof
 import { steamOptionsFor } from '../merge';
 import { assignments, profiles } from '../profiles';
 import { settings } from '../settings';
-import { gameInfo, wireExternalLinks, wireRequirementChecks } from './gameInfo';
+import { gameInfo, wireExternalLinks, wireRequirementChecks, wireExtras } from './gameInfo';
 import { openReportDialog } from './reportForm';
 import { errorBox, esc, ratingBadge, spinner, toast } from '../ui';
 import type { View } from './types';
@@ -92,14 +92,17 @@ export const launcherGameView: View = async (root, [kind, id]) => {
         <div data-preview class="space-y-2"></div>
         <div class="flex flex-wrap gap-2">
           <button class="btn btn-ghost" data-copy disabled>Copy</button>
-          ${canApply ? '<button class="btn btn-primary" data-apply disabled>Apply</button>' : '<span class="text-xs text-gray-500">Applying is available for installed Steam, Lutris and Heroic games.</span>'}
+          ${canApply ? `<button class="btn btn-primary" data-apply disabled>Apply</button>${isEmptySetup(current) ? '' : '<button class="btn btn-danger" data-reset>Reset to default</button>'}` : '<span class="text-xs text-gray-500">Applying is available for installed Steam, Lutris and Heroic games.</span>'}
         </div>
         <p class="text-xs text-gray-500">The profile is merged with the current settings: its variables win, everything else is kept. A backup of the original file is saved next to it.</p>
       </section>
     </div>
     ${detail ? `<div class="mt-5">${gameInfo(detail)}</div>` : ''}`;
   wireExternalLinks(box);
-  if (detail) void wireRequirementChecks(box, detail.slug);
+  if (detail) {
+    void wireRequirementChecks(box, detail.slug);
+    void wireExtras(box, detail.slug);
+  }
 
   const q = <T extends HTMLElement>(sel: string) => box.querySelector<T>(sel)!;
   const profile = () => profiles.load().find((p) => p.id === selected);
@@ -165,6 +168,27 @@ export const launcherGameView: View = async (root, [kind, id]) => {
         btn.textContent = 'Failed';
       }
       setTimeout(() => (btn.textContent = 'Copy'), 1500);
+    } else if (el.closest('[data-reset]')) {
+      if (!confirm(`Remove all launch options, environment variables and wrappers from ${title}? A backup of the config is saved.`)) return;
+      try {
+        if (kind === 'steam') {
+          try {
+            await apply.steam([{ appid: id, options: '' }], false);
+          } catch (err) {
+            if (String(err) !== 'steam_running') throw err;
+            if (!confirm('Steam is running. Close Steam, reset the options and start it again?')) return;
+            await apply.steam([{ appid: id, options: '' }], true);
+          }
+        } else {
+          await (kind === 'lutris' ? apply.lutris : apply.heroic)(id, { env: [], wrappers: [], args: '' });
+        }
+        toast(`Options of ${title} were reset.`);
+        current = await apply.readSetup(kind, id).catch(() => current);
+        q('[data-current]').innerHTML = currentCard(current);
+        el.closest<HTMLElement>('[data-reset]')?.remove();
+      } catch (err) {
+        toast(String(err), 'err', 8000);
+      }
     } else if (el.closest('[data-apply]') && profile()) {
       const btn = el.closest<HTMLButtonElement>('[data-apply]')!;
       const p = profile()!;
