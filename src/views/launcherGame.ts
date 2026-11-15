@@ -1,3 +1,4 @@
+import { icon } from '../icons';
 import { findMatch, links } from '../matches';
 import { pickGame } from './matchDialog';
 import { convertFileSrc } from '@tauri-apps/api/core';
@@ -83,7 +84,7 @@ export const launcherGameView: View = async (root, [kind, id]) => {
         </div>
         <div class="flex gap-2">
           ${match && settings.get().token ? '<button class="btn btn-ghost" data-report>✎ Report</button>' : ''}
-          ${canPlay ? '<button class="btn btn-play" data-play>▶ Play</button>' : ''}
+          ${canPlay ? `<button class="btn btn-play" data-play>${icon('play', '.8rem')} Play</button>` : ''}
         </div>
       </div>
     </div>

@@ -133,3 +133,5 @@ dialog.report-dialog { margin: auto; width: min(42rem, 94vw); max-height: 90vh; 
 
 dialog.lightbox { margin: auto; max-width: 96vw; max-height: 96vh; border: 0; background: transparent; color: #e5e7eb; padding: 1rem; overflow: visible; }
 .lightbox::backdrop { background: rgb(0 0 0 / 0.85); backdrop-filter: blur(6px); }
+
+.icon { display: inline-block; vertical-align: -0.125em; flex-shrink: 0; }

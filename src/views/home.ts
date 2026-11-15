@@ -1,3 +1,4 @@
+import { icon } from '../icons';
 import { api, GameSummary, LauncherInfo, scanLaunchers } from '../api';
 import { profiles } from '../profiles';
 import { settings } from '../settings';
@@ -29,10 +30,10 @@ export const homeView: View = async (root) => {
     </section>
     <div id="stats" class="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">${spinner}</div>
     <div class="mb-8 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-      ${tile('#/launchers', 'Launchers', 'Apply a profile to a game, see what is already configured and start it.', '🚀')}
-      ${tile('#/runners', 'Runners', 'Install GE-Proton, DXVK and VKD3D-Proton into your launchers.', '▶')}
-      ${tile('#/environment', 'Environment', 'Build env variable profiles and toggle performance features.', '⚙')}
-      ${tile('#/games', 'Compatibility reports', 'Read reports from the community and add your own.', '📝')}
+      ${tile('#/launchers', 'Launchers', 'Apply a profile to a game, see what is already configured and start it.', icon('rocket', '1.4rem'))}
+      ${tile('#/runners', 'Runners', 'Install GE-Proton, DXVK and VKD3D-Proton into your launchers.', icon('play', '1.2rem'))}
+      ${tile('#/environment', 'Environment', 'Build env variable profiles and toggle performance features.', icon('cog', '1.4rem'))}
+      ${tile('#/games', 'Compatibility reports', 'Read reports from the community and add your own.', icon('note', '1.4rem'))}
     </div>
     <h2 class="eyebrow mb-3">Most reported games</h2>
     <div id="catalogue">${spinner}</div>`;

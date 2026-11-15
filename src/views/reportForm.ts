@@ -1,3 +1,4 @@
+import { icon } from '../icons';
 import { api, reports, ReportOptions, runners, SystemInfo } from '../api';
 import { esc, makeDraggable, toast } from '../ui';
 
@@ -8,7 +9,7 @@ const RATING_LABELS: Record<Rating, string> = {
   platinum: 'Platinum (works out of the box)', gold: 'Gold (works after tweaks)', silver: 'Silver (playable with problems)',
   bronze: 'Bronze (barely playable)', broken: 'Borked (does not work)',
 };
-const ICONS: Record<string, string> = { yes: '✓', no: '✕', none: '○', needed: '🔧', smooth: '⚡', ok: '◐', poor: '🐌' };
+const ICONS: Record<string, string> = { yes: '✓', no: '✕', none: '○', needed: icon('wrench'), smooth: icon('zap'), ok: '◐', poor: icon('snail') };
 
 interface Survey { starts: string; tweaks: string; impact: string; performance: string; issues: string[] }
 

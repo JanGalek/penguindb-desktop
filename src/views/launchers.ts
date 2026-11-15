@@ -1,3 +1,4 @@
+import { icon } from '../icons';
 import { findMatch } from '../matches';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { apply, auth, custom, isCustom, library, GameSummary, LauncherInfo, LibraryGame, scanLaunchers, SteamStatus } from '../api';
@@ -9,7 +10,8 @@ import { errorBox, esc, pageHeader, ratingBadge, spinner, toast } from '../ui';
 import { editGame, editLauncher, removeGame, removeLauncher } from './customLaunchers';
 import type { View } from './types';
 
-const launcherIcons: Record<string, string> = { steam: '♨', lutris: '🎮', heroic: '🛡', bottles: '🍾' };
+const launcherIcons: Record<string, string> = { steam: 'steam', lutris: 'gamepad', heroic: 'shield', bottles: 'bottle' };
+const kindIcon = (kind: string, size: string): string => icon(launcherIcons[kind] ?? 'puzzle', size);
 const PAGE = 90;
 
 const coverSrc = (cover: string | null): string => (!cover ? '' : cover.startsWith('http') ? cover : convertFileSrc(cover));
@@ -33,14 +35,14 @@ const profileControls = (l: LauncherInfo, g: LibraryGame): string => {
 const gameCard = (l: LauncherInfo, g: LibraryGame): string => `
   <li class="card card-hover flex flex-col overflow-hidden" data-launcher="${l.kind}" data-id="${esc(g.id)}" data-title="${esc(g.title)}" data-nonsteam="${g.nonsteam}">
     <div class="cover relative overflow-hidden">
-      ${g.cover ? `<img src="${esc(coverSrc(g.cover))}" loading="lazy" alt="" class="h-full w-full object-cover">` : `<div class="grid h-full place-items-center text-4xl opacity-40">${launcherIcons[l.kind] ?? '🧩'}</div>`}
+      ${g.cover ? `<img src="${esc(coverSrc(g.cover))}" loading="lazy" alt="" class="h-full w-full object-cover">` : `<div class="grid h-full place-items-center text-4xl opacity-40">${kindIcon(l.kind, '2.2rem')}</div>`}
       <a href="#/launchers/${l.kind}/${encodeURIComponent(g.id)}" class="absolute inset-0" aria-label="Details"></a>
       ${g.nonsteam ? '<span class="chip pointer-events-none absolute left-2 top-2 backdrop-blur">Non-Steam</span>' : ''}
     </div>
     <div class="flex flex-1 flex-col gap-2.5 p-3">
       <a href="#/launchers/${l.kind}/${encodeURIComponent(g.id)}" class="title line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-snug text-white hover:text-violet-300">${esc(g.title || (l.kind === 'steam' ? `Steam app ${g.id}` : g.id))}</a>
       <div class="result min-h-5 text-xs text-gray-500"></div>
-      ${g.installed && l.kind !== 'bottles' ? `<button class="btn btn-play btn-sm" data-play>▶ Play</button>${profileControls(l, g)}` : ''}
+      ${g.installed && l.kind !== 'bottles' ? `<button class="btn btn-play btn-sm" data-play>${icon('play', '.8rem')} Play</button>${profileControls(l, g)}` : ''}
       ${isCustom(l.kind) ? '<div class="grid grid-cols-2 gap-2"><button class="btn btn-ghost btn-sm" data-edit-game>Edit</button><button class="btn btn-ghost btn-sm" data-remove-game>Remove</button></div>' : ''}
     </div>
   </li>`;
@@ -127,7 +129,7 @@ export const launchersView: View = async (root) => {
     const n = pending.size;
     banner.innerHTML = steam.running
       ? `<div class="card mb-5 flex flex-wrap items-center gap-3 !border-amber-500/30 !bg-amber-500/5 p-4">
-          <span class="text-xl">⚠️</span>
+          <span class="text-xl text-amber-300">${icon('warn', '1.3rem')}</span>
           <div class="min-w-0 flex-1 text-sm"><p class="font-semibold text-amber-200">Steam is running</p>
             <p class="text-amber-100/70">Steam rewrites its settings when it quits, so launch options are written only while it is closed. ${n ? `<strong>${n}</strong> change${n > 1 ? 's are' : ' is'} waiting.` : 'Apply a profile, then restart Steam.'}</p></div>
           <button class="btn btn-primary" data-restart>${n ? 'Close Steam, apply and restart' : 'Restart Steam'}</button>
@@ -169,7 +171,7 @@ export const launchersView: View = async (root) => {
     const installed = l.games.filter((g) => g.installed).length;
     list.innerHTML = `
       <div class="sticky z-10 -mx-8 mb-5 flex flex-wrap items-center gap-3 bg-[#070a12] px-8 py-3" style="top:${root.querySelector<HTMLElement>('#sticky-head')!.offsetHeight - 32}px">
-        <div class="tabs" role="tablist">${launchers.map((x) => `<button class="tab" role="tab" aria-selected="${x.kind === kind}" data-kind="${x.kind}" ${x.root ? '' : 'title="Not installed"'}>${launcherIcons[x.kind] ?? '🧩'} ${esc(x.name)}</button>`).join('')}<button class="tab" data-add-launcher title="Add your own launcher">＋ Custom</button></div>
+        <div class="tabs" role="tablist">${launchers.map((x) => `<button class="tab" role="tab" aria-selected="${x.kind === kind}" data-kind="${x.kind}" ${x.root ? '' : 'title="Not installed"'}>${kindIcon(x.kind, '1.1rem')} ${esc(x.name)}</button>`).join('')}<button class="tab" data-add-launcher title="Add your own launcher">＋ Custom</button></div>
         <div class="tabs" role="tablist">
           <button class="tab" role="tab" aria-selected="${scope === 'installed'}" data-scope="installed">Installed · ${installed}</button>
           <button class="tab" role="tab" aria-selected="${scope === 'other'}" data-scope="other">Not installed · ${l.games.length - installed}</button>
