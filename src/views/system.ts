@@ -13,7 +13,7 @@ const asText = (i: SystemInfo): string => {
     i.displayServer && `WM: ${i.displayServer === 'wayland' ? 'Wayland' : 'X11'}`,
     `CPU: ${i.cpu}`,
     `GPU: ${i.gpuVendor} ${i.gpuModel}`.trim(),
-  ].filter(Boolean).join('\n') + opengl + (i.ramGb ? `\nMemory: 0 MiB / ${i.ramGb.toFixed(2)} GiB` : '');
+  ].filter(Boolean).join('\n') + opengl + (i.ramGb ? `\nMemory: ${i.ramUsedMb} MiB / ${i.ramGb.toFixed(2)} GiB` : '');
 };
 
 const KINDS: Record<string, string> = { desktop: 'Desktop PC', laptop: 'Laptop', handheld: 'Handheld', server: 'Server', other: 'Other' };
