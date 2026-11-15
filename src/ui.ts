@@ -61,3 +61,6 @@ export const makeDraggable = (dialog: HTMLElement): void => {
     window.addEventListener('pointerup', up);
   });
 };
+
+/** Extracts winetricks verbs from the free-text field of a report. */
+export const winetricksVerbs = (text: unknown): string[] => [...new Set(String(text ?? '').split(/[\s,;]+/).filter((v) => /^[a-z0-9][a-z0-9_.-]*$/i.test(v)))];

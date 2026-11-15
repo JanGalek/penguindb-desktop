@@ -2,7 +2,7 @@ import { api, GameSummary } from '../api';
 import { parseLaunchOptions } from '../env';
 import { profiles } from '../profiles';
 import { gameInfo, wireExternalLinks, wireRequirementChecks, wireExtras } from './gameInfo';
-import { errorBox, esc, pageHeader, ratingBadge, spinner } from '../ui';
+import { errorBox, esc, pageHeader, ratingBadge, spinner, toast, winetricksVerbs } from '../ui';
 import type { View } from './types';
 
 export const gameCard = (g: GameSummary): string => `
@@ -82,12 +82,19 @@ export const gameView: View = async (root, [slug]) => {
             <span class="text-sm text-gray-300">${esc(r.launcher ?? '')} ${r.runner ? '· ' + esc(r.runner) : ''}</span></div>
           <p class="text-xs text-gray-500">${[r.distro, r.gpu, r.driver].filter(Boolean).map(esc).join(' · ')}</p>
           ${r.launchArgs ? `<div class="mt-2 flex items-center gap-2"><code class="min-w-0 flex-1 truncate rounded-lg bg-dark-900 px-2.5 py-1.5 font-mono text-xs text-gray-300">${esc(String(r.launchArgs))}</code><button class="btn btn-primary btn-sm" data-import="${esc(r.id)}">Import as profile</button></div>` : ''}
+          ${winetricksVerbs(r.winetricks).length ? `<div class="mt-2 flex flex-wrap items-center gap-1.5"><span class="eyebrow mr-1">Winetricks</span>${winetricksVerbs(r.winetricks).map((v) => `<span class="chip font-mono">${esc(v)}</span>`).join('')}<button class="btn btn-ghost btn-sm" data-winetricks="${esc(r.id)}">Copy command</button></div>` : ''}
           ${r.notes ? `<p class="mt-2 whitespace-pre-line text-sm text-gray-300">${esc(r.notes)}</p>` : ''}
         </article>`).join('') : '<p class="text-sm text-gray-500">No reports yet.</p>'}</div>`;
     wireExternalLinks(box);
     void wireRequirementChecks(box, game.slug);
     void wireExtras(box, game.slug);
     box.addEventListener('click', (e) => {
+      const wt = (e.target as HTMLElement).closest<HTMLElement>('[data-winetricks]');
+      if (wt) {
+        const verbs = winetricksVerbs(reports.find((r) => r.id === wt.dataset.winetricks)?.winetricks);
+        navigator.clipboard.writeText(`winetricks ${verbs.join(' ')}`).then(() => toast('Command copied')).catch((err) => toast(String(err), 'err'));
+        return;
+      }
       const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-import]');
       const report = btn && reports.find((r) => r.id === btn.dataset.import);
       if (!report?.launchArgs) return;
