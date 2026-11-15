@@ -1,72 +1,103 @@
 import { listen } from '@tauri-apps/api/event';
 import { Release, RunnerDir, RunnerProgress, runners } from '../api';
-import { errorBox, esc, spinner } from '../ui';
+import { errorBox, esc, pageHeader, spinner, toast } from '../ui';
 import type { View } from './types';
 
 const formatSize = (bytes: number): string =>
   bytes >= 1 << 30 ? `${(bytes / (1 << 30)).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / (1 << 20)))} MB`;
 
+const SOURCES = [
+  { id: 'ge-proton', label: 'GE-Proton', kind: 'proton', hint: 'Proton with extra patches and codecs, from GloriousEggroll.' },
+  { id: 'proton-cachyos', label: 'Proton-CachyOS', kind: 'proton', hint: 'Performance-tuned Proton build from CachyOS.' },
+  { id: 'dxvk', label: 'DXVK', kind: 'dxvk', hint: 'Direct3D 9/10/11 to Vulkan translation (Lutris, Bottles).' },
+  { id: 'vkd3d-proton', label: 'VKD3D-Proton', kind: 'vkd3d', hint: 'Direct3D 12 to Vulkan translation (Lutris, Bottles).' },
+] as const;
+
 export const runnersView: View = async (root) => {
-  root.innerHTML = `
-    <header class="mb-6 flex items-end justify-between gap-4">
-      <div><h1 class="text-2xl font-bold text-white">Runners</h1><p class="text-sm text-gray-400">Proton and Wine builds installed for your launchers.</p></div>
-      <button id="refresh" class="btn btn-ghost">Refresh</button>
-    </header>
-    <div id="notice"></div>
-    <section class="card mb-6 p-4">
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <h2 class="font-semibold text-white">Install GE-Proton</h2>
-        <label class="flex items-center gap-2 text-xs text-gray-400">Install to <select id="target" class="field !py-1 text-xs"></select></label>
+  root.innerHTML = `${pageHeader('Runners', 'Install and manage Proton, DXVK and VKD3D builds for your launchers.', '<button id="refresh" class="btn btn-ghost">Refresh</button>')}
+    <section class="card mb-8 p-5">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="tabs" role="tablist" id="sources">${SOURCES.map((s, i) => `<button class="tab" role="tab" aria-selected="${i === 0}" data-source="${s.id}">${s.label}</button>`).join('')}</div>
+        <label class="flex items-center gap-2 text-xs text-gray-400">Install to <select id="target" class="field !w-auto !py-1.5 text-xs"></select></label>
       </div>
+      <p id="hint" class="mb-3 text-sm text-gray-400"></p>
       <div id="releases">${spinner}</div>
     </section>
+    <h2 class="eyebrow mb-3">Installed</h2>
     <div id="dirs">${spinner}</div>`;
 
   const q = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
-  const notice = (html: string) => (q('#notice').innerHTML = html);
   let dirs: RunnerDir[] = [];
-  let releases: Release[] = [];
+  let source: (typeof SOURCES)[number] = SOURCES[0];
+  const releases = new Map<string, Release[] | string>();
 
   const renderReleases = () => {
+    q('#hint').textContent = source.hint;
     const target = dirs.find((d) => d.path === q<HTMLSelectElement>('#target').value);
-    const have = new Set(target?.runners.map((r) => r.name));
-    q('#releases').innerHTML = !target
-      ? '<p class="text-sm text-gray-500">No supported launcher found (Steam or Heroic).</p>'
-      : `<ul class="divide-y divide-dark-700">${releases.map((r) => `
-        <li class="flex items-center gap-3 py-2" data-tag="${esc(r.tag)}">
-          <div class="min-w-0 flex-1"><p class="text-sm text-gray-200">${esc(r.tag)}</p><p class="text-xs text-gray-500">${esc(r.published)} · ${formatSize(r.size)}</p></div>
+    const data = releases.get(source.id);
+    if (data === undefined) {
+      q('#releases').innerHTML = spinner;
+    } else if (typeof data === 'string') {
+      q('#releases').innerHTML = errorBox(data);
+    } else if (!target) {
+      q('#releases').innerHTML = `<p class="py-6 text-center text-sm text-gray-500">No launcher found that can use ${esc(source.label)}.</p>`;
+    } else {
+      const have = [...target.runners.map((r) => r.name)];
+      const isInstalled = (r: Release) => have.some((h) => h === r.tag || h.includes(r.tag.replace(/^v/, '')));
+      q('#releases').innerHTML = `<ul class="max-h-80 divide-y divide-white/5 overflow-y-auto">${data.slice(0, 40).map((r) => `
+        <li class="flex items-center gap-3 py-2.5" data-tag="${esc(r.tag)}">
+          <div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-gray-100">${esc(r.tag)}</p><p class="text-xs text-gray-500">${esc(r.published)} · ${formatSize(r.size)}</p></div>
           <span class="progress text-xs text-gray-400"></span>
-          ${have.has(r.tag) ? '<span class="text-xs text-emerald-400">Installed</span>' : `<button class="btn btn-primary !px-3 !py-1 text-xs" data-install="${esc(r.tag)}">Install</button>`}
+          ${isInstalled(r) ? '<span class="chip !bg-emerald-500/15 !text-emerald-300">Installed</span>' : `<button class="btn btn-primary btn-sm" data-install="${esc(r.tag)}">Install</button>`}
         </li>`).join('')}</ul>`;
+    }
+  };
+
+  const renderTargets = () => {
+    const targets = dirs.filter((d) => d.kind === source.kind);
+    const select = q<HTMLSelectElement>('#target');
+    const previous = select.value;
+    select.innerHTML = targets.map((d) => `<option value="${esc(d.path)}">${esc(d.label)}${d.flatpak ? ' (Flatpak)' : ''}</option>`).join('');
+    if (targets.some((d) => d.path === previous)) select.value = previous;
+    select.disabled = !targets.length;
+  };
+
+  const loadReleases = async () => {
+    renderReleases();
+    if (releases.has(source.id)) return;
+    const id = source.id;
+    try {
+      releases.set(id, await runners.releases(id));
+    } catch (err) {
+      releases.set(id, String(err));
+    }
+    if (source.id === id) renderReleases();
   };
 
   const renderDirs = () => {
-    q('#dirs').innerHTML = dirs.length
-      ? `<div class="space-y-4">${dirs.map((d) => `
+    const shown = dirs.filter((d) => d.runners.length || d.installable);
+    q('#dirs').innerHTML = shown.length
+      ? `<div class="grid gap-4 lg:grid-cols-2">${shown.map((d) => `
         <section class="card overflow-hidden">
           <header class="flex items-center gap-3 p-4">
-            <div class="min-w-0 flex-1"><h2 class="font-semibold text-white">${esc(d.label)}${d.flatpak ? ' <span class="ml-1 rounded bg-dark-700 px-1.5 py-0.5 text-[10px] font-medium text-gray-300">Flatpak</span>' : ''}</h2>
-              <p class="truncate font-mono text-xs text-gray-500">${esc(d.path)}</p></div>
-            <span class="text-sm text-gray-400">${d.runners.length} installed</span>
+            <div class="min-w-0 flex-1"><h3 class="font-semibold text-white">${esc(d.label)}${d.flatpak ? ' <span class="chip ml-1">Flatpak</span>' : ''}</h3>
+              <p class="truncate font-mono text-[11px] text-gray-500">${esc(d.path)}</p></div>
+            <span class="chip">${d.runners.length}</span>
           </header>
-          ${d.runners.length ? `<ul class="divide-y divide-dark-700 border-t border-dark-700">${d.runners.map((r) => `
-            <li class="flex items-center gap-3 px-4 py-2.5">
+          ${d.runners.length ? `<ul class="divide-y divide-white/5 border-t border-white/5">${d.runners.map((r) => `
+            <li class="flex items-center gap-3 px-4 py-2">
               <span class="min-w-0 flex-1 truncate text-sm text-gray-200">${esc(r.name)}</span>
               <span class="text-xs text-gray-500">${formatSize(r.size)}</span>
-              ${d.installable ? `<button class="btn btn-ghost !px-3 !py-1 text-xs" data-remove="${esc(r.path)}" data-name="${esc(r.name)}">Remove</button>` : ''}
+              ${d.installable ? `<button class="btn btn-danger btn-sm" data-remove="${esc(r.path)}" data-name="${esc(r.name)}">Remove</button>` : ''}
             </li>`).join('')}</ul>` : ''}
         </section>`).join('')}</div>`
-      : '<p class="text-sm text-gray-500">No launcher with runners found.</p>';
+      : '<div class="card p-10 text-center text-sm text-gray-500">No launcher with runners found.</div>';
   };
 
   const load = async () => {
     try {
       dirs = await runners.list();
-      const targets = dirs.filter((d) => d.installable);
-      const select = q<HTMLSelectElement>('#target');
-      const previous = select.value;
-      select.innerHTML = targets.map((d) => `<option value="${esc(d.path)}">${esc(d.label)}${d.flatpak ? ' (Flatpak)' : ''}</option>`).join('');
-      if (targets.some((d) => d.path === previous)) select.value = previous;
+      renderTargets();
       renderDirs();
       renderReleases();
     } catch (err) {
@@ -83,16 +114,22 @@ export const runnersView: View = async (root) => {
 
   root.addEventListener('click', async (e) => {
     const el = e.target as HTMLElement;
+    const tab = el.closest<HTMLElement>('[data-source]');
     const install = el.closest<HTMLButtonElement>('[data-install]');
     const remove = el.closest<HTMLButtonElement>('[data-remove]');
-    if (install) {
-      const release = releases.find((r) => r.tag === install.dataset.install)!;
+    if (tab) {
+      source = SOURCES.find((s) => s.id === tab.dataset.source)!;
+      root.querySelectorAll('[data-source]').forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+      renderTargets();
+      await loadReleases();
+    } else if (install) {
+      const release = (releases.get(source.id) as Release[]).find((r) => r.tag === install.dataset.install)!;
       root.querySelectorAll<HTMLButtonElement>('[data-install]').forEach((b) => (b.disabled = true));
-      notice('');
       try {
-        await runners.install(release.tag, release.url, q<HTMLSelectElement>('#target').value);
+        await runners.install(source.id, release.tag, release.url, q<HTMLSelectElement>('#target').value);
+        toast(`${release.tag} installed.`);
       } catch (err) {
-        notice(errorBox(String(err)));
+        toast(String(err), 'err', 8000);
       }
       await load();
     } else if (remove) {
@@ -100,19 +137,18 @@ export const runnersView: View = async (root) => {
       try {
         await runners.remove(remove.dataset.remove!);
       } catch (err) {
-        notice(errorBox(String(err)));
+        toast(String(err), 'err', 8000);
       }
       await load();
     }
   });
   q('#target').addEventListener('change', renderReleases);
-  q('#refresh').addEventListener('click', load);
+  q('#refresh').addEventListener('click', async () => {
+    releases.delete(source.id);
+    await load();
+    await loadReleases();
+  });
 
   await load();
-  try {
-    releases = await runners.releases();
-    renderReleases();
-  } catch (err) {
-    q('#releases').innerHTML = errorBox(String(err));
-  }
+  await loadReleases();
 };

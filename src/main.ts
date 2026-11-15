@@ -12,15 +12,18 @@ const nav = [
 
 const app = document.getElementById('app')!;
 app.innerHTML = `
-  <aside class="flex w-56 shrink-0 flex-col border-r border-dark-700 bg-dark-800/60 p-3">
-    <a href="#/games" class="mb-4 flex items-center gap-2.5 px-2 py-2 text-lg font-bold text-white">
-      <span class="grid h-8 w-8 place-items-center rounded-lg bg-purple-600">🐧</span>PenguinDB
+  <aside class="m-3 mr-0 flex w-60 shrink-0 flex-col rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3 backdrop-blur">
+    <a href="#/games" class="mb-5 flex items-center gap-3 px-2 py-2">
+      <span class="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-violet-500 to-purple-700 text-xl shadow-lg shadow-purple-900/40">🐧</span>
+      <span class="leading-tight"><span class="block text-base font-bold text-white">PenguinDB</span><span class="block text-[11px] text-gray-500">Desktop companion</span></span>
     </a>
+    <p class="eyebrow mb-2 px-3">Menu</p>
     <nav class="space-y-1">${nav.map((n) => `
-      <a data-nav="${n.path}" href="#/${n.path}" class="flex items-center gap-3 rounded-xl border border-transparent px-3 py-2 text-sm font-medium text-gray-300 transition-colors hover:bg-dark-700">
-        <svg class="h-4 w-4 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${n.icon}"/></svg>${esc(n.label)}
+      <a data-nav="${n.path}" href="#/${n.path}" class="group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-gray-400 transition-colors hover:bg-white/5 hover:text-white">
+        <span class="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-violet-400 opacity-0 transition-opacity" data-bar></span>
+        <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${n.icon}"/></svg>${esc(n.label)}
       </a>`).join('')}</nav>
-    <p class="mt-auto px-2 text-xs text-gray-600">v0.1.0</p>
+    <p class="mt-auto px-3 text-xs text-gray-600">v0.1.0</p>
   </aside>
   <main id="view" class="min-w-0 flex-1 overflow-y-auto p-8"></main>`;
 
@@ -33,10 +36,10 @@ async function route(): Promise<void> {
 
   document.querySelectorAll<HTMLElement>('[data-nav]').forEach((a) => {
     const on = a.dataset.nav === item.path;
-    a.classList.toggle('bg-purple-600/25', on);
+    a.classList.toggle('bg-violet-500/15', on);
     a.classList.toggle('text-white', on);
-    a.classList.toggle('border-purple-500/40', on);
-    a.classList.toggle('text-gray-300', !on);
+    a.classList.toggle('text-gray-400', !on);
+    a.querySelector('[data-bar]')!.classList.toggle('opacity-0', !on);
   });
   root.scrollTop = 0;
   await view(root, params);

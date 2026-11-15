@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import type { LauncherSetup } from './env';
 import { settings } from './settings';
 
 export interface GameSummary {
@@ -76,6 +77,7 @@ export interface RunnerDir {
   path: string;
   flatpak: boolean;
   installable: boolean;
+  kind: 'proton' | 'dxvk' | 'vkd3d' | '';
   runners: Runner[];
 }
 
@@ -96,6 +98,19 @@ export interface RunnerProgress {
 export const runners = {
   list: () => invoke<RunnerDir[]>('list_runners'),
   releases: async (source = 'ge-proton') => (await get<{ releases: Release[]; stale: boolean }>(`/runners/${source}`)).releases,
-  install: (tag: string, url: string, target: string) => invoke<void>('install_runner', { tag, url, target }),
+  install: (source: string, tag: string, url: string, target: string) => invoke<void>('install_runner', { source, tag, url, target }),
   remove: (path: string) => invoke<void>('remove_runner', { path }),
+};
+
+export interface SteamStatus {
+  installed: boolean;
+  running: boolean;
+  flatpak: boolean;
+}
+
+export const apply = {
+  steamStatus: () => invoke<SteamStatus>('steam_status'),
+  steam: (changes: { appid: string; options: string }[], restart: boolean) => invoke<string>('apply_steam', { changes, restart }),
+  lutris: (id: string, setup: LauncherSetup) => invoke<string>('apply_lutris', { setup: { id, ...setup } }),
+  heroic: (id: string, setup: LauncherSetup) => invoke<string>('apply_heroic', { setup: { id, ...setup } }),
 };

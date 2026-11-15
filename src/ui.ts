@@ -19,4 +19,21 @@ export const ratingBadge = (rating: string | null): string => {
 export const errorBox = (message: string): string =>
   `<div class="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300">${esc(message)}</div>`;
 
-export const spinner = '<p class="py-10 text-center text-sm text-gray-500">Loading…</p>';
+export const spinner = '<div class="grid gap-3 py-2"><div class="skeleton h-16"></div><div class="skeleton h-16"></div><div class="skeleton h-16"></div></div>';
+
+export const pageHeader = (title: string, subtitle: string, actions = ''): string =>
+  `<header class="mb-7 flex flex-wrap items-end justify-between gap-4"><div><h1 class="page-title">${esc(title)}</h1><p class="page-sub">${esc(subtitle)}</p></div>${actions}</header>`;
+
+export const toast = (message: string, kind: 'ok' | 'err' = 'ok', ms = 4500): void => {
+  let stack = document.querySelector('.toast-stack');
+  if (!stack) {
+    stack = document.createElement('div');
+    stack.className = 'toast-stack';
+    document.body.append(stack);
+  }
+  const el = document.createElement('div');
+  el.className = `toast toast-${kind}`;
+  el.textContent = message;
+  stack.append(el);
+  setTimeout(() => el.remove(), ms);
+};

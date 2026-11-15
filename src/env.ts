@@ -167,3 +167,16 @@ export const parseLaunchOptions = (input: string, name = 'Imported'): Profile =>
   profile.args = [...rest.filter((_, i) => !used.has(i)), ...after].map((t) => (/\s/.test(t) ? shellQuote(t) : t)).join(' ');
   return profile;
 };
+
+export interface LauncherSetup {
+  env: [string, string][];
+  wrappers: string[];
+  args: string;
+}
+
+/** The parts of a profile that launcher configs store separately. */
+export const launcherSetup = (profile: Profile): LauncherSetup => ({
+  env: effectiveEnv(profile),
+  wrappers: active(profile).flatMap((t) => (t.wrapper ? [t.wrapper] : [])),
+  args: profile.args.trim(),
+});

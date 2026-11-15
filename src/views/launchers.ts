@@ -1,50 +1,58 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { api, GameSummary, LauncherInfo, LibraryGame, scanLaunchers } from '../api';
-import { envLines, steamLaunchOptions } from '../env';
+import { api, apply, GameSummary, LauncherInfo, LibraryGame, scanLaunchers, SteamStatus } from '../api';
+import { envLines, launcherSetup, steamLaunchOptions } from '../env';
 import { assignments, profiles } from '../profiles';
-import { errorBox, esc, ratingBadge, spinner } from '../ui';
+import { errorBox, esc, pageHeader, ratingBadge, spinner, toast } from '../ui';
 import type { View } from './types';
 
 const launcherIcons: Record<string, string> = { steam: '♨', lutris: '🎮', heroic: '🛡', bottles: '🍾' };
+const PAGE = 90;
 
 const coverSrc = (cover: string | null): string => (!cover ? '' : cover.startsWith('http') ? cover : convertFileSrc(cover));
 
-const profileCell = (kind: string, id: string): string => {
+const canApply = (l: LauncherInfo, g: LibraryGame): boolean => g.installed && (l.kind === 'lutris' || l.kind === 'heroic' || (l.kind === 'steam' && !g.nonsteam));
+
+const profileControls = (l: LauncherInfo, g: LibraryGame): string => {
   const list = profiles.load();
-  const current = assignments.load()[`${kind}:${id}`] ?? '';
+  const current = assignments.load()[`${l.kind}:${g.id}`] ?? '';
   const valid = list.some((p) => p.id === current);
-  return `<select class="field !w-40 !py-1 text-xs" data-profile title="Environment profile">
-      <option value="">No profile</option>${list.map((p) => `<option value="${esc(p.id)}" ${valid && p.id === current ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
-    <button class="btn btn-ghost !px-2 !py-1 text-xs ${valid ? '' : 'hidden'}" data-copy-profile title="${kind === 'steam' ? 'Copy launch options' : 'Copy environment variables'}">Copy</button>`;
+  return `
+    <select class="field !py-1.5 text-xs" data-profile title="Environment profile">
+      <option value="">No profile</option>${list.map((p) => `<option value="${esc(p.id)}" ${valid && p.id === current ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+    </select>
+    <div class="grid grid-cols-2 gap-2 ${valid ? '' : 'hidden'}" data-actions>
+      <button class="btn btn-ghost btn-sm" data-copy-profile>Copy</button>
+      ${canApply(l, g) ? '<button class="btn btn-primary btn-sm" data-apply>Apply</button>' : '<span></span>'}
+    </div>`;
 };
 
-const gameRow = (l: LauncherInfo, g: LibraryGame): string => `
-  <li class="flex items-center gap-3 px-4 py-2" data-launcher="${l.kind}" data-id="${esc(g.id)}" data-title="${esc(g.title)}" data-nonsteam="${g.nonsteam}">
-    <div class="h-14 w-10 shrink-0 overflow-hidden rounded-md bg-dark-700">${g.cover ? `<img src="${esc(coverSrc(g.cover))}" loading="lazy" alt="" class="h-full w-full object-cover">` : ''}</div>
-    <div class="min-w-0 flex-1">
-      <p class="title truncate text-sm text-gray-200">${esc(g.title || (l.kind === 'steam' ? `Steam app ${g.id}` : g.id))}</p>
-      ${g.nonsteam ? '<span class="rounded bg-dark-700 px-1.5 py-0.5 text-[10px] font-medium text-gray-400">Non-Steam</span>' : ''}
+const gameCard = (l: LauncherInfo, g: LibraryGame): string => `
+  <li class="card card-hover flex flex-col overflow-hidden" data-launcher="${l.kind}" data-id="${esc(g.id)}" data-title="${esc(g.title)}" data-nonsteam="${g.nonsteam}">
+    <div class="cover relative overflow-hidden">
+      ${g.cover ? `<img src="${esc(coverSrc(g.cover))}" loading="lazy" alt="" class="h-full w-full object-cover">` : `<div class="grid h-full place-items-center text-4xl opacity-40">${launcherIcons[l.kind]}</div>`}
+      ${g.nonsteam ? '<span class="chip absolute left-2 top-2 backdrop-blur">Non-Steam</span>' : ''}
     </div>
-    ${g.installed && l.kind !== 'bottles' ? profileCell(l.kind, g.id) : ''}
-    <span class="result text-xs text-gray-500"></span>
+    <div class="flex flex-1 flex-col gap-2.5 p-3">
+      <p class="title line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-snug text-white">${esc(g.title || (l.kind === 'steam' ? `Steam app ${g.id}` : g.id))}</p>
+      <div class="result min-h-5 text-xs text-gray-500"></div>
+      ${g.installed && l.kind !== 'bottles' ? profileControls(l, g) : ''}
+    </div>
   </li>`;
 
-const section = (label: string, l: LauncherInfo, games: LibraryGame[], open: boolean): string =>
-  games.length
-    ? `<details class="border-t border-dark-700" ${open ? 'open' : ''} data-section>
-        <summary class="cursor-pointer select-none px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-gray-400">${label} (${games.length})</summary>
-        <ul class="divide-y divide-dark-700 border-t border-dark-700" ${open ? '' : 'data-lazy'}>${open ? games.map((g) => gameRow(l, g)).join('') : ''}</ul>
-      </details>`
-    : '';
-
 export const launchersView: View = async (root) => {
-  root.innerHTML = `
-    <header class="mb-6 flex items-end justify-between gap-4">
-      <div><h1 class="text-2xl font-bold text-white">Launchers</h1><p class="text-sm text-gray-400">Libraries found on this computer, matched against the PenguinDB database.</p></div>
-      <button id="rescan" class="btn btn-ghost">Rescan</button>
-    </header>
+  root.innerHTML = `${pageHeader('Launchers', 'Libraries found on this computer, matched against PenguinDB. Pick a profile and apply it to a game.', '<button id="rescan" class="btn btn-ghost">Rescan</button>')}
+    <div id="steam-banner"></div>
     <div id="list">${spinner}</div>`;
   const list = root.querySelector<HTMLElement>('#list')!;
+  const banner = root.querySelector<HTMLElement>('#steam-banner')!;
+
+  let launchers: LauncherInfo[] = [];
+  let kind = '';
+  let scope: 'installed' | 'other' = 'installed';
+  let query = '';
+  let limit = PAGE;
+  let steam: SteamStatus | null = null;
+  const pending = new Map<string, string>();
 
   const cache = new Map<string, Promise<GameSummary | null>>();
   let active = 0;
@@ -92,75 +100,175 @@ export const launchersView: View = async (root) => {
           return;
         }
         if (!li.dataset.title) li.querySelector('.title')!.textContent = g.title;
-        out.innerHTML = `<a href="#/games/${esc(g.slug)}" class="inline-flex items-center gap-2 text-purple-300 hover:text-purple-200">${ratingBadge(g.rating)} ${g.reportCount} reports ›</a>`;
+        out.innerHTML = `<a href="#/games/${esc(g.slug)}" class="inline-flex items-center gap-2 text-violet-300 hover:text-violet-200">${ratingBadge(g.rating)} <span>${g.reportCount} reports ›</span></a>`;
       }).catch((err) => {
-        out.className = 'result text-xs text-red-400';
+        out.className = 'result min-h-5 text-xs text-red-400';
         out.textContent = String(err);
       });
     }
-  }, { rootMargin: '200px' });
+  }, { rootMargin: '300px' });
 
-  const fill = (ul: HTMLElement, l: LauncherInfo, games: LibraryGame[]) => {
-    ul.innerHTML = games.map((g) => gameRow(l, g)).join('');
-    ul.querySelectorAll('li').forEach((li) => observer.observe(li));
+  const renderBanner = () => {
+    if (kind !== 'steam' || !steam?.installed) {
+      banner.innerHTML = '';
+      return;
+    }
+    const n = pending.size;
+    banner.innerHTML = steam.running
+      ? `<div class="card mb-5 flex flex-wrap items-center gap-3 !border-amber-500/30 !bg-amber-500/5 p-4">
+          <span class="text-xl">⚠️</span>
+          <div class="min-w-0 flex-1 text-sm"><p class="font-semibold text-amber-200">Steam is running</p>
+            <p class="text-amber-100/70">Steam rewrites its settings when it quits, so launch options are written only while it is closed. ${n ? `<strong>${n}</strong> change${n > 1 ? 's are' : ' is'} waiting.` : 'Apply a profile, then restart Steam.'}</p></div>
+          <button class="btn btn-primary" data-restart>${n ? 'Close Steam, apply and restart' : 'Restart Steam'}</button>
+        </div>`
+      : n
+        ? `<div class="card mb-5 flex items-center gap-3 p-4 text-sm text-gray-300"><span>${n} change${n > 1 ? 's' : ''} waiting.</span><button class="btn btn-primary btn-sm" data-restart>Apply now</button></div>`
+        : '';
   };
 
-  const render = (launchers: LauncherInfo[]) => {
-    list.innerHTML = `<div class="space-y-4">${launchers.map((l, i) => {
-      const installed = l.games.filter((g) => g.installed);
-      const other = l.games.filter((g) => !g.installed);
-      return `
-      <details class="card overflow-hidden" data-kind="${l.kind}" ${installed.length && i === 0 ? 'open' : ''}>
-        <summary class="flex cursor-pointer list-none items-center gap-3 p-4">
-          <span class="grid h-10 w-10 place-items-center rounded-xl bg-purple-600/20 text-lg">${launcherIcons[l.kind]}</span>
-          <div class="min-w-0 flex-1"><h2 class="font-semibold text-white">${esc(l.name)}${l.flatpak ? ' <span class="ml-1 rounded bg-dark-700 px-1.5 py-0.5 text-[10px] font-medium text-gray-300">Flatpak</span>' : ''}</h2>
-            <p class="truncate font-mono text-xs text-gray-500">${esc(l.root ?? 'Not found')}</p></div>
-          <span class="text-sm ${l.root ? 'text-emerald-400' : 'text-gray-500'}">${l.root ? `${installed.length} installed · ${other.length} not installed` : 'Not installed'}</span>
-        </summary>
-        ${l.error ? `<div class="px-4 pb-4">${errorBox(l.error)}</div>` : ''}
-        ${section('Installed', l, installed, true)}
-        ${section('Not installed', l, other, false)}
-      </details>`;
-    }).join('')}</div>`;
+  const refreshSteam = async () => {
+    steam = await apply.steamStatus().catch(() => null);
+    renderBanner();
+  };
 
-    list.querySelectorAll<HTMLElement>('details[data-kind]').forEach((card, i) => {
-      const l = launchers[i];
-      card.querySelectorAll<HTMLElement>('ul').forEach((ul) => {
-        if (ul.hasAttribute('data-lazy')) {
-          ul.closest('details')!.addEventListener('toggle', (e) => {
-            if ((e.target as HTMLDetailsElement).open && ul.hasAttribute('data-lazy')) {
-              ul.removeAttribute('data-lazy');
-              fill(ul, l, l.games.filter((g) => !g.installed));
-            }
-          });
-        } else {
-          ul.querySelectorAll('li').forEach((li) => observer.observe(li));
+  const visibleGames = (l: LauncherInfo): LibraryGame[] => {
+    const q = query.trim().toLowerCase();
+    return l.games.filter((g) => g.installed === (scope === 'installed') && (!q || g.title.toLowerCase().includes(q) || g.id.toLowerCase().includes(q)));
+  };
+
+  const renderGrid = () => {
+    const l = launchers.find((x) => x.kind === kind);
+    const grid = list.querySelector<HTMLElement>('#grid');
+    if (!l || !grid) return;
+    const games = visibleGames(l);
+    grid.innerHTML = games.length
+      ? `<ul class="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-4">${games.slice(0, limit).map((g) => gameCard(l, g)).join('')}</ul>
+         ${games.length > limit ? `<div class="mt-6 text-center"><button class="btn btn-ghost" data-more>Show more (${games.length - limit})</button></div>` : ''}`
+      : '<div class="card p-10 text-center text-sm text-gray-500">Nothing here.</div>';
+    grid.querySelectorAll('li').forEach((li) => observer.observe(li));
+  };
+
+  const render = () => {
+    if (!launchers.length) {
+      list.innerHTML = '<div class="card p-10 text-center text-sm text-gray-500">No launcher found.</div>';
+      return;
+    }
+    if (!launchers.some((l) => l.kind === kind)) kind = (launchers.find((l) => l.root) ?? launchers[0]).kind;
+    const l = launchers.find((x) => x.kind === kind)!;
+    const installed = l.games.filter((g) => g.installed).length;
+    list.innerHTML = `
+      <div class="mb-5 flex flex-wrap items-center gap-3">
+        <div class="tabs" role="tablist">${launchers.map((x) => `<button class="tab" role="tab" aria-selected="${x.kind === kind}" data-kind="${x.kind}" ${x.root ? '' : 'title="Not installed"'}>${launcherIcons[x.kind]} ${esc(x.name)}</button>`).join('')}</div>
+        <div class="tabs" role="tablist">
+          <button class="tab" role="tab" aria-selected="${scope === 'installed'}" data-scope="installed">Installed · ${installed}</button>
+          <button class="tab" role="tab" aria-selected="${scope === 'other'}" data-scope="other">Not installed · ${l.games.length - installed}</button>
+        </div>
+        <input id="q" class="field !w-60" placeholder="Search…" value="${esc(query)}">
+        <span class="ml-auto truncate font-mono text-xs text-gray-500">${esc(l.root ?? 'Not found')}${l.flatpak ? ' · Flatpak' : ''}</span>
+      </div>
+      ${l.error ? errorBox(l.error) : ''}
+      <div id="grid"></div>`;
+    renderGrid();
+    renderBanner();
+  };
+
+  const rowOf = (el: HTMLElement) => el.closest<HTMLElement>('li[data-launcher]');
+  const profileOf = (li: HTMLElement) => profiles.load().find((p) => p.id === li.querySelector<HTMLSelectElement>('[data-profile]')!.value);
+
+  const applySteam = async (changes: { appid: string; options: string }[], restart: boolean) => {
+    try {
+      const result = await apply.steam(changes, restart);
+      const [, restarted] = result.split(':');
+      pending.clear();
+      toast(restarted === 'true' ? 'Applied. Steam was restarted.' : 'Launch options written to Steam.');
+    } catch (err) {
+      if (String(err) !== 'steam_running') {
+        toast(String(err), 'err', 8000);
+        return;
+      }
+      changes.forEach((c) => pending.set(c.appid, c.options));
+      toast('Steam is running. The change is queued until Steam restarts.', 'ok');
+    }
+    await refreshSteam();
+  };
+
+  list.addEventListener('click', async (e) => {
+    const el = e.target as HTMLElement;
+    const kindBtn = el.closest<HTMLElement>('[data-kind]');
+    const scopeBtn = el.closest<HTMLElement>('[data-scope]');
+    if (kindBtn?.closest('.tabs')) {
+      kind = kindBtn.dataset.kind!;
+      limit = PAGE;
+      render();
+      if (kind === 'steam') await refreshSteam();
+      return;
+    }
+    if (scopeBtn) {
+      scope = scopeBtn.dataset.scope as typeof scope;
+      limit = PAGE;
+      render();
+      return;
+    }
+    if (el.closest('[data-more]')) {
+      limit += PAGE;
+      renderGrid();
+      return;
+    }
+    const li = rowOf(el);
+    if (!li) return;
+    const profile = profileOf(li);
+    if (el.closest('[data-copy-profile]') && profile) {
+      const btn = el.closest<HTMLElement>('[data-copy-profile]')!;
+      try {
+        await navigator.clipboard.writeText(li.dataset.launcher === 'steam' ? steamLaunchOptions(profile) : envLines(profile));
+        btn.textContent = 'Copied';
+      } catch {
+        btn.textContent = 'Failed';
+      }
+      setTimeout(() => (btn.textContent = 'Copy'), 1500);
+    } else if (el.closest('[data-apply]') && profile) {
+      const btn = el.closest<HTMLButtonElement>('[data-apply]')!;
+      btn.disabled = true;
+      const { launcher, id } = li.dataset as Record<string, string>;
+      try {
+        if (launcher === 'steam') await applySteam([{ appid: id, options: steamLaunchOptions(profile) }], false);
+        else {
+          await (launcher === 'lutris' ? apply.lutris : apply.heroic)(id, launcherSetup(profile));
+          toast(`Applied “${profile.name}” to ${li.querySelector('.title')?.textContent}. Restart ${launcher === 'lutris' ? 'Lutris' : 'Heroic'} if it is open.`);
         }
-      });
-    });
-  };
+      } catch (err) {
+        toast(String(err), 'err', 8000);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+  });
 
   list.addEventListener('change', (e) => {
     const sel = (e.target as HTMLElement).closest<HTMLSelectElement>('[data-profile]');
-    const li = sel?.closest<HTMLElement>('li');
+    const li = sel && rowOf(sel);
     if (!sel || !li) return;
     assignments.set(`${li.dataset.launcher}:${li.dataset.id}`, sel.value);
-    li.querySelector('[data-copy-profile]')?.classList.toggle('hidden', !sel.value);
+    li.querySelector('[data-actions]')?.classList.toggle('hidden', !sel.value);
   });
 
-  list.addEventListener('click', async (e) => {
-    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-copy-profile]');
-    const li = btn?.closest<HTMLElement>('li');
-    if (!btn || !li) return;
-    const profile = profiles.load().find((p) => p.id === li.querySelector<HTMLSelectElement>('[data-profile]')!.value);
-    if (!profile) return;
-    try {
-      await navigator.clipboard.writeText(li.dataset.launcher === 'steam' ? steamLaunchOptions(profile) : envLines(profile));
-      btn.textContent = 'Copied';
-    } catch {
-      btn.textContent = 'Copy failed';
-    }
-    setTimeout(() => (btn.textContent = 'Copy'), 1500);
+  let timer: number | undefined;
+  list.addEventListener('input', (e) => {
+    if ((e.target as HTMLElement).id !== 'q') return;
+    query = (e.target as HTMLInputElement).value;
+    clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      limit = PAGE;
+      renderGrid();
+    }, 150);
+  });
+
+  banner.addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-restart]');
+    if (!btn) return;
+    btn.disabled = true;
+    btn.textContent = 'Working…';
+    await applySteam([...pending].map(([appid, options]) => ({ appid, options })), true);
   });
 
   list.addEventListener('error', (e) => {
@@ -171,7 +279,9 @@ export const launchersView: View = async (root) => {
   const load = async () => {
     list.innerHTML = spinner;
     try {
-      render(await scanLaunchers());
+      launchers = await scanLaunchers();
+      render();
+      await refreshSteam();
     } catch (err) {
       list.innerHTML = errorBox(String(err));
     }
