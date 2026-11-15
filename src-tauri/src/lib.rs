@@ -20,6 +20,7 @@ pub fn run() {
             apply::launch_game,
             custom::custom_list,
             installer::run_installer,
+            installer::prefix_tool,
             custom::custom_save,
             custom::custom_delete,
             custom::apply_custom,

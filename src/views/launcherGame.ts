@@ -1,7 +1,7 @@
 import { findMatch, links } from '../matches';
 import { pickGame } from './matchDialog';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { api, apply, isCustom, runners, GameDetail, system, GameSummary, LauncherInfo, LibraryGame, scanLaunchers } from '../api';
+import { api, apply, installer, isCustom, runners, GameDetail, system, GameSummary, LauncherInfo, LibraryGame, scanLaunchers } from '../api';
 import { CurrentSetup, envLines, parseLaunchOptions, isEmptySetup, launcherSetup, mergeProfile, profileFromCurrent, steamLaunchOptions } from '../env';
 import { steamOptionsFor } from '../merge';
 import { assignments, profiles } from '../profiles';
@@ -66,6 +66,7 @@ export const launcherGameView: View = async (root, [kind, id]) => {
   const canPlay = g.installed && kind !== 'bottles';
   const list = profiles.load();
   const stored = assignments.load()[`${kind}:${id}`] ?? '';
+  const hasPrefix = isCustom(kind) && current.env.some(([k]) => k === 'WINEPREFIX' || k === 'STEAM_COMPAT_DATA_PATH');
   let selected = list.some((p) => p.id === stored) ? stored : '';
 
   box.innerHTML = `
@@ -94,6 +95,15 @@ export const launcherGameView: View = async (root, [kind, id]) => {
         ${ratingBadge(d.rating)}
         ${settings.get().token ? `<button class="btn btn-ghost btn-sm" data-report-slug="${esc(d.slug)}">✎ Report</button>` : ''}
         <button class="btn btn-ghost btn-sm" data-remove-link="${esc(d.slug)}" aria-label="Remove">✕</button></li>`).join('')}</ul>` : '<p class="text-sm text-gray-500">Link every game you start from this entry, for example all Battle.net titles.</p>'}
+    </section>` : ''}
+    ${hasPrefix ? `<section class="card mb-5 space-y-3 p-5">
+      <h2 class="eyebrow">Wine prefix</h2>
+      <p class="font-mono text-xs text-gray-500">${esc(current.env.find(([k]) => k === 'WINEPREFIX' || k === 'STEAM_COMPAT_DATA_PATH')?.[1] ?? '')}</p>
+      <div class="flex flex-wrap gap-2">
+        <button class="btn btn-ghost btn-sm" data-tool="winecfg">winecfg</button>
+        <button class="btn btn-ghost btn-sm" data-tool="wineboot">Restart prefix</button>
+      </div>
+      <form class="flex gap-2" data-tricks><input class="field flex-1" name="verbs" placeholder="winetricks verbs, e.g. vcrun2022 dotnet48 corefonts"><button class="btn btn-primary btn-sm" type="submit">Install</button></form>
     </section>` : ''}
     <div class="grid gap-5 lg:grid-cols-2">
       <section class="card space-y-4 p-5">
@@ -179,8 +189,28 @@ export const launcherGameView: View = async (root, [kind, id]) => {
 
   if (detail) void loadReports(detail.slug);
 
+  const runTool = async (tool: 'winecfg' | 'wineboot' | 'winetricks', verbs: string[] = []) => {
+    toast(tool === 'winetricks' ? `Installing ${verbs.join(', ')}… this can take a while.` : `Running ${tool}…`);
+    try {
+      const code = await installer.tool(current.env, tool, verbs);
+      toast(code === 0 || code === null ? `${tool} finished.` : `${tool} exited with code ${code}.`, code ? 'err' : undefined, code ? 8000 : undefined);
+    } catch (err) {
+      toast(String(err), 'err', 8000);
+    }
+  };
+  box.querySelector<HTMLFormElement>('[data-tricks]')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = (e.target as HTMLFormElement).elements.namedItem('verbs') as HTMLInputElement;
+    void runTool('winetricks', input.value.split(/\s+/).filter(Boolean));
+  });
+
   box.addEventListener('click', async (e) => {
     const el = e.target as HTMLElement;
+    const tool = el.closest<HTMLElement>('[data-tool]')?.dataset.tool;
+    if (tool) {
+      void runTool(tool as 'winecfg' | 'wineboot');
+      return;
+    }
     if (el.closest('[data-play]')) {
       try {
         await apply.launch(kind, id, g.nonsteam);

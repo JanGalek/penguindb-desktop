@@ -116,6 +116,43 @@ pub async fn run_installer(request: InstallRequest) -> Result<InstallOutcome, St
     .map_err(|e| e.to_string())?
 }
 
+fn prefix_of(env: &[(String, String)]) -> Option<String> {
+    let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    get("WINEPREFIX").or_else(|| get("STEAM_COMPAT_DATA_PATH").map(|d| format!("{}/pfx", d.trim_end_matches('/'))))
+}
+
+/// Runs winecfg, wineboot or winetricks verbs inside the prefix of a game's environment.
+#[tauri::command]
+pub async fn prefix_tool(env: Vec<(String, String)>, tool: String, verbs: Vec<String>) -> Result<Option<i32>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let prefix = prefix_of(&env).ok_or("This game has no Wine prefix")?;
+        let wine = env.iter().find(|(k, _)| k == "WINE").map(|(_, v)| v.clone()).unwrap_or_else(|| "wine".into());
+        let line = match tool.as_str() {
+            "winecfg" => format!("exec {} winecfg", quote(&wine)),
+            "wineboot" => format!("exec {} wineboot -u", quote(&wine)),
+            "winetricks" => {
+                if verbs.is_empty() || verbs.iter().any(|v| !v.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))) {
+                    return Err("Enter valid winetricks verbs".into());
+                }
+                format!("exec winetricks -q {}", verbs.join(" "))
+            }
+            _ => return Err("Unknown tool".into()),
+        };
+        let status = Command::new("sh")
+            .args(["-c", &line])
+            .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+            .env("WINEPREFIX", &prefix)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|e| format!("Cannot start {}: {e}", tool))?;
+        Ok(status.code())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

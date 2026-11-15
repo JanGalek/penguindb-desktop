@@ -223,5 +223,6 @@ export interface InstallRequest { installer: string; runnerDir: string; proton: 
 export interface InstallPlan { runnerCommand: string; env: [string, string][]; driveC: string; folder: string }
 
 export const installer = {
+  tool: (env: [string, string][], tool: 'winecfg' | 'wineboot' | 'winetricks', verbs: string[] = []) => invoke<number | null>('prefix_tool', { env, tool, verbs }),
   run: (request: InstallRequest) => invoke<{ plan: InstallPlan; exitCode: number | null }>('run_installer', { request }),
 };
