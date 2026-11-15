@@ -1,3 +1,4 @@
+import { open } from '@tauri-apps/plugin-dialog';
 import { custom, CustomGame, CustomLauncher } from '../api';
 import { esc, makeDraggable, toast } from '../ui';
 
@@ -7,6 +8,8 @@ const uid = (text: string, taken: string[]): string => {
   while (taken.includes(id)) id = `${slug(text)}-${Math.random().toString(36).slice(2, 6)}`;
   return id;
 };
+
+const shellWord = (path: string): string => (/^[\w./:@%+=,-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`);
 
 const openDialog = (heading: string, body: string, submit: (form: HTMLFormElement) => Promise<void> | void): Promise<boolean> =>
   new Promise((resolve) => {
@@ -35,6 +38,19 @@ const openDialog = (heading: string, body: string, submit: (form: HTMLFormElemen
       finish(false);
     });
     const form = dialog.querySelector('form')!;
+    form.addEventListener('click', async (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-pick]');
+      if (!btn) return;
+      const field = btn.parentElement!.querySelector<HTMLInputElement>('input')!;
+      try {
+        const picked = await open({ directory: btn.dataset.pick === 'dir', multiple: false });
+        if (typeof picked !== 'string') return;
+        field.value = field.name === 'command' && /\.exe$/i.test(picked) ? `wine ${shellWord(picked)}` : field.name === 'command' ? shellWord(picked) : picked;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      } catch (err) {
+        toast(String(err), 'err');
+      }
+    });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
@@ -50,8 +66,8 @@ const openDialog = (heading: string, body: string, submit: (form: HTMLFormElemen
     dialog.querySelector<HTMLInputElement>('input')?.focus();
   });
 
-const input = (name: string, label: string, value = '', placeholder = '', hint = ''): string =>
-  `<label class="block text-xs text-gray-400">${label}<input name="${name}" class="field mt-1 w-full" value="${esc(value)}" placeholder="${esc(placeholder)}" spellcheck="false" autocomplete="off">${hint ? `<span class="mt-1 block text-[11px] text-gray-500">${hint}</span>` : ''}</label>`;
+const input = (name: string, label: string, value = '', placeholder = '', hint = '', pick?: 'file' | 'dir'): string =>
+  `<label class="block text-xs text-gray-400">${label}<span class="mt-1 flex gap-2"><input name="${name}" class="field w-full" value="${esc(value)}" placeholder="${esc(placeholder)}" spellcheck="false" autocomplete="off">${pick ? `<button type="button" class="btn btn-ghost btn-sm shrink-0" data-pick="${pick}">Browse…</button>` : ''}</span>${hint ? `<span class="mt-1 block text-[11px] text-gray-500">${hint}</span>` : ''}</label>`;
 
 const value = (form: HTMLFormElement, name: string): string => (form.elements.namedItem(name) as HTMLInputElement).value.trim();
 
@@ -74,9 +90,9 @@ export const editGame = async (launcher: CustomLauncher, game?: CustomGame): Pro
   let saved: string | null = null;
   const body = [
     input('title', 'Title', game?.title ?? '', 'Hades'),
-    input('command', 'Command', game?.command ?? '', 'wine ~/Games/Hades/Hades.exe', 'Runs through the shell, so wrappers, Wine, Proton scripts and paths with ~ all work.'),
-    input('cwd', 'Working directory (optional)', game?.cwd ?? '', '~/Games/Hades'),
-    input('cover', 'Cover image (optional)', game?.cover ?? '', '/home/me/Pictures/hades.png or https://…'),
+    input('command', 'Command', game?.command ?? '', 'wine ~/Games/Hades/Hades.exe', 'Runs through the shell, so wrappers, Wine, Proton scripts and paths with ~ all work. Browse picks a program; .exe files get a wine prefix.', 'file'),
+    input('cwd', 'Working directory (optional)', game?.cwd ?? '', '~/Games/Hades', '', 'dir'),
+    input('cover', 'Cover image (optional)', game?.cover ?? '', '/home/me/Pictures/hades.png or https://…', '', 'file'),
   ].join('');
   const ok = await openDialog(game ? `Edit ${game.title}` : 'Add a game', body, async (form) => {
     const title = value(form, 'title');

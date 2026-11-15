@@ -24,3 +24,4 @@ tar = "0.4"
 xz2 = { version = "0.1", features = ["static"] }
 zstd = "0.13"
 serde_yaml = "0.9"
+tauri-plugin-dialog = "2.8.4"
