@@ -1,4 +1,5 @@
 import './styles.css';
+import { installControls } from './controls';
 import { installLog } from './log';
 
 installLog();
@@ -56,6 +57,8 @@ document.querySelector('.titlebar')!.addEventListener('click', (e) => {
 document.querySelector('.titlebar')!.addEventListener('dblclick', (e) => {
   if (!(e.target as HTMLElement).closest('[data-win]')) void getCurrentWindow().toggleMaximize();
 });
+
+installControls();
 
 const root = document.getElementById('view')!;
 
