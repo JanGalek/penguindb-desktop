@@ -8,9 +8,15 @@ use tauri::{AppHandle, Emitter};
 const USER_AGENT: &str = concat!("PenguinDB-Desktop/", env!("CARGO_PKG_VERSION"));
 
 /// Release sources the app may download from: (source id, kind of runner, GitHub download prefix).
-const SOURCES: [(&str, &str, &str); 4] = [
+const SOURCES: [(&str, &str, &str); 10] = [
     ("ge-proton", "proton", "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/"),
     ("proton-cachyos", "proton", "https://github.com/CachyOS/proton-cachyos/releases/download/"),
+    ("umu-proton", "proton", "https://github.com/Open-Wine-Components/umu-proton/releases/download/"),
+    ("proton-sarek", "proton", "https://github.com/pythonlover02/Proton-Sarek/releases/download/"),
+    ("wine-ge", "wine", "https://github.com/GloriousEggroll/wine-ge-custom/releases/download/"),
+    ("wine-lutris", "wine", "https://github.com/lutris/wine/releases/download/"),
+    ("wine-builds-kron4ek", "wine", "https://github.com/Kron4ek/Wine-Builds/releases/download/"),
+    ("wine-bottles", "wine", "https://github.com/bottlesdevs/wine/releases/download/"),
     ("dxvk", "dxvk", "https://github.com/doitsujin/dxvk/releases/download/"),
     ("vkd3d-proton", "vkd3d", "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/"),
 ];
@@ -68,16 +74,16 @@ fn locations() -> Vec<Location> {
         loc("steam", "Steam compatibility tools", steam_flatpak, "compatibilitytools.d", true, "proton"),
         loc("heroic", "Heroic Proton", config_home().join("heroic"), "tools/proton", false, "proton"),
         loc("heroic", "Heroic Proton", heroic_flatpak.clone(), "tools/proton", true, "proton"),
-        loc("heroic", "Heroic Wine", config_home().join("heroic"), "tools/wine", false, ""),
-        loc("heroic", "Heroic Wine", heroic_flatpak, "tools/wine", true, ""),
-        loc("lutris", "Lutris Wine runners", lutris_native.clone(), "runners/wine", false, ""),
-        loc("lutris", "Lutris Wine runners", lutris_flatpak.clone(), "runners/wine", true, ""),
+        loc("heroic", "Heroic Wine", config_home().join("heroic"), "tools/wine", false, "wine"),
+        loc("heroic", "Heroic Wine", heroic_flatpak, "tools/wine", true, "wine"),
+        loc("lutris", "Lutris Wine runners", lutris_native.clone(), "runners/wine", false, "wine"),
+        loc("lutris", "Lutris Wine runners", lutris_flatpak.clone(), "runners/wine", true, "wine"),
         lutris("Lutris DXVK", "runtimes/dxvk", "dxvk", false, lutris_native.clone()),
         lutris("Lutris DXVK", "runtimes/dxvk", "dxvk", true, lutris_flatpak.clone()),
         lutris("Lutris VKD3D", "runtimes/vkd3d", "vkd3d", false, lutris_native),
         lutris("Lutris VKD3D", "runtimes/vkd3d", "vkd3d", true, lutris_flatpak),
-        loc("bottles", "Bottles runners", bottles_native.clone(), "runners", false, ""),
-        loc("bottles", "Bottles runners", bottles_flatpak.clone(), "runners", true, ""),
+        loc("bottles", "Bottles runners", bottles_native.clone(), "runners", false, "wine"),
+        loc("bottles", "Bottles runners", bottles_flatpak.clone(), "runners", true, "wine"),
         loc("bottles", "Bottles DXVK", bottles_native.clone(), "dxvk", false, "dxvk"),
         loc("bottles", "Bottles DXVK", bottles_flatpak.clone(), "dxvk", true, "dxvk"),
         loc("bottles", "Bottles VKD3D", bottles_native, "vkd3d", false, "vkd3d"),

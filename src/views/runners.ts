@@ -9,6 +9,12 @@ const formatSize = (bytes: number): string =>
 const SOURCES = [
   { id: 'ge-proton', label: 'GE-Proton', kind: 'proton', hint: 'Proton with extra patches and codecs, from GloriousEggroll.' },
   { id: 'proton-cachyos', label: 'Proton-CachyOS', kind: 'proton', hint: 'Performance-tuned Proton build from CachyOS.' },
+  { id: 'umu-proton', label: 'UMU-Proton', kind: 'proton', hint: 'Proton build of the Open Wine Components project, used by umu-launcher.' },
+  { id: 'proton-sarek', label: 'Proton-Sarek', kind: 'proton', hint: 'Proton for older GPUs without full Vulkan support.' },
+  { id: 'wine-ge', label: 'Wine-GE', kind: 'wine', hint: 'Wine with game patches from GloriousEggroll (legacy, Lutris and Heroic).' },
+  { id: 'wine-lutris', label: 'Wine-Lutris', kind: 'wine', hint: 'Wine builds maintained by Lutris.' },
+  { id: 'wine-builds-kron4ek', label: 'Wine (Kron4ek)', kind: 'wine', hint: 'Vanilla and Staging Wine builds by Kron4ek.' },
+  { id: 'wine-bottles', label: 'Wine-Bottles', kind: 'wine', hint: 'Soda, the Wine build used by Bottles.' },
   { id: 'dxvk', label: 'DXVK', kind: 'dxvk', hint: 'Direct3D 9/10/11 to Vulkan translation (Lutris, Bottles).' },
   { id: 'vkd3d-proton', label: 'VKD3D-Proton', kind: 'vkd3d', hint: 'Direct3D 12 to Vulkan translation (Lutris, Bottles).' },
 ] as const;
@@ -16,7 +22,7 @@ const SOURCES = [
 const isInstalledName = (name: string, tag: string): boolean => name === tag || name.includes(tag.replace(/^v/, ''));
 
 export const runnersView: View = async (root) => {
-  root.innerHTML = `${pageHeader('Runners', 'Install and manage Proton, DXVK and VKD3D builds for your launchers.', '<button id="refresh" class="btn btn-ghost">Refresh</button>')}
+  root.innerHTML = `${pageHeader('Runners', 'Install and manage Proton, Wine, DXVK and VKD3D builds for your launchers.', '<button id="refresh" class="btn btn-ghost">Refresh</button>')}
     <section class="card mb-8 p-5">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div class="tabs" role="tablist" id="sources">${SOURCES.map((s, i) => `<button class="tab" role="tab" aria-selected="${i === 0}" data-source="${s.id}">${s.label}</button>`).join('')}</div>

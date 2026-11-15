@@ -9,15 +9,22 @@ const fact = (label: string, values: (string | null | undefined)[] | string | nu
 
 const OS_LABELS: Record<string, string> = { linux: 'Linux', windows: 'Windows', mac: 'macOS' };
 
+const OS_ORDER = ['linux', 'windows', 'mac'];
+
 const requirements = (req: GameDetail['requirements']): string => {
   if (!req) return '';
-  const blocks = Object.entries(req.platforms).map(([os, tiers]) => {
-    const rows = Object.entries(tiers).map(([tier, specs]) => `
+  const oses = Object.keys(req.platforms).sort((a, b) => (OS_ORDER.indexOf(a) + 1 || 99) - (OS_ORDER.indexOf(b) + 1 || 99));
+  if (!oses.length) return '';
+  const panel = (os: string, i: number) => {
+    const rows = Object.entries(req.platforms[os]).map(([tier, specs]) => `
       <div><p class="mb-1 text-xs font-semibold capitalize text-violet-300">${esc(tier)}</p>
         <ul class="space-y-0.5 text-xs text-gray-400">${Object.entries(specs).map(([k, v]) => `<li><span class="uppercase text-gray-500">${esc(k)}</span> ${esc(String(v))}<span data-check="${esc(os)}|${esc(tier)}|${esc(k)}"></span></li>`).join('')}</ul></div>`).join('');
-    return `<div class="space-y-2"><h4 class="text-sm font-semibold text-white">${OS_LABELS[os] ?? esc(os)}</h4><div class="grid gap-3 sm:grid-cols-2">${rows}</div></div>`;
-  });
-  return blocks.length ? `<section class="card space-y-4 p-5"><div class="flex items-center justify-between gap-3"><h3 class="eyebrow">System requirements</h3><span data-check-note class="text-xs text-gray-500"></span></div><div class="grid gap-5 lg:grid-cols-2">${blocks.join('')}</div></section>` : '';
+    return `<div data-req-panel="${esc(os)}" class="grid gap-3 sm:grid-cols-2" ${i ? 'hidden' : ''}>${rows}</div>`;
+  };
+  return `<section class="card space-y-4 p-5" data-req>
+    <div class="flex items-center justify-between gap-3"><h3 class="eyebrow">System requirements</h3><span data-check-note class="text-xs text-gray-500"></span></div>
+    <div class="tabs" role="tablist">${oses.map((os, i) => `<button class="tab" role="tab" aria-selected="${i === 0}" data-req-tab="${esc(os)}">${OS_LABELS[os] ?? esc(os)}</button>`).join('')}</div>
+    ${oses.map(panel).join('')}</section>`;
 };
 
 /** Information about a game as shown on the PenguinDB website. */
@@ -47,6 +54,13 @@ export const gameInfo = (d: GameDetail): string => {
 /** Makes the "open in browser" buttons inside the container work. */
 export const wireExternalLinks = (box: HTMLElement): void => {
   box.addEventListener('click', (e) => {
+    const tab = (e.target as HTMLElement).closest<HTMLElement>('[data-req-tab]');
+    if (tab) {
+      const section = tab.closest('[data-req]')!;
+      section.querySelectorAll<HTMLElement>('[data-req-tab]').forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+      section.querySelectorAll<HTMLElement>('[data-req-panel]').forEach((p) => (p.hidden = p.dataset.reqPanel !== tab.dataset.reqTab));
+      return;
+    }
     const url = (e.target as HTMLElement).closest<HTMLElement>('[data-open-url]')?.dataset.openUrl;
     if (url) system.openUrl(url).catch((err) => toast(String(err), 'err'));
   });

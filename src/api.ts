@@ -134,7 +134,7 @@ export interface RunnerDir {
   path: string;
   flatpak: boolean;
   installable: boolean;
-  kind: 'proton' | 'dxvk' | 'vkd3d' | '';
+  kind: 'proton' | 'wine' | 'dxvk' | 'vkd3d' | '';
   runners: Runner[];
 }
 
