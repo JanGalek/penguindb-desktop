@@ -57,7 +57,6 @@ jobs:
 
   rpm:
     name: RPM (${{ matrix.name }})
-    needs: linux
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.allow_failure }}
     strategy:
@@ -118,7 +117,6 @@ jobs:
 
   arch:
     name: Arch Linux
-    needs: linux
     runs-on: ubuntu-latest
     continue-on-error: true
     container:
