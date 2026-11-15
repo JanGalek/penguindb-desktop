@@ -1,6 +1,7 @@
 import { cache } from '../cache';
 import { api, auth, feedback, system } from '../api';
 import { getVersion } from '@tauri-apps/api/app';
+import { tail } from '../log';
 import { settings } from '../settings';
 import { esc, pageHeader, toast } from '../ui';
 import type { View } from './types';
@@ -38,7 +39,7 @@ export const settingsView: View = (root) => {
             <select name="type" class="field"><option value="bug">Bug in the app</option><option value="other">Other</option></select>
             <textarea name="message" required minlength="10" maxlength="1500" rows="4" class="field" placeholder="What happened? What did you expect?"></textarea>
           </div>
-          <label class="flex items-center gap-2 text-sm text-gray-400"><input type="checkbox" name="diag" checked> Attach app version and system info</label>
+          <label class="flex items-center gap-2 text-sm text-gray-400"><input type="checkbox" name="diag" checked> Attach app version, system info and recent app log</label>
           <div class="flex items-center gap-3"><button class="btn btn-primary">Send report</button><span id="fb-status" class="text-sm"></span></div>
         </form>` : ''}
         <section class="card space-y-3 p-5 lg:col-span-2">
@@ -58,6 +59,8 @@ export const settingsView: View = (root) => {
         if (data.get('diag')) {
           const [v, i] = await Promise.all([getVersion().catch(() => '?'), system.info().catch(() => null)]);
           message += `\n\n--\nPenguinDB app ${v}` + (i ? `\n${i.distro}, kernel ${i.kernel}, ${i.desktop}/${i.displayServer}\nGPU: ${i.gpuModel} (${i.driverVersion})` : '');
+          const recent = tail(5000);
+          if (recent) message += `\n\n-- log\n${recent}`;
         }
         await feedback.send(data.get('type') === 'other' ? 'other' : 'bug', message);
         form.reset();

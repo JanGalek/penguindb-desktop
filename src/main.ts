@@ -1,4 +1,7 @@
 import './styles.css';
+import { installLog } from './log';
+
+installLog();
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { errorBox, esc } from './ui';
 import { mountUpdater } from './updater';
