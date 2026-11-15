@@ -1,7 +1,13 @@
-import { Profile, effectiveEnv, envLines, steamLaunchOptions, toggleGroups, validate, wrapperCommand } from '../env';
+import { system } from '../api';
+import { Hardware, Profile, TOGGLES, Toggle, effectiveEnv, envLines, steamLaunchOptions, toggleGroups, validate, wrapperCommand } from '../env';
 import { profiles } from '../profiles';
 import { esc, pageHeader } from '../ui';
 import type { View } from './types';
+
+const hints = (t: Toggle): string => {
+  const parts = [t.gpu && `${t.gpu.join('/')} GPU`, t.session && `${t.session === 'wayland' ? 'Wayland' : 'X11'} session`, t.kernel && `kernel ${t.kernel.join('.')}+`, t.requires && `needs ${t.requires.map((r) => TOGGLES.find((x) => x.id === r)?.label ?? r).join(' or ')}`].filter(Boolean);
+  return parts.length ? `<span class="mt-0.5 block text-[11px] text-purple-300/80">${parts.join(' · ')}</span>` : '';
+};
 
 const outputs = (p: Profile): { id: string; label: string; hint: string; text: string }[] => [
   { id: 'steam', label: 'Steam launch options', hint: 'Paste into the game’s Properties → Launch options.', text: steamLaunchOptions(p) },
@@ -17,10 +23,12 @@ export const environmentView: View = (root) => {
   let currentId = list.find((p) => p.id === wanted)?.id ?? list[0].id;
   const current = (): Profile => list.find((p) => p.id === currentId) ?? list[0];
   const persist = () => profiles.save(list);
+  let hw: Hardware | undefined;
+  system.info().then((i) => { hw = { gpuVendor: i.gpuVendor, kernel: i.kernel, displayServer: i.displayServer }; renderResults(); }).catch(() => undefined);
 
   const renderResults = () => {
     const p = current();
-    const issues = validate(p);
+    const issues = validate(p, hw);
     root.querySelector('#issues')!.innerHTML = issues
       .map((i) => `<li class="${i.level === 'error' ? 'text-red-400' : 'text-amber-300'}">${i.level === 'error' ? '✕' : '!'} ${esc(i.text)}</li>`)
       .join('');
@@ -58,7 +66,7 @@ export const environmentView: View = (root) => {
           <div class="grid gap-1 sm:grid-cols-2">${g.toggles.map((t) => `
             <label class="flex cursor-pointer items-start gap-2 rounded-lg p-2 hover:bg-dark-700/60">
               <input type="checkbox" data-toggle="${t.id}" ${p.toggles.includes(t.id) ? 'checked' : ''} class="mt-0.5 h-4 w-4 accent-purple-500">
-              <span><span class="block text-sm text-gray-200">${t.label}</span><span class="block text-xs text-gray-500">${t.description}</span></span>
+              <span><span class="block text-sm text-gray-200">${t.label}</span><span class="block text-xs text-gray-500">${t.description}</span>${hints(t)}</span>
             </label>`).join('')}</div>`).join('')}
       </section>
       <section class="card mb-4 p-4">
