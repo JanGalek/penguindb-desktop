@@ -1,4 +1,4 @@
-.PHONY: install dev build check frontend lint clean help
+.PHONY: install dev build check frontend lint clean help release
 
 help:
 	@echo "make install   - install npm dependencies"
@@ -7,6 +7,7 @@ help:
 	@echo "make build     - build and bundle the app"
 	@echo "make check     - type-check the frontend and cargo check the backend"
 	@echo "make lint      - cargo clippy"
+	@echo "make release V=x.y.z - bump the version, tag and push (starts the release build)"
 	@echo "make clean     - remove build output"
 
 install:
@@ -31,3 +32,7 @@ lint:
 clean:
 	rm -rf dist
 	cd src-tauri && cargo clean
+
+release:
+	@test -n "$(V)" || { echo "Usage: make release V=x.y.z"; exit 1; }
+	./scripts/release.sh $(V)
