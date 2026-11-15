@@ -45,6 +45,10 @@
     ],
     "createUpdaterArtifacts": true,
     "category": "Game",
+    "linux": {
+      "rpm": { "files": { "/usr/share/metainfo/dev.jangalek.penguindb.metainfo.xml": "../packaging/dev.jangalek.penguindb.metainfo.xml" } },
+      "deb": { "files": { "/usr/share/metainfo/dev.jangalek.penguindb.metainfo.xml": "../packaging/dev.jangalek.penguindb.metainfo.xml" } }
+    },
     "shortDescription": "PenguinDB desktop companion",
     "longDescription": "Desktop companion for PenguinDB: browse Linux game compatibility reports, manage launchers, runners and environment variables, and share your hardware."
   },

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.jangalek.penguindb</id>
+  <name>PenguinDB</name>
+  <summary>Linux gaming compatibility companion</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="dev.jangalek">
+    <name>Jan Galek</name>
+  </developer>
+  <description>
+    <p>Find launch options, runners and settings that worked for other players and apply them to your Steam, Lutris and Heroic games in one click.</p>
+    <ul>
+      <li>Browse compatibility reports from the PenguinDB community</li>
+      <li>Manage environment profiles, GE-Proton, DXVK and VKD3D-Proton</li>
+      <li>Share your own results with your hardware filled in automatically</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">PenguinDB.desktop</launchable>
+  <url type="homepage">https://penguindb.jangalek.dev</url>
+  <url type="bugtracker">https://penguindb.jangalek.dev/download</url>
+  <categories>
+    <category>Game</category>
+    <category>Utility</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>penguindb-desktop</binary>
+  </provides>
+  <releases>
+    <release version="0.1.6" date="2026-11-15"/>
+  </releases>
+</component>
