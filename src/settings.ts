@@ -1,9 +1,11 @@
 export interface Settings {
   apiUrl: string;
+  token: string;
+  username: string;
 }
 
 const KEY = 'penguindb.settings';
-const defaults: Settings = { apiUrl: 'https://penguindb.jangalek.dev' };
+const defaults: Settings = { apiUrl: 'https://penguindb.jangalek.dev', token: '', username: '' };
 
 export const settings = {
   get(): Settings {

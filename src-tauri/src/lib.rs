@@ -6,7 +6,7 @@ mod runners;
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![api::api_get, launchers::scan_launchers,
+        .invoke_handler(tauri::generate_handler![api::api_get, api::api_post, launchers::scan_launchers,
             apply::steam_status,
             apply::apply_steam,
             apply::apply_lutris,

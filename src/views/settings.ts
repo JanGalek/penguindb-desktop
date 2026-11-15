@@ -1,31 +1,94 @@
-import { api } from '../api';
+import { api, auth } from '../api';
 import { settings } from '../settings';
-import { esc } from '../ui';
+import { esc, pageHeader, toast } from '../ui';
 import type { View } from './types';
 
 export const settingsView: View = (root) => {
-  const s = settings.get();
-  root.innerHTML = `
-    <h1 class="mb-6 text-2xl font-bold text-white">Settings</h1>
-    <form id="f" class="card max-w-xl space-y-4 p-5">
-      <label class="block space-y-1.5"><span class="text-sm font-medium text-gray-300">PenguinDB server</span>
-        <input name="apiUrl" class="field font-mono" value="${esc(s.apiUrl)}"></label>
-      <div class="flex items-center gap-3"><button class="btn btn-primary">Save and test</button><span id="status" class="text-sm"></span></div>
-    </form>`;
-  const status = root.querySelector<HTMLElement>('#status')!;
-  root.querySelector('form')!.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const apiUrl = String(new FormData(e.target as HTMLFormElement).get('apiUrl')).trim().replace(/\/+$/, '');
-    settings.save({ apiUrl });
-    status.className = 'text-sm text-gray-400';
-    status.textContent = 'Testing…';
-    try {
-      const r = await api.searchGames('', 1, 1);
-      status.className = 'text-sm text-emerald-400';
-      status.textContent = `Connected · ${r.total} games`;
-    } catch (err) {
-      status.className = 'text-sm text-red-400';
-      status.textContent = String(err);
+  const render = () => {
+    const s = settings.get();
+    root.innerHTML = `${pageHeader('Settings', 'Server connection and your PenguinDB account.')}
+      <div class="grid max-w-4xl gap-5 lg:grid-cols-2">
+        <form id="server" class="card space-y-4 p-5">
+          <h2 class="eyebrow">Server</h2>
+          <label class="block space-y-1.5"><span class="text-sm font-medium text-gray-300">PenguinDB address</span>
+            <input name="apiUrl" class="field font-mono" value="${esc(s.apiUrl)}"></label>
+          <div class="flex items-center gap-3"><button class="btn btn-primary">Save and test</button><span id="status" class="text-sm"></span></div>
+        </form>
+        ${s.token ? `
+        <section class="card space-y-4 p-5">
+          <h2 class="eyebrow">Account</h2>
+          <div class="flex items-center gap-3">
+            <span class="grid h-11 w-11 place-items-center rounded-full bg-gradient-to-br from-violet-500 to-purple-700 text-lg font-bold text-white">${esc((s.username || '?')[0].toUpperCase())}</span>
+            <div><p class="font-semibold text-white">${esc(s.username)}</p><p id="counts" class="text-xs text-gray-500">Signed in</p></div>
+          </div>
+          <button id="logout" class="btn btn-danger">Sign out</button>
+        </section>` : `
+        <form id="login" class="card space-y-4 p-5">
+          <h2 class="eyebrow">Sign in</h2>
+          <label class="block space-y-1.5"><span class="text-sm font-medium text-gray-300">E-mail</span><input name="email" type="email" required class="field" autocomplete="username"></label>
+          <label class="block space-y-1.5"><span class="text-sm font-medium text-gray-300">Password</span><input name="password" type="password" required class="field" autocomplete="current-password"></label>
+          <label id="totp" class="hidden space-y-1.5"><span class="text-sm font-medium text-gray-300">Two-factor code</span><input name="totp" inputmode="numeric" class="field font-mono" autocomplete="one-time-code"></label>
+          <div class="flex items-center gap-3"><button class="btn btn-primary">Sign in</button><span id="login-status" class="text-sm text-red-400"></span></div>
+        </form>`}
+      </div>`;
+
+    const status = root.querySelector<HTMLElement>('#status')!;
+    root.querySelector('#server')!.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const apiUrl = String(new FormData(e.target as HTMLFormElement).get('apiUrl')).trim().replace(/\/+$/, '');
+      settings.save({ ...settings.get(), apiUrl });
+      status.className = 'text-sm text-gray-400';
+      status.textContent = 'Testing…';
+      try {
+        const r = await api.searchGames('', 1, 1);
+        status.className = 'text-sm text-emerald-400';
+        status.textContent = `Connected · ${r.total} games`;
+      } catch (err) {
+        status.className = 'text-sm text-red-400';
+        status.textContent = String(err);
+      }
+    });
+
+    root.querySelector<HTMLFormElement>('#login')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target as HTMLFormElement);
+      const out = root.querySelector<HTMLElement>('#login-status')!;
+      out.textContent = '';
+      try {
+        const r = await auth.login(String(f.get('email')), String(f.get('password')), String(f.get('totp') ?? ''));
+        settings.save({ ...settings.get(), token: r.token, username: r.user.name });
+        toast(`Signed in as ${r.user.name}.`);
+        render();
+      } catch (err) {
+        if (String(err) === 'two_factor_required') {
+          const totp = root.querySelector('#totp')!;
+          totp.classList.remove('hidden');
+          totp.classList.add('block');
+          root.querySelector<HTMLInputElement>('[name=totp]')!.focus();
+          out.textContent = 'Enter your two-factor code.';
+        } else {
+          out.textContent = String(err);
+        }
+      }
+    });
+
+    root.querySelector('#logout')?.addEventListener('click', async () => {
+      await auth.logout().catch(() => undefined);
+      settings.save({ ...settings.get(), token: '', username: '' });
+      render();
+    });
+
+    if (s.token) {
+      auth.me().then((me) => {
+        const n = Object.values(me.libraryCounts ?? {}).reduce((a, b) => a + b, 0);
+        const el = root.querySelector('#counts');
+        if (el) el.textContent = `${n} games in your library`;
+      }).catch(() => {
+        settings.save({ ...settings.get(), token: '', username: '' });
+        toast('Session expired, please sign in again.', 'err');
+        render();
+      });
     }
-  });
+  };
+  render();
 };

@@ -1,4 +1,5 @@
 import './styles.css';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { esc } from './ui';
 import { environmentView, gameView, gamesView, launchersView, runnersView, settingsView, View } from './views';
 
@@ -11,8 +12,18 @@ const nav = [
 ];
 
 const app = document.getElementById('app')!;
+const icon = (d: string) => `<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+app.className = 'app-bg flex h-screen flex-col';
 app.innerHTML = `
-  <aside class="m-3 mr-0 flex w-60 shrink-0 flex-col rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3 backdrop-blur">
+  <header class="titlebar" data-tauri-drag-region>
+    <span class="pointer-events-none flex items-center gap-2 text-xs font-semibold text-gray-300"><span>🐧</span>PenguinDB</span>
+    <span class="flex-1" data-tauri-drag-region></span>
+    <button class="wbtn" data-win="min" title="Minimize">${icon('M5 12h14')}</button>
+    <button class="wbtn" data-win="max" title="Maximize">${icon('M5 5h14v14H5z')}</button>
+    <button class="wbtn wbtn-close" data-win="close" title="Close">${icon('M6 6l12 12M18 6 6 18')}</button>
+  </header>
+  <div class="flex min-h-0 flex-1">
+  <aside class="m-3 mr-0 mt-3 flex w-60 shrink-0 flex-col rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3 backdrop-blur">
     <a href="#/games" class="mb-5 flex items-center gap-3 px-2 py-2">
       <span class="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-violet-500 to-purple-700 text-xl shadow-lg shadow-purple-900/40">🐧</span>
       <span class="leading-tight"><span class="block text-base font-bold text-white">PenguinDB</span><span class="block text-[11px] text-gray-500">Desktop companion</span></span>
@@ -25,7 +36,19 @@ app.innerHTML = `
       </a>`).join('')}</nav>
     <p class="mt-auto px-3 text-xs text-gray-600">v0.1.0</p>
   </aside>
-  <main id="view" class="min-w-0 flex-1 overflow-y-auto p-8"></main>`;
+  <main id="view" class="min-w-0 flex-1 overflow-y-auto p-8"></main>
+  </div>`;
+
+document.querySelector('.titlebar')!.addEventListener('click', (e) => {
+  const win = getCurrentWindow();
+  const kind = (e.target as HTMLElement).closest<HTMLElement>('[data-win]')?.dataset.win;
+  if (kind === 'min') void win.minimize();
+  else if (kind === 'max') void win.toggleMaximize();
+  else if (kind === 'close') void win.close();
+});
+document.querySelector('.titlebar')!.addEventListener('dblclick', (e) => {
+  if (!(e.target as HTMLElement).closest('[data-win]')) void getCurrentWindow().toggleMaximize();
+});
 
 const root = document.getElementById('view')!;
 

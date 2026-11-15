@@ -54,7 +54,8 @@ export interface LauncherInfo {
 
 export const scanLaunchers = () => invoke<LauncherInfo[]>('scan_launchers');
 
-const get = <T>(path: string): Promise<T> => invoke<T>('api_get', { base: settings.get().apiUrl, path });
+const get = <T>(path: string): Promise<T> => invoke<T>('api_get', { base: settings.get().apiUrl, path, token: settings.get().token });
+const post = <T>(path: string, body: unknown, token = settings.get().token): Promise<T> => invoke<T>('api_post', { base: settings.get().apiUrl, path, token, body });
 
 export const api = {
   searchGames: (q: string, page = 1, perPage = 24) =>
@@ -113,4 +114,11 @@ export const apply = {
   steam: (changes: { appid: string; options: string }[], restart: boolean) => invoke<string>('apply_steam', { changes, restart }),
   lutris: (id: string, setup: LauncherSetup) => invoke<string>('apply_lutris', { setup: { id, ...setup } }),
   heroic: (id: string, setup: LauncherSetup) => invoke<string>('apply_heroic', { setup: { id, ...setup } }),
+};
+
+export const auth = {
+  login: (email: string, password: string, totp?: string) =>
+    post<{ token: string; user: { id: string; name: string } }>('/auth/login', { email, password, totp: totp || undefined, device: 'PenguinDB Desktop' }, ''),
+  logout: () => post<unknown>('/auth/logout', {}),
+  me: () => get<{ id: string; username: string; libraryCounts?: Record<string, number> }>('/me'),
 };

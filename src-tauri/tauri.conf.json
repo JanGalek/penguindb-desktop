@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "title": "PenguinDB", "width": 1200, "height": 800, "minWidth": 900, "minHeight": 600 }
+      { "title": "PenguinDB", "width": 1200, "height": 800, "minWidth": 900, "minHeight": 600, "decorations": false }
     ],
     "security": { "csp": null, "assetProtocol": { "enable": true, "scope": { "allow": ["$HOME/**"], "requireLiteralLeadingDot": false } } }
   },

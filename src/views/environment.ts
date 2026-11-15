@@ -1,6 +1,6 @@
 import { Profile, effectiveEnv, envLines, steamLaunchOptions, toggleGroups, validate, wrapperCommand } from '../env';
 import { profiles } from '../profiles';
-import { esc } from '../ui';
+import { esc, pageHeader } from '../ui';
 import type { View } from './types';
 
 const outputs = (p: Profile): { id: string; label: string; hint: string; text: string }[] => [
@@ -81,8 +81,7 @@ export const environmentView: View = (root) => {
   };
 
   root.innerHTML = `
-    <header class="mb-6"><h1 class="text-2xl font-bold text-white">Environment</h1>
-      <p class="text-sm text-gray-400">Reusable profiles of environment variables and optimisations. Pick options, then copy the result into your launcher.</p></header>
+    ${pageHeader('Environment', 'Reusable profiles of environment variables and optimisations. Pick options, then copy the result into your launcher.')}
     <div class="grid gap-6 lg:grid-cols-[14rem_1fr]">
       <aside><div id="profiles" class="space-y-1"></div><button class="btn btn-primary mt-3 w-full text-sm" data-new>New profile</button></aside>
       <div id="editor"></div>

@@ -67,6 +67,12 @@
   width: 100%; border-radius: .75rem; border: 1px solid rgba(255, 255, 255, .1); background: rgba(7, 10, 18, .7); padding: .55rem .85rem;
   color: #fff; font-size: .9rem; transition: border-color .15s, box-shadow .15s;
 }
+select.field {
+  appearance: none; -webkit-appearance: none; padding-right: 2.1rem; background-color: rgba(7, 10, 18, .7);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23a78bfa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 8 5 5 5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right .6rem center; background-size: 1rem; color-scheme: dark;
+}
+select.field option { background: #0f1424; color: #e5e7eb; }
 .field:focus { outline: none; border-color: #a78bfa; box-shadow: 0 0 0 3px rgba(167, 139, 250, .18); }
 
 .page-title { font-size: 1.75rem; line-height: 2rem; font-weight: 700; letter-spacing: -.02em; color: #fff; }
@@ -89,3 +95,8 @@
 .cover { aspect-ratio: 3 / 4; background: linear-gradient(135deg, #1f2937, #111827); }
 @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
 .skeleton { background: linear-gradient(90deg, rgba(255,255,255,.03) 25%, rgba(255,255,255,.08) 50%, rgba(255,255,255,.03) 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: .75rem; }
+
+.titlebar { height: 2.5rem; display: flex; align-items: center; gap: .5rem; padding: 0 .5rem 0 1rem; user-select: none; border-bottom: 1px solid rgba(255, 255, 255, .06); background: rgba(7, 10, 18, .55); backdrop-filter: blur(8px); }
+.wbtn { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: .6rem; color: #9ca3af; transition: background .15s, color .15s; }
+.wbtn:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.wbtn-close:hover { background: #ef4444; color: #fff; }
