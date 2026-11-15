@@ -150,7 +150,10 @@ export const launcherGameView: View = async (root, [kind, id]) => {
     try {
       reports = (await api.reports(slug)).reports;
       const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
-      const have = (await runners.list().catch(() => [])).flatMap((d) => d.runners.map((r) => norm(r.name)));
+      const dirs = await runners.list().catch(() => []);
+      const have = dirs.flatMap((d) => d.runners.map((r) => norm(r.name)));
+      const lutrisWine = kind === 'lutris' ? dirs.filter((d) => d.launcher === 'lutris' && d.kind === 'wine').flatMap((d) => d.runners.map((r) => r.name)) : [];
+      const folderFor = (name: string | null) => (name ? lutrisWine.find((f) => norm(f) === norm(name)) : undefined);
       const runnerChip = (name: string | null) => {
         if (!name) return '';
         const ok = have.some((h) => h === norm(name) || h.includes(norm(name)));
@@ -159,6 +162,7 @@ export const launcherGameView: View = async (root, [kind, id]) => {
       host.innerHTML = reports.length ? `<div class="space-y-2">${reports.slice(0, 12).map((r) => `
         <article class="rounded-xl border border-white/10 bg-white/[0.03] p-3">
           <div class="flex flex-wrap items-center gap-2">${ratingBadge(r.rating)}<span class="text-sm text-gray-300">${esc(r.launcher ?? '')}${r.runner ? ' · ' + esc(r.runner) : ''}</span>${runnerChip(r.runner)}
+            ${folderFor(r.runner) ? `<button class="btn btn-ghost btn-sm ml-auto" data-use-runner="${esc(folderFor(r.runner)!)}">Use this runner</button>` : ''}
             ${r.launchArgs && canApply ? `<button class="btn btn-primary btn-sm ml-auto" data-try-report="${esc(r.id)}">Try this</button>` : ''}</div>
           <p class="mt-1 text-xs text-gray-500">${[r.distro, r.gpu, r.driver].filter(Boolean).map(esc).join(' · ')}</p>
           ${r.launchArgs ? `<code class="mt-2 block truncate rounded-lg bg-dark-900 px-2.5 py-1.5 font-mono text-xs text-gray-300">${esc(String(r.launchArgs))}</code>` : ''}
@@ -214,6 +218,13 @@ export const launcherGameView: View = async (root, [kind, id]) => {
     } else if (el.closest('[data-report]') && match) {
       try {
         openReportDialog({ slug: match.slug, title, launcher: kind, launchArgs: current.raw || (!isEmptySetup(current) ? steamLaunchOptions(profileFromCurrent(current)) : profile() ? steamLaunchOptions(profile()!) : ''), system: await system.info(), platforms: detail?.platforms });
+      } catch (err) {
+        toast(String(err), 'err', 8000);
+      }
+    } else if (el.closest('[data-use-runner]')) {
+      try {
+        await apply.setLutrisRunner(id, el.closest<HTMLElement>('[data-use-runner]')!.dataset.useRunner!);
+        toast('Wine runner set for this game.');
       } catch (err) {
         toast(String(err), 'err', 8000);
       }

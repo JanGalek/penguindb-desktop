@@ -291,6 +291,26 @@ pub async fn apply_lutris(setup: Setup) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Selects the Wine build a Lutris game runs with; `runner` must be a folder name from Lutris' runners/wine.
+#[tauri::command]
+pub async fn set_lutris_runner(id: String, runner: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if runner.is_empty() || runner.contains(['/', '\\']) || runner.starts_with('.') {
+            return Err("Invalid runner name".to_string());
+        }
+        let (root, is_flatpak) = find_lutris().ok_or("Lutris was not found")?;
+        let path = lutris_config_file(&root, is_flatpak, &id)?;
+        let text = fs::read_to_string(&path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+        let mut doc: serde_yaml::Value = serde_yaml::from_str(&text).map_err(|e| format!("Invalid YAML in {}: {e}", path.display()))?;
+        yaml_map(&mut doc, "wine")?.insert("version".into(), runner.into());
+        backup(&path);
+        write_atomic(&path, &serde_yaml::to_string(&doc).map_err(|e| e.to_string())?)?;
+        Ok(path.display().to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 // ---- Heroic ----
 
 #[tauri::command]
