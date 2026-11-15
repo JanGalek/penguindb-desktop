@@ -2,6 +2,7 @@ import { api, GameSummary } from '../api';
 import { parseLaunchOptions } from '../env';
 import { profiles } from '../profiles';
 import { gameInfo, wireExternalLinks, wireRequirementChecks, wireExtras } from './gameInfo';
+import { tryReport } from '../tryReport';
 import { errorBox, esc, pageHeader, ratingBadge, spinner, toast, winetricksVerbs } from '../ui';
 import type { View } from './types';
 
@@ -81,7 +82,7 @@ export const gameView: View = async (root, [slug]) => {
           <div class="mb-2 flex flex-wrap items-center gap-2">${ratingBadge(r.rating)}
             <span class="text-sm text-gray-300">${esc(r.launcher ?? '')} ${r.runner ? '· ' + esc(r.runner) : ''}</span></div>
           <p class="text-xs text-gray-500">${[r.distro, r.gpu, r.driver].filter(Boolean).map(esc).join(' · ')}</p>
-          ${r.launchArgs ? `<div class="mt-2 flex items-center gap-2"><code class="min-w-0 flex-1 truncate rounded-lg bg-dark-900 px-2.5 py-1.5 font-mono text-xs text-gray-300">${esc(String(r.launchArgs))}</code><button class="btn btn-primary btn-sm" data-import="${esc(r.id)}">Import as profile</button></div>` : ''}
+          ${r.launchArgs ? `<div class="mt-2 flex items-center gap-2"><code class="min-w-0 flex-1 truncate rounded-lg bg-dark-900 px-2.5 py-1.5 font-mono text-xs text-gray-300">${esc(String(r.launchArgs))}</code><button class="btn btn-ghost btn-sm" data-import="${esc(r.id)}">Import as profile</button><button class="btn btn-primary btn-sm" data-try="${esc(r.id)}">Try this</button></div>` : ''}
           ${winetricksVerbs(r.winetricks).length ? `<div class="mt-2 flex flex-wrap items-center gap-1.5"><span class="eyebrow mr-1">Winetricks</span>${winetricksVerbs(r.winetricks).map((v) => `<span class="chip font-mono">${esc(v)}</span>`).join('')}<button class="btn btn-ghost btn-sm" data-winetricks="${esc(r.id)}">Copy command</button></div>` : ''}
           ${r.notes ? `<p class="mt-2 whitespace-pre-line text-sm text-gray-300">${esc(r.notes)}</p>` : ''}
         </article>`).join('') : '<p class="text-sm text-gray-500">No reports yet.</p>'}</div>`;
@@ -89,6 +90,12 @@ export const gameView: View = async (root, [slug]) => {
     void wireRequirementChecks(box, game.slug);
     void wireExtras(box, game.slug);
     box.addEventListener('click', (e) => {
+      const tr = (e.target as HTMLElement).closest<HTMLElement>('[data-try]');
+      if (tr) {
+        const rep = reports.find((r) => r.id === tr.dataset.try);
+        if (rep) tryReport(game, rep).catch((err) => toast(String(err), 'err', 8000));
+        return;
+      }
       const wt = (e.target as HTMLElement).closest<HTMLElement>('[data-winetricks]');
       if (wt) {
         const verbs = winetricksVerbs(reports.find((r) => r.id === wt.dataset.winetricks)?.winetricks);

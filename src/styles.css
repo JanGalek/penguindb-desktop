@@ -79,7 +79,7 @@ select.field option { background: #0f1424; color: #e5e7eb; }
 .page-sub { margin-top: .25rem; font-size: .875rem; color: #9ca3af; }
 .eyebrow { font-size: .68rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #6b7280; }
 
-.tabs { display: inline-flex; gap: .25rem; padding: .25rem; border-radius: .9rem; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .06); }
+.tabs { display: inline-flex; flex-wrap: wrap; gap: .25rem; padding: .25rem; border-radius: .9rem; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .06); }
 .tab { border-radius: .65rem; padding: .35rem .85rem; font-size: .8rem; font-weight: 600; color: #9ca3af; transition: background-color .15s, color .15s; }
 .tab:hover { color: #fff; }
 .tab[aria-selected="true"] { background: rgba(139, 92, 246, .22); color: #fff; box-shadow: 0 0 0 1px rgba(167, 139, 250, .4) inset; }

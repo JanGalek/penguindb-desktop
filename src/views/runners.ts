@@ -19,13 +19,15 @@ const SOURCES = [
   { id: 'vkd3d-proton', label: 'VKD3D-Proton', kind: 'vkd3d', hint: 'Direct3D 12 to Vulkan translation (Lutris, Bottles).' },
 ] as const;
 
+const GROUPS: [string[], string][] = [[['proton'], 'Proton'], [['wine'], 'Wine'], [['dxvk', 'vkd3d'], 'Translation']];
+
 const isInstalledName = (name: string, tag: string): boolean => name === tag || name.includes(tag.replace(/^v/, ''));
 
 export const runnersView: View = async (root) => {
   root.innerHTML = `${pageHeader('Runners', 'Install and manage Proton, Wine, DXVK and VKD3D builds for your launchers.', '<button id="refresh" class="btn btn-ghost">Refresh</button>')}
     <section class="card mb-8 p-5">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div class="tabs" role="tablist" id="sources">${SOURCES.map((s, i) => `<button class="tab" role="tab" aria-selected="${i === 0}" data-source="${s.id}">${s.label}</button>`).join('')}</div>
+        <div id="sources" class="space-y-2">${GROUPS.map(([kinds, title]) => `<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5"><span class="eyebrow w-28 shrink-0">${title}</span><div class="tabs flex-wrap" role="tablist">${SOURCES.filter((s) => kinds.includes(s.kind)).map((s) => `<button class="tab" role="tab" aria-selected="${s === SOURCES[0]}" data-source="${s.id}">${s.label}</button>`).join('')}</div></div>`).join('')}</div>
         <label class="flex items-center gap-2 text-xs text-gray-400">Install to <select id="target" class="field !w-auto !py-1.5 text-xs"></select></label>
       </div>
       <p id="hint" class="mb-3 text-sm text-gray-400"></p>
