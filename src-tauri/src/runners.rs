@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
 
 const USER_AGENT: &str = concat!("PenguinDB-Desktop/", env!("CARGO_PKG_VERSION"));
-const GE_RELEASES: &str = "https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases?per_page=12";
 const GE_DOWNLOAD_PREFIX: &str = "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/";
 
 #[derive(Serialize)]
@@ -24,14 +23,6 @@ pub struct RunnerDir {
     pub flatpak: bool,
     pub installable: bool,
     pub runners: Vec<Runner>,
-}
-
-#[derive(Serialize)]
-pub struct Release {
-    pub tag: String,
-    pub url: String,
-    pub size: u64,
-    pub published: String,
 }
 
 #[derive(Serialize, Clone)]
@@ -106,27 +97,6 @@ pub async fn list_runners() -> Result<Vec<RunnerDir>, String> {
 
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder().user_agent(USER_AGENT).build().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn ge_proton_releases() -> Result<Vec<Release>, String> {
-    let response = client()?.get(GE_RELEASES).header("Accept", "application/vnd.github+json").send().await.map_err(|e| format!("Cannot reach GitHub: {e}"))?;
-    if !response.status().is_success() {
-        return Err(format!("GitHub responded with {}", response.status()));
-    }
-    let releases: Vec<serde_json::Value> = response.json().await.map_err(|e| e.to_string())?;
-    Ok(releases
-        .iter()
-        .filter_map(|r| {
-            let asset = r.get("assets")?.as_array()?.iter().find(|a| a.get("name").and_then(|n| n.as_str()).is_some_and(|n| n.ends_with(".tar.gz") && !n.contains("aarch64")))?;
-            Some(Release {
-                tag: r.get("tag_name")?.as_str()?.to_string(),
-                url: asset.get("browser_download_url")?.as_str()?.to_string(),
-                size: asset.get("size").and_then(|s| s.as_u64()).unwrap_or(0),
-                published: r.get("published_at").and_then(|p| p.as_str()).unwrap_or_default().chars().take(10).collect(),
-            })
-        })
-        .collect())
 }
 
 fn is_managed_dir(path: &Path) -> bool {

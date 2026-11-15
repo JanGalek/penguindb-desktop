@@ -94,7 +94,7 @@ export interface RunnerProgress {
 
 export const runners = {
   list: () => invoke<RunnerDir[]>('list_runners'),
-  releases: () => invoke<Release[]>('ge_proton_releases'),
+  releases: async (source = 'ge-proton') => (await get<{ releases: Release[]; stale: boolean }>(`/runners/${source}`)).releases,
   install: (tag: string, url: string, target: string) => invoke<void>('install_runner', { tag, url, target }),
   remove: (path: string) => invoke<void>('remove_runner', { path }),
 };
