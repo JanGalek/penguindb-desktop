@@ -62,3 +62,39 @@ export const api = {
     get<{ games: GameSummary[] }>(`/lookup?launcher=${encodeURIComponent(launcher)}&id=${encodeURIComponent(id)}`),
   reports: (slug: string) => get<{ reports: Report[] }>(`/games/${encodeURIComponent(slug)}/reports`),
 };
+
+export interface Runner {
+  name: string;
+  path: string;
+  size: number;
+}
+
+export interface RunnerDir {
+  launcher: string;
+  label: string;
+  path: string;
+  flatpak: boolean;
+  installable: boolean;
+  runners: Runner[];
+}
+
+export interface Release {
+  tag: string;
+  url: string;
+  size: number;
+  published: string;
+}
+
+export interface RunnerProgress {
+  tag: string;
+  stage: 'download' | 'extract' | 'done' | 'failed';
+  downloaded: number;
+  total: number;
+}
+
+export const runners = {
+  list: () => invoke<RunnerDir[]>('list_runners'),
+  releases: () => invoke<Release[]>('ge_proton_releases'),
+  install: (tag: string, url: string, target: string) => invoke<void>('install_runner', { tag, url, target }),
+  remove: (path: string) => invoke<void>('remove_runner', { path }),
+};
