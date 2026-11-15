@@ -64,7 +64,7 @@ export const settingsView: View = (root) => {
       try {
         if (data.get('diag')) {
           const [v, i] = await Promise.all([getVersion().catch(() => '?'), system.info().catch(() => null)]);
-          message += `\n\n--\nPenguinDB app ${v}` + (i ? `\n${i.distro}, kernel ${i.kernel}, ${i.desktop}/${i.displayServer}\nGPU: ${i.gpuModel} (${i.driverVersion})` : '');
+          message += `\n\n--\nPenguinDB app ${v}${__BUILD__ ? ` (${__BUILD__})` : ''}` + (i ? `\n${i.distro}, kernel ${i.kernel}, ${i.desktop}/${i.displayServer}\nGPU: ${i.gpuModel} (${i.driverVersion})` : '');
           const recent = tail(5000);
           if (recent) message += `\n\n-- log\n${recent}`;
         }

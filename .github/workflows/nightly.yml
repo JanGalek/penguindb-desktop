@@ -62,6 +62,8 @@ jobs:
       - run: npm ci
 
       - name: Build
+        env:
+          NIGHTLY_SHA: ${{ needs.changes.outputs.sha }}
         run: npx tauri build --bundles appimage,deb --config "$NO_UPDATER"
 
       - name: Name the files
@@ -100,6 +102,8 @@ jobs:
       - run: npm ci
 
       - name: Build
+        env:
+          NIGHTLY_SHA: ${{ needs.changes.outputs.sha }}
         run: npx tauri build --bundles rpm --config "$NO_UPDATER"
 
       - name: Name the file
