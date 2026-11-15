@@ -1,4 +1,4 @@
-import { api, GameSummary } from './api';
+import { api, GameSummary, LauncherInfo, scanLaunchers } from './api';
 import { settings } from './settings';
 import { errorBox, esc, ratingBadge, spinner } from './ui';
 
@@ -97,11 +97,72 @@ const planned = (title: string, text: string, items: string[]): View => (root) =
       <ul class="list-disc space-y-1.5 pl-5 text-sm text-gray-300">${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`;
 };
 
-export const launchersView = planned('Launchers', 'Configure launchers per game based on community reports.', [
-  'Detect installed Steam, Lutris, Heroic and Bottles libraries',
-  'Apply the runner, launch options and environment from a chosen report',
-  'Review the changes before they are written',
-]);
+const launcherIcons: Record<string, string> = { steam: '♨', lutris: '🎮', heroic: '🛡', bottles: '🍾' };
+
+export const launchersView: View = async (root) => {
+  root.innerHTML = `
+    <header class="mb-6 flex items-end justify-between gap-4">
+      <div><h1 class="text-2xl font-bold text-white">Launchers</h1><p class="text-sm text-gray-400">Installed launchers and their libraries found on this computer.</p></div>
+      <button id="rescan" class="btn btn-ghost">Rescan</button>
+    </header>
+    <div id="list">${spinner}</div>`;
+  const list = root.querySelector<HTMLElement>('#list')!;
+
+  const render = (launchers: LauncherInfo[]) => {
+    list.innerHTML = `<div class="space-y-4">${launchers.map((l, i) => `
+      <details class="card" ${l.games.length && i === 0 ? 'open' : ''}>
+        <summary class="flex list-none items-center gap-3 p-4">
+          <span class="grid h-10 w-10 place-items-center rounded-xl bg-purple-600/20 text-lg">${launcherIcons[l.kind]}</span>
+          <div class="min-w-0 flex-1"><h2 class="font-semibold text-white">${esc(l.name)}${l.flatpak ? ' <span class="ml-1 rounded bg-dark-700 px-1.5 py-0.5 text-[10px] font-medium text-gray-300">Flatpak</span>' : ''}</h2>
+            <p class="truncate font-mono text-xs text-gray-500">${esc(l.root ?? 'Not found')}</p></div>
+          <span class="text-sm ${l.root ? 'text-emerald-400' : 'text-gray-500'}">${l.root ? `${l.games.length} ${l.kind === 'bottles' ? 'bottles' : 'games'}` : 'Not installed'}</span>
+        </summary>
+        ${l.error ? `<div class="px-4 pb-4">${errorBox(l.error)}</div>` : ''}
+        ${l.games.length ? `<ul class="divide-y divide-dark-700 border-t border-dark-700">${l.games.map((g) => `
+          <li class="flex items-center gap-3 px-4 py-2.5" data-launcher="${l.kind}" data-id="${esc(g.id)}" data-title="${esc(g.title)}">
+            <span class="min-w-0 flex-1 truncate text-sm text-gray-200">${esc(g.title)}</span>
+            <span class="result text-xs"></span>
+            ${l.kind === 'bottles' ? '' : '<button class="btn btn-ghost !px-3 !py-1 text-xs" data-find>Find reports</button>'}
+          </li>`).join('')}</ul>` : ''}
+      </details>`).join('')}</div>`;
+  };
+
+  list.addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-find]');
+    if (!btn) return;
+    const li = btn.closest<HTMLElement>('li')!;
+    const out = li.querySelector<HTMLElement>('.result')!;
+    btn.disabled = true;
+    out.className = 'result text-xs text-gray-500';
+    out.textContent = 'Searching…';
+    try {
+      let games = li.dataset.launcher === 'steam' ? (await api.lookup('steam', li.dataset.id!)).games : [];
+      if (!games.length) games = (await api.searchGames(li.dataset.title!, 1, 1)).games;
+      const g = games[0];
+      out.className = 'result text-xs';
+      out.innerHTML = g
+        ? `<a href="#/games/${esc(g.slug)}" class="inline-flex items-center gap-2 text-purple-300 hover:text-purple-200">${ratingBadge(g.rating)} ${g.reportCount} reports ›</a>`
+        : '<span class="text-gray-500">Not in the database</span>';
+      if (g) btn.remove();
+    } catch (err) {
+      out.className = 'result text-xs text-red-400';
+      out.textContent = String(err);
+    }
+    btn.disabled = false;
+  });
+
+  const load = async () => {
+    list.innerHTML = spinner;
+    try {
+      render(await scanLaunchers());
+    } catch (err) {
+      list.innerHTML = errorBox(String(err));
+    }
+  };
+  root.querySelector('#rescan')!.addEventListener('click', load);
+  await load();
+};
+
 export const runnersView = planned('Runners', 'Manage Proton, Wine and other runners.', [
   'List installed runners per launcher',
   'Download and remove GE-Proton, Wine-GE and other builds',
