@@ -79,7 +79,7 @@ export interface LibraryGame {
 }
 
 export interface LauncherInfo {
-  kind: 'steam' | 'lutris' | 'heroic' | 'bottles';
+  kind: string;
   name: string;
   root: string | null;
   flatpak: boolean;
@@ -174,6 +174,21 @@ export const apply = {
   readSetup: (launcher: string, id: string) => invoke<CurrentSetup>('read_setup', { launcher, id }),
   launch: (launcher: string, id: string, nonsteam: boolean) => invoke<void>('launch_game', { launcher, id, nonsteam }),
   heroic: (id: string, setup: LauncherSetup) => invoke<string>('apply_heroic', { setup: { id, ...setup } }),
+  custom: (launcher: string, id: string, setup: LauncherSetup) => invoke<string>('apply_custom', { launcher, setup: { id, ...setup } }),
+  /** Writes env, wrappers and arguments into Lutris, Heroic or a custom launcher. */
+  setup: (kind: string, id: string, setup: LauncherSetup) => (kind === 'lutris' ? apply.lutris(id, setup) : kind.startsWith(CUSTOM_PREFIX) ? apply.custom(kind, id, setup) : apply.heroic(id, setup)),
+};
+
+export const CUSTOM_PREFIX = 'custom-';
+export const isCustom = (kind: string): boolean => kind.startsWith(CUSTOM_PREFIX);
+
+export interface CustomGame { id: string; title: string; command: string; cwd: string; cover: string; env: [string, string][]; wrappers: string[]; args: string }
+export interface CustomLauncher { id: string; name: string; games: CustomGame[] }
+
+export const custom = {
+  list: () => invoke<CustomLauncher[]>('custom_list'),
+  save: (launcher: CustomLauncher) => invoke<void>('custom_save', { launcher }),
+  remove: (id: string) => invoke<void>('custom_delete', { id }),
 };
 
 export interface SystemInfo {

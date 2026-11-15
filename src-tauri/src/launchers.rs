@@ -24,8 +24,8 @@ fn existing(candidates: impl IntoIterator<Item = PathBuf>) -> Option<String> {
 
 #[derive(Serialize)]
 pub struct LauncherInfo {
-    pub kind: &'static str,
-    pub name: &'static str,
+    pub kind: String,
+    pub name: String,
     pub root: Option<String>,
     pub flatpak: bool,
     pub games: Vec<LibraryGame>,
@@ -79,7 +79,7 @@ pub(crate) fn find_heroic() -> Option<(PathBuf, bool)> {
 const STEAM_TOOLS: [&str; 4] = ["Proton", "Steam Linux Runtime", "Steamworks Common", "Steam Controller"];
 
 fn scan_steam() -> LauncherInfo {
-    let mut info = LauncherInfo { kind: "steam", name: "Steam", root: None, flatpak: false, games: vec![], error: None };
+    let mut info = LauncherInfo { kind: "steam".into(), name: "Steam".into(), root: None, flatpak: false, games: vec![], error: None };
     let Some((root, is_flatpak)) = find_steam() else { return info };
     info.root = Some(root.display().to_string());
     info.flatpak = is_flatpak;
@@ -171,7 +171,7 @@ fn parse_shortcuts(data: &[u8]) -> Vec<(u32, String)> {
 }
 
 fn scan_lutris() -> LauncherInfo {
-    let mut info = LauncherInfo { kind: "lutris", name: "Lutris", root: None, flatpak: false, games: vec![], error: None };
+    let mut info = LauncherInfo { kind: "lutris".into(), name: "Lutris".into(), root: None, flatpak: false, games: vec![], error: None };
     let found = first_existing(vec![
         (data_home().join("lutris"), false),
         (flatpak("net.lutris.Lutris").join("data/lutris"), true),
@@ -198,7 +198,7 @@ fn scan_lutris() -> LauncherInfo {
 }
 
 fn scan_heroic() -> LauncherInfo {
-    let mut info = LauncherInfo { kind: "heroic", name: "Heroic", root: None, flatpak: false, games: vec![], error: None };
+    let mut info = LauncherInfo { kind: "heroic".into(), name: "Heroic".into(), root: None, flatpak: false, games: vec![], error: None };
     let found = first_existing(vec![
         (config_home().join("heroic"), false),
         (flatpak("com.heroicgameslauncher.hgl").join("config/heroic"), true),
@@ -250,7 +250,7 @@ fn scan_heroic() -> LauncherInfo {
 
 /// Bottles are prefixes rather than games; each bottle is listed with its runner.
 fn scan_bottles() -> LauncherInfo {
-    let mut info = LauncherInfo { kind: "bottles", name: "Bottles", root: None, flatpak: false, games: vec![], error: None };
+    let mut info = LauncherInfo { kind: "bottles".into(), name: "Bottles".into(), root: None, flatpak: false, games: vec![], error: None };
     let found = first_existing(vec![
         (data_home().join("bottles"), false),
         (flatpak("com.usebottles.bottles").join("data/bottles"), true),
@@ -277,7 +277,7 @@ fn scan_bottles() -> LauncherInfo {
 
 #[tauri::command]
 pub async fn scan_launchers() -> Result<Vec<LauncherInfo>, String> {
-    tauri::async_runtime::spawn_blocking(|| vec![scan_steam(), scan_lutris(), scan_heroic(), scan_bottles()])
+    tauri::async_runtime::spawn_blocking(|| { let mut all = vec![scan_steam(), scan_lutris(), scan_heroic(), scan_bottles()]; all.extend(crate::custom::scan()); all })
         .await
         .map_err(|e| e.to_string())
 }

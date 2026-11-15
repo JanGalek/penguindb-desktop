@@ -1,11 +1,12 @@
 import { findMatch } from '../matches';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { apply, auth, library, GameSummary, LauncherInfo, LibraryGame, scanLaunchers, SteamStatus } from '../api';
+import { apply, auth, custom, isCustom, library, GameSummary, LauncherInfo, LibraryGame, scanLaunchers, SteamStatus } from '../api';
 import { envLines, launcherSetup, steamLaunchOptions } from '../env';
 import { steamOptionsFor } from '../merge';
 import { assignments, profiles } from '../profiles';
 import { settings } from '../settings';
 import { errorBox, esc, pageHeader, ratingBadge, spinner, toast } from '../ui';
+import { editGame, editLauncher, removeGame, removeLauncher } from './customLaunchers';
 import type { View } from './types';
 
 const launcherIcons: Record<string, string> = { steam: '♨', lutris: '🎮', heroic: '🛡', bottles: '🍾' };
@@ -13,7 +14,7 @@ const PAGE = 90;
 
 const coverSrc = (cover: string | null): string => (!cover ? '' : cover.startsWith('http') ? cover : convertFileSrc(cover));
 
-const canApply = (l: LauncherInfo, g: LibraryGame): boolean => g.installed && (l.kind === 'lutris' || l.kind === 'heroic' || (l.kind === 'steam' && !g.nonsteam));
+const canApply = (l: LauncherInfo, g: LibraryGame): boolean => g.installed && (l.kind === 'lutris' || l.kind === 'heroic' || isCustom(l.kind) || (l.kind === 'steam' && !g.nonsteam));
 
 const profileControls = (l: LauncherInfo, g: LibraryGame): string => {
   const list = profiles.load();
@@ -32,7 +33,7 @@ const profileControls = (l: LauncherInfo, g: LibraryGame): string => {
 const gameCard = (l: LauncherInfo, g: LibraryGame): string => `
   <li class="card card-hover flex flex-col overflow-hidden" data-launcher="${l.kind}" data-id="${esc(g.id)}" data-title="${esc(g.title)}" data-nonsteam="${g.nonsteam}">
     <div class="cover relative overflow-hidden">
-      ${g.cover ? `<img src="${esc(coverSrc(g.cover))}" loading="lazy" alt="" class="h-full w-full object-cover">` : `<div class="grid h-full place-items-center text-4xl opacity-40">${launcherIcons[l.kind]}</div>`}
+      ${g.cover ? `<img src="${esc(coverSrc(g.cover))}" loading="lazy" alt="" class="h-full w-full object-cover">` : `<div class="grid h-full place-items-center text-4xl opacity-40">${launcherIcons[l.kind] ?? '🧩'}</div>`}
       <a href="#/launchers/${l.kind}/${encodeURIComponent(g.id)}" class="absolute inset-0" aria-label="Details"></a>
       ${g.nonsteam ? '<span class="chip pointer-events-none absolute left-2 top-2 backdrop-blur">Non-Steam</span>' : ''}
     </div>
@@ -40,6 +41,7 @@ const gameCard = (l: LauncherInfo, g: LibraryGame): string => `
       <a href="#/launchers/${l.kind}/${encodeURIComponent(g.id)}" class="title line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-snug text-white hover:text-violet-300">${esc(g.title || (l.kind === 'steam' ? `Steam app ${g.id}` : g.id))}</a>
       <div class="result min-h-5 text-xs text-gray-500"></div>
       ${g.installed && l.kind !== 'bottles' ? `<button class="btn btn-play btn-sm" data-play>▶ Play</button>${profileControls(l, g)}` : ''}
+      ${isCustom(l.kind) ? '<div class="grid grid-cols-2 gap-2"><button class="btn btn-ghost btn-sm" data-edit-game>Edit</button><button class="btn btn-ghost btn-sm" data-remove-game>Remove</button></div>' : ''}
     </div>
   </li>`;
 
@@ -159,7 +161,7 @@ export const launchersView: View = async (root) => {
 
   const render = () => {
     if (!launchers.length) {
-      list.innerHTML = '<div class="card p-10 text-center text-sm text-gray-500">No launcher found.</div>';
+      list.innerHTML = '<div class="card p-10 text-center text-sm text-gray-500">No launcher found.<br><button class="btn btn-primary mt-4" data-add-launcher>＋ Add a custom launcher</button></div>';
       return;
     }
     if (!launchers.some((l) => l.kind === kind)) kind = (launchers.find((l) => l.root) ?? launchers[0]).kind;
@@ -167,12 +169,13 @@ export const launchersView: View = async (root) => {
     const installed = l.games.filter((g) => g.installed).length;
     list.innerHTML = `
       <div class="mb-5 flex flex-wrap items-center gap-3">
-        <div class="tabs" role="tablist">${launchers.map((x) => `<button class="tab" role="tab" aria-selected="${x.kind === kind}" data-kind="${x.kind}" ${x.root ? '' : 'title="Not installed"'}>${launcherIcons[x.kind]} ${esc(x.name)}</button>`).join('')}</div>
+        <div class="tabs" role="tablist">${launchers.map((x) => `<button class="tab" role="tab" aria-selected="${x.kind === kind}" data-kind="${x.kind}" ${x.root ? '' : 'title="Not installed"'}>${launcherIcons[x.kind] ?? '🧩'} ${esc(x.name)}</button>`).join('')}<button class="tab" data-add-launcher title="Add your own launcher">＋ Custom</button></div>
         <div class="tabs" role="tablist">
           <button class="tab" role="tab" aria-selected="${scope === 'installed'}" data-scope="installed">Installed · ${installed}</button>
           <button class="tab" role="tab" aria-selected="${scope === 'other'}" data-scope="other">Not installed · ${l.games.length - installed}</button>
         </div>
         <input id="q" class="field !w-60" placeholder="Search…" value="${esc(query)}">
+        ${isCustom(l.kind) ? '<button class="btn btn-primary btn-sm" data-add-game>＋ Add game</button><button class="btn btn-ghost btn-sm" data-rename-launcher>Rename</button><button class="btn btn-ghost btn-sm" data-remove-launcher>Remove launcher</button>' : ''}
         <span class="ml-auto truncate font-mono text-xs text-gray-500">${esc(l.root ?? 'Not found')}${l.flatpak ? ' · Flatpak' : ''}</span>
       </div>
       ${l.error ? errorBox(l.error) : ''}
@@ -203,6 +206,28 @@ export const launchersView: View = async (root) => {
 
   list.addEventListener('click', async (e) => {
     const el = e.target as HTMLElement;
+    const customOf = async () => (await custom.list()).find((c) => `custom-${c.id}` === kind);
+    if (el.closest('[data-add-launcher]')) {
+      const id = await editLauncher();
+      if (id) {
+        kind = `custom-${id}`;
+        await load();
+      }
+      return;
+    }
+    if (el.closest('[data-add-game]') || el.closest('[data-rename-launcher]') || el.closest('[data-remove-launcher]')) {
+      const c = await customOf();
+      if (!c) return;
+      if (el.closest('[data-add-game]')) {
+        if (await editGame(c)) await load();
+      } else if (el.closest('[data-rename-launcher]')) {
+        if (await editLauncher(c)) await load();
+      } else if (await removeLauncher(c)) {
+        kind = '';
+        await load();
+      }
+      return;
+    }
     const kindBtn = el.closest<HTMLElement>('[data-kind]');
     const scopeBtn = el.closest<HTMLElement>('[data-scope]');
     if (kindBtn?.closest('.tabs')) {
@@ -225,6 +250,13 @@ export const launchersView: View = async (root) => {
     }
     const li = rowOf(el);
     if (!li) return;
+    if (el.closest('[data-edit-game]') || el.closest('[data-remove-game]')) {
+      const c = await customOf();
+      const game = c?.games.find((x) => x.id === li.dataset.id);
+      if (!c || !game) return;
+      if (el.closest('[data-edit-game]') ? await editGame(c, game) : await removeGame(c, game)) await load();
+      return;
+    }
     if (el.closest('[data-play]')) {
       const { launcher, id, nonsteam } = li.dataset as Record<string, string>;
       try {
@@ -252,8 +284,8 @@ export const launchersView: View = async (root) => {
       try {
         if (launcher === 'steam') await applySteam([{ appid: id, options: await steamOptionsFor(id, profile) }], false);
         else {
-          await (launcher === 'lutris' ? apply.lutris : apply.heroic)(id, launcherSetup(profile));
-          toast(`Applied “${profile.name}” to ${li.querySelector('.title')?.textContent}. Restart ${launcher === 'lutris' ? 'Lutris' : 'Heroic'} if it is open.`);
+          await apply.setup(launcher, id, launcherSetup(profile));
+          toast(`Applied “${profile.name}” to ${li.querySelector('.title')?.textContent}.${isCustom(launcher) ? '' : ` Restart ${launcher === 'lutris' ? 'Lutris' : 'Heroic'} if it is open.`}`);
         }
       } catch (err) {
         toast(String(err), 'err', 8000);

@@ -1,7 +1,7 @@
 import { findMatch, links } from '../matches';
 import { pickGame } from './matchDialog';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { api, apply, runners, GameDetail, system, GameSummary, LauncherInfo, LibraryGame, scanLaunchers } from '../api';
+import { api, apply, isCustom, runners, GameDetail, system, GameSummary, LauncherInfo, LibraryGame, scanLaunchers } from '../api';
 import { CurrentSetup, envLines, parseLaunchOptions, isEmptySetup, launcherSetup, mergeProfile, profileFromCurrent, steamLaunchOptions } from '../env';
 import { steamOptionsFor } from '../merge';
 import { assignments, profiles } from '../profiles';
@@ -62,7 +62,7 @@ export const launcherGameView: View = async (root, [kind, id]) => {
   const g = game;
   const l = launcher!;
   const title = g.title || match?.title || (kind === 'steam' ? `Steam app ${g.id}` : g.id);
-  const canApply = g.installed && (kind === 'lutris' || kind === 'heroic' || (kind === 'steam' && !g.nonsteam));
+  const canApply = g.installed && (kind === 'lutris' || kind === 'heroic' || isCustom(kind) || (kind === 'steam' && !g.nonsteam));
   const canPlay = g.installed && kind !== 'bottles';
   const list = profiles.load();
   const stored = assignments.load()[`${kind}:${id}`] ?? '';
@@ -285,7 +285,7 @@ export const launcherGameView: View = async (root, [kind, id]) => {
             await apply.steam([{ appid: id, options: '' }], true);
           }
         } else {
-          await (kind === 'lutris' ? apply.lutris : apply.heroic)(id, { env: [], wrappers: [], args: '' });
+          await apply.setup(kind, id, { env: [], wrappers: [], args: '' });
         }
         toast(`Options of ${title} were reset.`);
         current = await apply.readSetup(kind, id).catch(() => current);
@@ -309,7 +309,7 @@ export const launcherGameView: View = async (root, [kind, id]) => {
             await apply.steam([{ appid: id, options }], true);
           }
         } else {
-          await (kind === 'lutris' ? apply.lutris : apply.heroic)(id, launcherSetup(p));
+          await apply.setup(kind, id, launcherSetup(p));
         }
         toast(`Applied “${p.name}” to ${title}.`);
         current = await apply.readSetup(kind, id).catch(() => current);

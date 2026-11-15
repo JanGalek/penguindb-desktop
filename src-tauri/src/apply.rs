@@ -139,6 +139,7 @@ pub async fn read_setup(launcher: String, id: String) -> Result<CurrentSetup, St
         "steam" => Ok(CurrentSetup::default()),
         "lutris" => read_lutris(&id),
         "heroic" => read_heroic(&id),
+        k if k.starts_with(crate::custom::PREFIX) => crate::custom::read_setup(k, &id),
         _ => Ok(CurrentSetup::default()),
     })
     .await
@@ -406,6 +407,9 @@ pub async fn apply_heroic(setup: Setup) -> Result<String, String> {
 /// Starts a game through its launcher's URL handler (the launcher opens itself if needed).
 #[tauri::command]
 pub fn launch_game(launcher: String, id: String, nonsteam: bool) -> Result<(), String> {
+    if launcher.starts_with(crate::custom::PREFIX) {
+        return crate::custom::launch(&launcher, &id);
+    }
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')) {
         return Err("Invalid game id".into());
     }
