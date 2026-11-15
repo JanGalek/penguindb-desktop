@@ -1,6 +1,6 @@
 import { findMatch } from '../matches';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { apply, library, GameSummary, LauncherInfo, LibraryGame, scanLaunchers, SteamStatus } from '../api';
+import { apply, auth, library, GameSummary, LauncherInfo, LibraryGame, scanLaunchers, SteamStatus } from '../api';
 import { envLines, launcherSetup, steamLaunchOptions } from '../env';
 import { steamOptionsFor } from '../merge';
 import { assignments, profiles } from '../profiles';
@@ -45,10 +45,21 @@ const gameCard = (l: LauncherInfo, g: LibraryGame): string => `
 
 export const launchersView: View = async (root) => {
   root.innerHTML = `${pageHeader('Launchers', 'Libraries found on this computer, matched against PenguinDB. Pick a profile and apply it to a game.', `${settings.get().token ? '<button id="sync" class="btn btn-ghost">Sync with account</button>' : ''}<button id="rescan" class="btn btn-ghost">Rescan</button>`)}
+    <p id="sync-status" class="mb-3 text-xs text-gray-500"></p>
     <div id="steam-banner"></div>
     <div id="list">${spinner}</div>`;
   const list = root.querySelector<HTMLElement>('#list')!;
   const banner = root.querySelector<HTMLElement>('#steam-banner')!;
+  const status = root.querySelector<HTMLElement>('#sync-status')!;
+  const showStatus = async () => {
+    if (!settings.get().token) return;
+    try {
+      const counts = (await auth.me()).libraryCounts ?? {};
+      const parts = Object.entries(counts).map(([k, n]) => `${k} ${n}`);
+      status.textContent = parts.length ? `On your account: ${parts.join(' · ')}` : 'Nothing synced to your account yet.';
+    } catch { status.textContent = ''; }
+  };
+  void showStatus();
 
   let launchers: LauncherInfo[] = [];
   let kind = '';
@@ -313,6 +324,7 @@ export const launchersView: View = async (root) => {
         sent += rest.length;
       }
       toast(`${sent} games synced with your account.`);
+      void showStatus();
     } catch (err) {
       toast(String(err), 'err', 8000);
     } finally {
