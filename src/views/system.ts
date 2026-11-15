@@ -12,23 +12,44 @@ const asText = (i: SystemInfo): string => {
     i.desktop && `DE: ${i.desktop}`,
     i.displayServer && `WM: ${i.displayServer === 'wayland' ? 'Wayland' : 'X11'}`,
     `CPU: ${i.cpu}`,
-    `GPU: ${i.gpuModel}`,
+    `GPU: ${i.gpuVendor} ${i.gpuModel}`.trim(),
   ].filter(Boolean).join('\n') + opengl + (i.ramGb ? `\nMemory: 0 MiB / ${i.ramGb.toFixed(2)} GiB` : '');
 };
 
 const KINDS: Record<string, string> = { desktop: 'Desktop PC', laptop: 'Laptop', handheld: 'Handheld', server: 'Server', other: 'Other' };
 
-const FIELDS: [keyof SystemInfo, string][] = [
-  ['distro', 'Distribution'], ['kernel', 'Kernel'], ['desktop', 'Desktop'], ['displayServer', 'Display server'], ['cpuVendor', 'CPU vendor'], ['cpu', 'CPU'],
-  ['gpuVendor', 'GPU vendor'], ['gpuModel', 'GPU'], ['driverVersion', 'Driver'], ['ramGb', 'RAM (GB)'], ['architecture', 'Architecture'],
+type Field = { key: keyof SystemInfo; label: string; options?: Record<string, string>; list?: string[]; type?: string };
+
+const DISTROS = ['Arch Linux', 'Bazzite', 'CachyOS', 'Debian 12', 'Debian 13', 'EndeavourOS', 'Fedora Linux 42', 'Fedora Linux 43', 'Fedora Linux 44', 'Garuda Linux', 'Linux Mint 22', 'Manjaro', 'NixOS', 'openSUSE Leap', 'openSUSE Tumbleweed', 'Pop!_OS 24.04', 'SteamOS', 'Ubuntu 22.04', 'Ubuntu 24.04', 'Ubuntu 25.10', 'Zorin OS'];
+const DESKTOPS = ['Budgie', 'Cinnamon', 'COSMIC', 'Deepin', 'GNOME', 'Hyprland', 'i3', 'KDE Plasma', 'LXQt', 'MATE', 'Sway', 'XFCE'];
+
+// Same fields, order, labels and choices as the system form on the website.
+const FIELDS: Field[] = [
+  { key: 'distro', label: 'Distribution', list: DISTROS },
+  { key: 'kernel', label: 'Kernel' },
+  { key: 'cpuVendor', label: 'CPU vendor', options: { AMD: 'AMD', Intel: 'Intel', Apple: 'Apple', Qualcomm: 'Qualcomm' } },
+  { key: 'cpu', label: 'CPU' },
+  { key: 'gpuModel', label: 'GPU model' },
+  { key: 'gpuVendor', label: 'GPU', options: { AMD: 'AMD', NVIDIA: 'NVIDIA', Intel: 'Intel' } },
+  { key: 'driverVersion', label: 'Driver' },
+  { key: 'ramGb', label: 'RAM (GB)', type: 'number' },
+  { key: 'architecture', label: 'Architecture', options: { x86_64: '64-bit (x86_64)', i686: '32-bit (x86)', aarch64: 'ARM 64-bit (aarch64)' } },
+  { key: 'desktop', label: 'Desktop environment', list: DESKTOPS },
+  { key: 'displayServer', label: 'Display server', options: { wayland: 'Wayland', x11: 'X11' } },
 ];
 
-const specsForm = (specs: Partial<SystemInfo>): string => FIELDS.map(([key, label]) => `<label class="space-y-1"><span class="text-xs text-gray-500">${label}</span>
-  <input name="${key}" class="field" value="${esc(specs[key] ?? '')}"></label>`).join('');
+const specsForm = (specs: Partial<SystemInfo>, id: string): string => FIELDS.map((f) => {
+  const value = String(specs[f.key] ?? '');
+  const name = `name="${f.key}"`;
+  const input = f.options
+    ? `<select ${name} class="field"><option value="">—</option>${Object.entries(f.options).map(([k, v]) => `<option value="${k}"${k === value ? ' selected' : ''}>${v}</option>`).join('')}</select>`
+    : `<input ${name} class="field" value="${esc(value)}"${f.type === 'number' ? ' type="number" min="1" max="4096"' : ''}${f.list ? ` list="dl-${f.key}-${esc(id)}"` : ''}>${f.list ? `<datalist id="dl-${f.key}-${esc(id)}">${f.list.map((o) => `<option value="${esc(o)}">`).join('')}</datalist>` : ''}`;
+  return `<label class="space-y-1"><span class="text-xs text-gray-500">${f.label}</span>${input}</label>`;
+}).join('');
 
 const readSpecs = (data: FormData, keep: Partial<SystemInfo>): Partial<SystemInfo> => {
   const out: Record<string, unknown> = { cpuFeatures: (keep as Record<string, unknown>).cpuFeatures ?? null };
-  for (const [key] of FIELDS) out[key] = String(data.get(key) ?? '').trim();
+  for (const { key } of FIELDS) out[key] = String(data.get(key) ?? '').trim();
   return out as Partial<SystemInfo>;
 };
 
@@ -54,7 +75,7 @@ const mountSaved = (host: HTMLElement, systems: SavedSystem[], detected: SystemI
         <div class="grid gap-3 sm:grid-cols-2">
           <label class="space-y-1"><span class="text-xs text-gray-500">Name</span><input name="name" required maxlength="60" class="field" value="${esc(x.name)}"></label>
           <label class="space-y-1"><span class="text-xs text-gray-500">Type</span><select name="kind" class="field">${kindOptions(x.kind)}</select></label>
-          ${specsForm(x.specs)}
+          ${specsForm(x.specs, x.id)}
         </div>
         <div class="flex gap-3"><button class="btn btn-primary">Save changes</button><button type="button" class="btn btn-ghost" data-act="cancel">Cancel</button></div>
       </form>

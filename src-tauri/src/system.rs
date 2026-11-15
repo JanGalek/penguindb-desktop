@@ -65,7 +65,53 @@ fn clean_cpu(raw: &str) -> String {
     if words.is_empty() { raw.trim().to_string() } else { words.join(" ") }
 }
 
+/// "7.3.3-200.fc44.x86_64" -> "7.3.3" (the form used by the website).
+fn clean_kernel(raw: &str) -> String {
+    let start = raw.find(|c: char| c.is_ascii_digit()).unwrap_or(0);
+    let version: String = raw[start..].chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    let version = version.trim_end_matches('.');
+    if version.contains('.') { version.to_string() } else { raw.trim().to_string() }
+}
+
+/// "Fedora Linux 44 (KDE Plasma Desktop Edition)" -> "Fedora Linux 44"; drops desktop editions and the architecture.
+fn clean_distro(raw: &str) -> String {
+    let mut text = String::new();
+    let mut depth = 0;
+    for c in raw.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            _ if depth == 0 => text.push(c),
+            _ => {}
+        }
+    }
+    let mut words: Vec<&str> = text.split_whitespace().collect();
+    if let Some(i) = words.iter().position(|w| ["x86_64", "aarch64", "amd64"].contains(&w.to_lowercase().as_str())) {
+        words.truncate(i);
+    }
+    const EDITIONS: [&str; 14] = ["edition", "spin", "desktop", "kde", "gnome", "xfce", "plasma", "workstation", "silverblue", "kinoite", "cinnamon", "mate", "lxqt", "budgie"];
+    while words.len() > 2 && words.last().is_some_and(|w| EDITIONS.contains(&w.to_lowercase().as_str())) {
+        words.pop();
+    }
+    if words.is_empty() { raw.trim().to_string() } else { words.join(" ") }
+}
+
+/// "AMD Radeon RX 7600" -> "Radeon RX 7600": the vendor has its own field.
+fn clean_gpu(raw: &str) -> String {
+    let text = ["(R)", "(TM)", "(tm)"].iter().fold(raw.to_string(), |t, m| t.replace(m, ""));
+    let mut words: Vec<&str> = text.split_whitespace().collect();
+    while words.len() > 1 && ["advanced", "micro", "devices,", "devices", "inc.", "corporation", "amd", "ati", "nvidia", "intel", "[amd/ati]"].contains(&words[0].to_lowercase().as_str()) {
+        words.remove(0);
+    }
+    words.join(" ")
+}
+
 fn gpu() -> (String, String) {
+    let (model, vendor) = gpu_raw();
+    (clean_gpu(&model), vendor)
+}
+
+fn gpu_raw() -> (String, String) {
     let vendor_of = |text: &str| match () {
         _ if text.contains("NVIDIA") => "NVIDIA",
         _ if text.contains("AMD") || text.contains("ATI") || text.contains("Advanced Micro") => "AMD",
@@ -152,8 +198,8 @@ pub async fn system_info() -> SystemInfo {
         let (gpu_model, gpu_vendor) = gpu();
         let env = |k: &str| std::env::var(k).unwrap_or_default();
         SystemInfo {
-            distro: os_release(),
-            kernel: fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default().trim().to_string(),
+            distro: clean_distro(&os_release()),
+            kernel: clean_kernel(fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default().trim()),
             cpu,
             cpu_vendor,
             gpu_model,
@@ -189,6 +235,14 @@ mod cpu_tests {
         assert_eq!(clean_cpu("Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz"), "Intel Core i7-9700K");
         assert_eq!(clean_cpu("AMD Ryzen 7 5800X 8-Core Processor"), "AMD Ryzen 7 5800X");
         assert_eq!(clean_cpu("AMD Ryzen 7 7840U w/ Radeon 780M Graphics"), "AMD Ryzen 7 7840U");
+        assert_eq!(super::clean_kernel("7.3.3-200.fc44.x86_64"), "7.3.3");
+        assert_eq!(super::clean_kernel("6.17.2-2-cachyos"), "6.17.2");
+        assert_eq!(super::clean_distro("Fedora Linux 44 (KDE Plasma Desktop Edition)"), "Fedora Linux 44");
+        assert_eq!(super::clean_distro("Linux Mint 22 Cinnamon"), "Linux Mint 22");
+        assert_eq!(super::clean_distro("Arch Linux"), "Arch Linux");
+        assert_eq!(super::clean_distro("Ubuntu 24.04.1 LTS"), "Ubuntu 24.04.1 LTS");
+        assert_eq!(super::clean_gpu("AMD Radeon RX 7600"), "Radeon RX 7600");
+        assert_eq!(super::clean_gpu("NVIDIA GeForce RTX 3070"), "GeForce RTX 3070");
         assert_eq!(clean_cpu("13th Gen Intel(R) Core(TM) i7-13700K"), "13th Gen Intel Core i7-13700K");
     }
 }
