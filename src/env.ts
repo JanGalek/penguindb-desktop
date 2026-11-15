@@ -14,7 +14,7 @@ export interface Profile {
 
 export interface Toggle {
   id: string;
-  group: 'Performance' | 'Overlay' | 'Proton' | 'Graphics';
+  group: 'Performance' | 'Overlay' | 'Proton' | 'Graphics' | 'Compatibility' | 'Debug';
   label: string;
   description: string;
   env?: Record<string, string>;
@@ -43,10 +43,31 @@ export const TOGGLES: Toggle[] = [
   { id: 'wined3d', group: 'Graphics', label: 'WineD3D (OpenGL)', description: 'Renders Direct3D through OpenGL instead of Vulkan; for GPUs without Vulkan.', env: { PROTON_USE_WINED3D: '1' }, conflicts: ['dxr'] },
   { id: 'dxr', group: 'Graphics', label: 'Ray tracing (DXR)', description: 'Enables DirectX ray tracing in VKD3D-Proton.', env: { VKD3D_CONFIG: 'dxr' }, conflicts: ['wined3d'] },
   { id: 'dxvk-frame-limit', group: 'Graphics', label: 'Frame limit 60 FPS', description: 'Caps the frame rate in DXVK (edit the value with a custom variable).', env: { DXVK_FRAME_RATE: '60' } },
+  { id: 'radv-gpl', group: 'Performance', label: 'RADV graphics pipeline library', description: 'Compiles shaders ahead of time on AMD (RADV) to reduce shader stutter.', env: { RADV_PERFTEST: 'gpl' } },
+  { id: 'vsync-off-nv', group: 'Performance', label: 'Disable VSync (NVIDIA OpenGL)', description: 'Turns off vertical sync for OpenGL games on the proprietary NVIDIA driver.', env: { __GL_SYNC_TO_VBLANK: '0' } },
+  { id: 'mesa-immediate', group: 'Performance', label: 'Mesa immediate present mode', description: 'Presents frames immediately (no vsync) on Mesa Vulkan drivers; may tear.', env: { MESA_VK_WSI_PRESENT_MODE: 'immediate' } },
+  { id: 'pulse-latency', group: 'Performance', label: 'PulseAudio latency 60 ms', description: 'Fixes crackling audio in many Wine games.', env: { PULSE_LATENCY_MSEC: '60' } },
+  { id: 'dxvk-async', group: 'Graphics', label: 'DXVK async shaders', description: 'Compiles shaders asynchronously to cut stutter (needs a DXVK build or Proton fork that supports it, for example GE-Proton).', env: { DXVK_ASYNC: '1' } },
+  { id: 'dxvk-nvapi', group: 'Graphics', label: 'DXVK-NVAPI', description: 'Enables DXVK-NVAPI for DLSS in plain Wine (Proton: use NVAPI above).', env: { DXVK_ENABLE_NVAPI: '1' } },
+  { id: 'vkd3d-fl', group: 'Graphics', label: 'VKD3D feature level 12.2', description: 'Reports Direct3D 12 feature level 12.2 to games.', env: { VKD3D_FEATURE_LEVEL: '12_2' } },
+  { id: 'd3d8', group: 'Graphics', label: 'DXVK for Direct3D 8', description: 'Translates old Direct3D 8 games through DXVK (Proton 9+).', env: { PROTON_DXVK_D3D8: '1' } },
+  { id: 'no-d3d11', group: 'Graphics', label: 'Disable Direct3D 11', description: 'Forces a game to fall back to Direct3D 9 or 10 when D3D11 misbehaves.', env: { PROTON_NO_D3D11: '1' } },
+  { id: 'fsr', group: 'Graphics', label: 'Fullscreen FSR', description: 'Upscales lower resolutions with FSR in fullscreen (Wine-GE / Proton-GE).', env: { WINE_FULLSCREEN_FSR: '1' } },
+  { id: 'laa', group: 'Compatibility', label: 'Large address aware', description: 'Lets 32-bit games use more than 2 GB of memory.', env: { PROTON_FORCE_LARGE_ADDRESS_AWARE: '1' } },
+  { id: 'no-xalia', group: 'Compatibility', label: 'Disable Xalia', description: 'Turns off the gamepad-to-UI helper that can interfere with some games.', env: { PROTON_USE_XALIA: '0' } },
+  { id: 'wow64', group: 'Compatibility', label: 'Experimental WoW64', description: 'Runs 32-bit games without 32-bit system libraries (new Proton builds).', env: { PROTON_USE_WOW64: '1' } },
+  { id: 'no-decoration', group: 'Compatibility', label: 'No window decorations', description: 'Removes the window frame, useful for borderless fullscreen problems.', env: { PROTON_NO_WM_DECORATION: '1' } },
+  { id: 'sdl-x11', group: 'Compatibility', label: 'SDL uses X11', description: 'Forces SDL-based games to run through XWayland instead of native Wayland.', env: { SDL_VIDEODRIVER: 'x11' } },
+  { id: 'xwayland-wait', group: 'Compatibility', label: 'Do not wait for XWayland', description: 'Avoids freezes at launch on some Wayland setups.', env: { vk_xwayland_wait_ready: 'false' } },
+  { id: 'ge-hdr', group: 'Compatibility', label: 'HDR in Vulkan WSI', description: 'Enables the Vulkan HDR layer that Proton HDR relies on.', env: { ENABLE_HDR_WSI: '1' } },
+  { id: 'proton-log', group: 'Debug', label: 'Proton log', description: 'Writes steam-<appid>.log to your home folder for bug reports.', env: { PROTON_LOG: '1' } },
+  { id: 'dxvk-log', group: 'Debug', label: 'DXVK log level', description: 'Prints DXVK warnings and errors to the log.', env: { DXVK_LOG_LEVEL: 'warn' } },
+  { id: 'wine-debug', group: 'Debug', label: 'Quiet Wine debug output', description: 'Silences Wine’s debug channels, which can slightly help performance.', env: { WINEDEBUG: '-all' } },
+  { id: 'mesa-debug', group: 'Debug', label: 'Mesa debug log', description: 'Prints Mesa driver messages (verbose).', env: { MESA_DEBUG: '1' } },
 ];
 
 const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const GROUP_ORDER: Toggle['group'][] = ['Performance', 'Overlay', 'Proton', 'Graphics'];
+const GROUP_ORDER: Toggle['group'][] = ['Performance', 'Overlay', 'Proton', 'Graphics', 'Compatibility', 'Debug'];
 
 export const toggleGroups = (): { group: Toggle['group']; toggles: Toggle[] }[] =>
   GROUP_ORDER.map((group) => ({ group, toggles: TOGGLES.filter((t) => t.group === group) }));
