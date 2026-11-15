@@ -12,7 +12,7 @@ const OS_LABELS: Record<string, string> = { linux: 'Linux', windows: 'Windows', 
 const OS_ORDER = ['linux', 'windows', 'mac'];
 
 const requirements = (req: GameDetail['requirements']): string => {
-  if (!req) return '';
+  if (!req || typeof req.platforms !== 'object' || !req.platforms) return '';
   const oses = Object.keys(req.platforms).sort((a, b) => (OS_ORDER.indexOf(a) + 1 || 99) - (OS_ORDER.indexOf(b) + 1 || 99));
   if (!oses.length) return '';
   const panel = (os: string, i: number) => {

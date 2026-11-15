@@ -1,4 +1,4 @@
-const PREFIX = 'penguindb.cache:';
+const PREFIX = 'penguindb.cache.v2:';
 const HOUR = 60 * 60 * 1000;
 
 interface Entry<T> {
