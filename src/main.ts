@@ -19,7 +19,7 @@ const icon = (d: string) => `<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="
 app.className = 'app-bg flex h-screen flex-col';
 app.innerHTML = `
   <header class="titlebar" data-tauri-drag-region>
-    <span class="pointer-events-none flex items-center gap-2 text-xs font-semibold text-gray-300"><span>🐧</span>PenguinDB</span>
+    <span class="pointer-events-none flex items-center gap-2 text-xs font-semibold text-gray-300"><img src="/logo.png" alt="" class="h-4 w-4">PenguinDB</span>
     <span class="flex-1" data-tauri-drag-region></span>
     <button class="wbtn" data-win="min" title="Minimize">${icon('M5 12h14')}</button>
     <button class="wbtn" data-win="max" title="Maximize">${icon('M5 5h14v14H5z')}</button>
@@ -28,7 +28,7 @@ app.innerHTML = `
   <div class="flex min-h-0 flex-1">
   <aside class="m-3 mr-0 mt-3 flex w-60 shrink-0 flex-col rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3 backdrop-blur">
     <a href="#/home" class="mb-5 flex items-center gap-3 px-2 py-2">
-      <span class="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-violet-500 to-purple-700 text-xl shadow-lg shadow-purple-900/40">🐧</span>
+      <img src="/logo.png" alt="" class="h-10 w-10 rounded-xl shadow-lg shadow-purple-900/40">
       <span class="leading-tight"><span class="block text-base font-bold text-white">PenguinDB</span><span class="block text-[11px] text-gray-500">Desktop companion</span></span>
     </a>
     <p class="eyebrow mb-2 px-3">Menu</p>
