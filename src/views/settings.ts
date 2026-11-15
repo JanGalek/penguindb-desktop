@@ -1,3 +1,4 @@
+import { cache } from '../cache';
 import { api, auth } from '../api';
 import { settings } from '../settings';
 import { esc, pageHeader, toast } from '../ui';
@@ -30,7 +31,23 @@ export const settingsView: View = (root) => {
           <label id="totp" class="hidden space-y-1.5"><span class="text-sm font-medium text-gray-300">Two-factor code</span><input name="totp" inputmode="numeric" class="field font-mono" autocomplete="one-time-code"></label>
           <div class="flex items-center gap-3"><button class="btn btn-primary">Sign in</button><span id="login-status" class="text-sm text-red-400"></span></div>
         </form>`}
+        <section class="card space-y-3 p-5 lg:col-span-2">
+          <h2 class="eyebrow">Cache</h2>
+          <p class="text-sm text-gray-400">Games, reports and runner lists from the server are kept for an hour so the app is faster and still works offline.</p>
+          <div class="flex items-center gap-3"><button id="clear-cache" class="btn btn-ghost">Clear cache</button><span id="cache-info" class="text-sm text-gray-500"></span></div>
+        </section>
       </div>`;
+    const info = root.querySelector<HTMLElement>('#cache-info')!;
+    const showCache = () => {
+      const { entries, bytes } = cache.stats();
+      info.textContent = entries ? `${entries} entries · ${(bytes / 1024).toFixed(0)} KB` : 'Empty';
+    };
+    showCache();
+    root.querySelector('#clear-cache')!.addEventListener('click', () => {
+      cache.clear();
+      showCache();
+      toast('Cache cleared.');
+    });
 
     const status = root.querySelector<HTMLElement>('#status')!;
     root.querySelector('#server')!.addEventListener('submit', async (e) => {
@@ -40,7 +57,7 @@ export const settingsView: View = (root) => {
       status.className = 'text-sm text-gray-400';
       status.textContent = 'Testing…';
       try {
-        const r = await api.searchGames('', 1, 1);
+        const r = await api.ping();
         status.className = 'text-sm text-emerald-400';
         status.textContent = `Connected · ${r.total} games`;
       } catch (err) {

@@ -50,7 +50,7 @@ export const homeView: View = async (root) => {
     stat(String(found.length), found.length === 1 ? 'launcher detected' : 'launchers detected'),
     stat(String(installed), `installed games (of ${total})`),
     stat(String(profiles.load().length), 'env profiles'),
-    stat(catalog.status === 'fulfilled' ? catalog.value.total.toLocaleString('en') : '–', 'games in PenguinDB'),
+    stat(catalog.status === 'fulfilled' ? catalog.value.total.toLocaleString('en') : '–', 'base games in PenguinDB (without DLC and mods)'),
   ].join('');
 
   if (catalog.status === 'fulfilled') {

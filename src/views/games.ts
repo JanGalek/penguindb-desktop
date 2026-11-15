@@ -7,12 +7,12 @@ import type { View } from './types';
 
 export const gameCard = (g: GameSummary): string => `
   <a href="#/games/${esc(g.slug)}" class="card card-hover group flex flex-col overflow-hidden">
-    <div class="aspect-[3/4] bg-dark-800">
-      ${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy" class="h-full w-full object-cover transition-transform group-hover:scale-[1.03]">` : ''}
+    <div class="aspect-[3/4] shrink-0 overflow-hidden bg-dark-800">
+      ${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy" class="h-full w-full object-cover transition-transform group-hover:scale-[1.03]">` : `<div class="grid h-full w-full place-items-center bg-gradient-to-br from-violet-500/10 to-transparent text-4xl font-bold text-white/15">${esc(g.title.slice(0, 1).toUpperCase())}</div>`}
     </div>
     <div class="flex flex-1 flex-col gap-2 p-3">
       <h3 class="line-clamp-2 text-sm font-semibold text-white">${esc(g.title)}</h3>
-      <div class="mt-auto flex items-center justify-between">${ratingBadge(g.rating)}<span class="text-xs text-gray-500">${g.reportCount} reports</span></div>
+      <div class="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1">${ratingBadge(g.rating)}<span class="whitespace-nowrap text-xs text-gray-500">${g.reportCount} reports</span></div>
     </div>
   </a>`;
 

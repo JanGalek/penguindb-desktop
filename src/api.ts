@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { CurrentSetup, LauncherSetup } from './env';
+import { cache } from './cache';
 import { settings } from './settings';
 
 export interface GameSummary {
@@ -69,12 +70,30 @@ export interface LauncherInfo {
 
 export const scanLaunchers = () => invoke<LauncherInfo[]>('scan_launchers');
 
-const get = <T>(path: string): Promise<T> => invoke<T>('api_get', { base: settings.get().apiUrl, path, token: settings.get().token });
+const fetchJson = <T>(path: string): Promise<T> => invoke<T>('api_get', { base: settings.get().apiUrl, path, token: settings.get().token });
+
+/** Cached for an hour; an expired entry is still served when the server cannot be reached. */
+const get = async <T>(path: string, ttl = cache.ttl): Promise<T> => {
+  if (ttl <= 0) return fetchJson<T>(path);
+  const key = `${settings.get().apiUrl}${path}`;
+  const hit = cache.read<T>(key, ttl);
+  if (hit !== undefined) return hit;
+  try {
+    const fresh = await fetchJson<T>(path);
+    cache.write(key, fresh);
+    return fresh;
+  } catch (err) {
+    const old = cache.read<T>(key, ttl, true);
+    if (old !== undefined) return old;
+    throw err;
+  }
+};
 const post = <T>(path: string, body: unknown, token = settings.get().token): Promise<T> => invoke<T>('api_post', { base: settings.get().apiUrl, path, token, body });
 
 export const api = {
   searchGames: (q: string, page = 1, perPage = 24) =>
     get<SearchResult>(`/games?q=${encodeURIComponent(q)}&page=${page}&perPage=${perPage}`),
+  ping: () => get<SearchResult>('/games?perPage=1', 0),
   game: (slug: string) => get<GameDetail>(`/games/${encodeURIComponent(slug)}`),
   lookup: (launcher: string, id: string) =>
     get<{ games: GameSummary[] }>(`/lookup?launcher=${encodeURIComponent(launcher)}&id=${encodeURIComponent(id)}`),
@@ -141,12 +160,16 @@ export interface SystemInfo {
 export const system = { info: () => invoke<SystemInfo>('system_info'), openUrl: (url: string) => invoke<void>('open_url', { url }) };
 
 export const reports = {
-  submit: (slug: string, body: unknown) => post<{ id: string }>(`/games/${encodeURIComponent(slug)}/reports`, body),
+  submit: async (slug: string, body: unknown) => {
+    const r = await post<{ id: string }>(`/games/${encodeURIComponent(slug)}/reports`, body);
+    cache.forget(`/games/${encodeURIComponent(slug)}`);
+    return r;
+  },
 };
 
 export const auth = {
   login: (email: string, password: string, totp?: string) =>
     post<{ token: string; user: { id: string; name: string } }>('/auth/login', { email, password, totp: totp || undefined, device: 'PenguinDB Desktop' }, ''),
   logout: () => post<unknown>('/auth/logout', {}),
-  me: () => get<{ id: string; username: string; libraryCounts?: Record<string, number> }>('/me'),
+  me: () => get<{ id: string; username: string; libraryCounts?: Record<string, number> }>('/me', 0),
 };
