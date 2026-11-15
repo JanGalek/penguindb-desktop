@@ -7,14 +7,14 @@ import type { View } from './types';
 export const settingsView: View = (root) => {
   const render = () => {
     const s = settings.get();
-    root.innerHTML = `${pageHeader('Settings', 'Server connection and your PenguinDB account.')}
+    root.innerHTML = `${pageHeader('Settings', 'Your PenguinDB account and local data.')}
       <div class="grid max-w-4xl gap-5 lg:grid-cols-2">
-        <form id="server" class="card space-y-4 p-5">
+        ${import.meta.env.DEV ? `<form id="server" class="card space-y-4 p-5">
           <h2 class="eyebrow">Server</h2>
           <label class="block space-y-1.5"><span class="text-sm font-medium text-gray-300">PenguinDB address</span>
             <input name="apiUrl" class="field font-mono" value="${esc(s.apiUrl)}"></label>
           <div class="flex items-center gap-3"><button class="btn btn-primary">Save and test</button><span id="status" class="text-sm"></span></div>
-        </form>
+        </form>` : ''}
         ${s.token ? `
         <section class="card space-y-4 p-5">
           <h2 class="eyebrow">Account</h2>
@@ -49,20 +49,20 @@ export const settingsView: View = (root) => {
       toast('Cache cleared.');
     });
 
-    const status = root.querySelector<HTMLElement>('#status')!;
-    root.querySelector('#server')!.addEventListener('submit', async (e) => {
+    const status = root.querySelector<HTMLElement>('#status');
+    root.querySelector('#server')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const apiUrl = String(new FormData(e.target as HTMLFormElement).get('apiUrl')).trim().replace(/\/+$/, '');
       settings.save({ ...settings.get(), apiUrl });
-      status.className = 'text-sm text-gray-400';
-      status.textContent = 'Testing…';
+      status!.className = 'text-sm text-gray-400';
+      status!.textContent = 'Testing…';
       try {
         const r = await api.ping();
-        status.className = 'text-sm text-emerald-400';
-        status.textContent = `Connected · ${r.total} games`;
+        status!.className = 'text-sm text-emerald-400';
+        status!.textContent = `Connected · ${r.total} games`;
       } catch (err) {
-        status.className = 'text-sm text-red-400';
-        status.textContent = String(err);
+        status!.className = 'text-sm text-red-400';
+        status!.textContent = String(err);
       }
     });
 
