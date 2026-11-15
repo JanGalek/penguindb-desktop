@@ -103,7 +103,7 @@ select.field option { background: #0f1424; color: #e5e7eb; }
 .btn-play { background: rgba(16, 185, 129, .16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, .35); }
 .btn-play:hover:not(:disabled) { background: rgba(16, 185, 129, .28); color: #fff; }
 
-.report-dialog { width: min(42rem, 94vw); max-height: 90vh; overflow-y: auto; border-radius: 1.25rem; border: 1px solid rgb(255 255 255 / 0.1); background: #12101c; color: #e5e7eb; padding: 0; }
+dialog.report-dialog { margin: auto; width: min(42rem, 94vw); max-height: 90vh; overflow-y: auto; border-radius: 1.25rem; border: 1px solid rgb(255 255 255 / 0.1); background: #12101c; color: #e5e7eb; padding: 0; }
 .report-dialog::backdrop { background: rgb(0 0 0 / 0.6); backdrop-filter: blur(4px); }
 
 .choice { cursor: pointer; }

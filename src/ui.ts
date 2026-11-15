@@ -38,3 +38,26 @@ export const toast = (message: string, kind: 'ok' | 'err' = 'ok', ms = 4500): vo
   stack.append(el);
   setTimeout(() => el.remove(), ms);
 };
+
+/** Lets a modal dialog be moved by its `[data-drag]` header. */
+export const makeDraggable = (dialog: HTMLElement): void => {
+  let x = 0;
+  let y = 0;
+  dialog.addEventListener('pointerdown', (e) => {
+    const handle = (e.target as HTMLElement).closest('[data-drag]');
+    if (!handle || (e.target as HTMLElement).closest('button, input, select')) return;
+    const startX = e.clientX - x;
+    const startY = e.clientY - y;
+    const move = (m: PointerEvent) => {
+      x = m.clientX - startX;
+      y = m.clientY - startY;
+      dialog.style.transform = `translate(${x}px, ${y}px)`;
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  });
+};

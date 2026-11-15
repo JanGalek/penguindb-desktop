@@ -1,5 +1,6 @@
+import { findMatch } from '../matches';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { api, apply, GameSummary, LauncherInfo, LibraryGame, scanLaunchers, SteamStatus } from '../api';
+import { apply, GameSummary, LauncherInfo, LibraryGame, scanLaunchers, SteamStatus } from '../api';
 import { envLines, launcherSetup, steamLaunchOptions } from '../env';
 import { steamOptionsFor } from '../merge';
 import { assignments, profiles } from '../profiles';
@@ -74,15 +75,9 @@ export const launchersView: View = async (root) => {
   const match = (li: HTMLElement): Promise<GameSummary | null> => {
     const { launcher, id, title, nonsteam } = li.dataset as Record<string, string>;
     const steamApp = launcher === 'steam' && nonsteam !== 'true';
-    const key = steamApp ? `steam:${id}` : `title:${title}`;
+    const key = steamApp ? `steam:${id}` : `${launcher}:${id}:${title}`;
     if (!cache.has(key)) {
-      cache.set(key, throttled(async () => {
-        if (steamApp) {
-          const hit = (await api.lookup('steam', id)).games[0];
-          if (hit) return hit;
-        }
-        return title ? ((await api.searchGames(title, 1, 1)).games[0] ?? null) : null;
-      }));
+      cache.set(key, throttled(() => findMatch(launcher, id, title, nonsteam === 'true')));
     }
     return cache.get(key)!;
   };

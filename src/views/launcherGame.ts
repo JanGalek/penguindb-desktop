@@ -1,3 +1,5 @@
+import { findMatch, links } from '../matches';
+import { pickGame } from './matchDialog';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { api, apply, GameDetail, system, GameSummary, LauncherInfo, LibraryGame, scanLaunchers } from '../api';
 import { CurrentSetup, envLines, isEmptySetup, launcherSetup, mergeProfile, profileFromCurrent, steamLaunchOptions } from '../env';
@@ -39,20 +41,9 @@ export const launcherGameView: View = async (root, [kind, id]) => {
       box.innerHTML = errorBox('This game was not found. It may have been removed; try Rescan in Launchers.');
       return;
     }
-    const steamApp = kind === 'steam' && !game.nonsteam;
     const [cur, hit] = await Promise.all([
       apply.readSetup(kind, id).catch(() => current),
-      (async () => {
-        try {
-          if (steamApp) {
-            const found = (await api.lookup('steam', id)).games[0];
-            if (found) return found;
-          }
-          return game!.title ? ((await api.searchGames(game!.title, 1, 1)).games[0] ?? null) : null;
-        } catch {
-          return null;
-        }
-      })(),
+      findMatch(kind, id, game.title, !!game.nonsteam).catch(() => null),
     ]);
     current = cur;
     match = hit;
@@ -80,6 +71,8 @@ export const launcherGameView: View = async (root, [kind, id]) => {
         <p class="font-mono text-xs text-gray-500">${esc(g.id)}</p>
         <div class="flex flex-wrap items-center gap-3">
           ${match ? `<a href="#/games/${esc(match.slug)}" class="inline-flex items-center gap-2 text-sm text-violet-300 hover:text-violet-200">${ratingBadge(match.rating)} <span>${match.reportCount} reports on PenguinDB ›</span></a>` : '<span class="text-sm text-gray-500">Not in the PenguinDB database</span>'}
+          <button class="btn btn-ghost btn-sm" data-match>${match ? 'Change match' : 'Match manually'}</button>
+          ${links.get(kind, id) ? '<button class="btn btn-ghost btn-sm" data-unmatch>Unlink</button>' : ''}
         </div>
         <div class="flex gap-2">
           ${match && settings.get().token ? '<button class="btn btn-ghost" data-report>✎ Report</button>' : ''}
@@ -141,9 +134,18 @@ export const launcherGameView: View = async (root, [kind, id]) => {
       } catch (err) {
         toast(String(err), 'err', 8000);
       }
+    } else if (el.closest('[data-match]')) {
+      const picked = await pickGame(title);
+      if (picked) {
+        links.set(kind, id, picked);
+        launcherGameView(root, [kind, id]);
+      }
+    } else if (el.closest('[data-unmatch]')) {
+      links.remove(kind, id);
+      launcherGameView(root, [kind, id]);
     } else if (el.closest('[data-report]') && match) {
       try {
-        openReportDialog({ slug: match.slug, title, launcher: kind, launchArgs: current.raw ?? '', system: await system.info(), platforms: detail?.platforms });
+        openReportDialog({ slug: match.slug, title, launcher: kind, launchArgs: current.raw || (!isEmptySetup(current) ? steamLaunchOptions(profileFromCurrent(current)) : profile() ? steamLaunchOptions(profile()!) : ''), system: await system.info(), platforms: detail?.platforms });
       } catch (err) {
         toast(String(err), 'err', 8000);
       }

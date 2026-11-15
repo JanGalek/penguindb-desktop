@@ -1,5 +1,5 @@
 import { api, reports, ReportOptions, runners, SystemInfo } from '../api';
-import { esc, toast } from '../ui';
+import { esc, makeDraggable, toast } from '../ui';
 
 const RATINGS = ['broken', 'bronze', 'silver', 'gold', 'platinum'] as const;
 type Rating = (typeof RATINGS)[number];
@@ -59,7 +59,7 @@ export const openReportDialog = async (d: ReportDefaults): Promise<void> => {
   const steps = ['Setup', 'Does it start?', 'Tweaks and problems', 'Performance', 'Your system', 'Result'];
   dialog.innerHTML = `
     <form method="dialog" class="space-y-5 p-6">
-      <header class="flex items-start justify-between gap-4"><div><h2 class="page-title !text-xl">Report compatibility</h2><p class="page-sub">${esc(d.title)}</p></div>
+      <header data-drag class="flex cursor-move items-start justify-between gap-4"><div><h2 class="page-title !text-xl">Report compatibility</h2><p class="page-sub">${esc(d.title)}</p></div>
         <button type="button" class="wbtn" data-close aria-label="Close">✕</button></header>
       <div><div class="mb-1 flex justify-between text-xs text-gray-500"><span data-step-name></span><span data-step-count></span></div>
         <div class="h-1.5 overflow-hidden rounded-full bg-white/10"><div data-bar class="h-full rounded-full bg-violet-500 transition-all"></div></div></div>
@@ -107,6 +107,7 @@ export const openReportDialog = async (d: ReportDefaults): Promise<void> => {
         <button type="submit" class="btn btn-primary" data-submit hidden>Submit report</button></div>
     </form>`;
   document.body.append(dialog);
+  makeDraggable(dialog);
 
   const form = dialog.querySelector('form')!;
   const el = <T extends HTMLElement>(sel: string) => form.querySelector<T>(sel)!;
