@@ -2,7 +2,7 @@ import { findMatch, links } from '../matches';
 import { pickGame } from './matchDialog';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { api, apply, GameDetail, system, GameSummary, LauncherInfo, LibraryGame, scanLaunchers } from '../api';
-import { CurrentSetup, envLines, isEmptySetup, launcherSetup, mergeProfile, profileFromCurrent, steamLaunchOptions } from '../env';
+import { CurrentSetup, envLines, parseLaunchOptions, isEmptySetup, launcherSetup, mergeProfile, profileFromCurrent, steamLaunchOptions } from '../env';
 import { steamOptionsFor } from '../merge';
 import { assignments, profiles } from '../profiles';
 import { settings } from '../settings';
@@ -112,7 +112,7 @@ export const launcherGameView: View = async (root, [kind, id]) => {
         <p class="text-xs text-gray-500">The profile is merged with the current settings: its variables win, everything else is kept. A backup of the original file is saved next to it.</p>
       </section>
     </div>
-    ${detail ? `<div class="mt-5">${gameInfo(detail)}</div>` : ''}`;
+    ${detail ? `<div class="mt-5">${gameInfo(detail)}</div><section class="card mt-5 space-y-3 p-5" data-reports><h2 class="eyebrow">Community reports</h2><div data-report-list>${spinner}</div></section>` : ''}`;
   wireExternalLinks(box);
   if (detail) {
     void wireRequirementChecks(box, detail.slug);
@@ -142,6 +142,27 @@ export const launcherGameView: View = async (root, [kind, id]) => {
     assignments.set(`${kind}:${id}`, selected);
     renderPreview();
   });
+
+  let reports: Awaited<ReturnType<typeof api.reports>>['reports'] = [];
+  const loadReports = async (slug: string) => {
+    const host = box.querySelector<HTMLElement>('[data-report-list]');
+    if (!host) return;
+    try {
+      reports = (await api.reports(slug)).reports;
+      host.innerHTML = reports.length ? `<div class="space-y-2">${reports.slice(0, 12).map((r) => `
+        <article class="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+          <div class="flex flex-wrap items-center gap-2">${ratingBadge(r.rating)}<span class="text-sm text-gray-300">${esc(r.launcher ?? '')}${r.runner ? ' · ' + esc(r.runner) : ''}</span>
+            ${r.launchArgs && canApply ? `<button class="btn btn-primary btn-sm ml-auto" data-try-report="${esc(r.id)}">Try this</button>` : ''}</div>
+          <p class="mt-1 text-xs text-gray-500">${[r.distro, r.gpu, r.driver].filter(Boolean).map(esc).join(' · ')}</p>
+          ${r.launchArgs ? `<code class="mt-2 block truncate rounded-lg bg-dark-900 px-2.5 py-1.5 font-mono text-xs text-gray-300">${esc(String(r.launchArgs))}</code>` : ''}
+          ${r.notes ? `<p class="mt-2 line-clamp-3 text-sm text-gray-300">${esc(r.notes)}</p>` : ''}
+        </article>`).join('')}</div>` : '<p class="text-sm text-gray-500">No reports yet.</p>';
+    } catch (err) {
+      host.innerHTML = errorBox(String(err));
+    }
+  };
+
+  if (detail) void loadReports(detail.slug);
 
   box.addEventListener('click', async (e) => {
     const el = e.target as HTMLElement;
@@ -189,6 +210,16 @@ export const launcherGameView: View = async (root, [kind, id]) => {
       } catch (err) {
         toast(String(err), 'err', 8000);
       }
+    } else if (el.closest('[data-try-report]')) {
+      const r = reports.find((x) => x.id === el.closest<HTMLElement>('[data-try-report]')!.dataset.tryReport);
+      if (!r || !detail) return;
+      const all = profiles.load();
+      const p = parseLaunchOptions(String(r.launchArgs ?? ''), `${detail.title} (${r.runner ?? r.launcher ?? 'report'})`);
+      all.push(p);
+      profiles.save(all);
+      assignments.set(`${kind}:${id}`, p.id);
+      toast('Profile created and selected. Review it, then Apply.');
+      await launcherGameView(root, [kind, id]);
     } else if (el.closest('[data-save-profile]')) {
       const all = profiles.load();
       const p = profileFromCurrent(current, `${title} (current)`);
