@@ -17,14 +17,17 @@ export const gameCard = (g: GameSummary): string => `
     </div>
   </a>`;
 
+const SORTS: Record<string, string> = { relevance: 'Best match', title: 'Title A–Z', popular: 'Most reports', rating: 'Best rated', newest: 'Newly added', liked: 'Most liked' };
+
 export const gamesView: View = async (root) => {
   root.innerHTML = `
-    ${pageHeader('Games', 'Search the PenguinDB catalogue and open compatibility reports.', '<input id="q" type="search" placeholder="Search games…" class="field !w-72">')}
+    ${pageHeader('Games', 'Search the PenguinDB catalogue and open compatibility reports.', `<div class="flex gap-2"><input id="q" type="search" placeholder="Search games…" class="field !w-64"><select id="sort" class="field !w-40" title="Sort">${Object.entries(SORTS).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>`)}
     <div id="results">${spinner}</div>
     <nav id="pager" class="mt-6 flex items-center justify-center gap-3"></nav>`;
   const results = root.querySelector<HTMLElement>('#results')!;
   const pager = root.querySelector<HTMLElement>('#pager')!;
   const input = root.querySelector<HTMLInputElement>('#q')!;
+  const sort = root.querySelector<HTMLSelectElement>('#sort')!;
   let page = 1;
   let timer: number | undefined;
   let seq = 0;
@@ -33,7 +36,7 @@ export const gamesView: View = async (root) => {
     const mine = ++seq;
     results.innerHTML = spinner;
     try {
-      const data = await api.searchGames(input.value.trim(), page);
+      const data = await api.searchGames(input.value.trim(), page, 24, sort.value);
       if (mine !== seq) return;
       results.innerHTML = data.games.length
         ? `<div class="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-4">${data.games.map(gameCard).join('')}</div>`
@@ -52,6 +55,7 @@ export const gamesView: View = async (root) => {
     clearTimeout(timer);
     timer = window.setTimeout(() => { page = 1; load(); }, 300);
   });
+  sort.addEventListener('change', () => { page = 1; load(); });
   pager.addEventListener('click', (e) => {
     const go = (e.target as HTMLElement).closest<HTMLElement>('[data-go]');
     if (go) { page += Number(go.dataset.go); load(); }
