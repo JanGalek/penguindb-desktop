@@ -49,7 +49,149 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: PenguinDB Desktop ${{ github.ref_name }}
-          releaseBody: See the assets below to download the AppImage, deb or rpm package.
+          releaseBody: 'See the assets below. AppImage and deb for Ubuntu and Debian, an rpm per distribution for Fedora and openSUSE, and a pacman package for Arch.'
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
+          args: --bundles appimage,deb
+
+  rpm:
+    name: RPM (${{ matrix.name }})
+    needs: linux
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.allow_failure }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: fedora42, image: 'fedora:42', pm: dnf, allow_failure: true }
+          - { name: fedora43, image: 'fedora:43', pm: dnf, allow_failure: false }
+          - { name: fedora44, image: 'fedora:44', pm: dnf, allow_failure: false }
+          - { name: opensuse-tumbleweed, image: 'opensuse/tumbleweed', pm: zypper, allow_failure: true }
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - name: Install toolchain (Fedora)
+        if: matrix.pm == 'dnf'
+        run: |
+          dnf -y install git jq curl wget file gcc gcc-c++ make rpm-build nodejs npm \
+            webkit2gtk4.1-devel gtk3-devel libsoup3-devel librsvg2-devel openssl-devel \
+            libappindicator-gtk3-devel libxdo-devel patchelf
+
+      - name: Install toolchain (openSUSE)
+        if: matrix.pm == 'zypper'
+        run: |
+          zypper --non-interactive install -y git jq curl wget file tar gzip gcc gcc-c++ make rpm-build nodejs-default npm-default \
+            webkit2gtk3-devel gtk3-devel libsoup-devel librsvg-devel libopenssl-devel \
+            libappindicator3-devel xdotool-devel patchelf
+
+      - uses: actions/checkout@v4
+
+      - name: Check that the tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          test "v$version" = "${GITHUB_REF_NAME}" || { echo "Tag ${GITHUB_REF_NAME} does not match version $version"; exit 1; }
+
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - run: npm ci
+
+      - name: Build the rpm against this distribution's libraries
+        run: npx tauri build --bundles rpm --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      - name: Name the package after the distribution
+        run: |
+          mkdir -p out
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          cp src-tauri/target/release/bundle/rpm/*.rpm "out/PenguinDB-${version}-1.${{ matrix.name }}.x86_64.rpm"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm-${{ matrix.name }}
+          if-no-files-found: error
+          path: out/*.rpm
+
+  arch:
+    name: Arch Linux
+    needs: linux
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install toolchain
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm --needed base-devel git jq curl wget file nodejs npm rust \
+            webkit2gtk-4.1 gtk3 libsoup3 librsvg openssl libappindicator-gtk3 xdotool sudo
+
+      - uses: actions/checkout@v4
+
+      - name: Build the binary
+        run: |
+          npm ci
+          npx tauri build --no-bundle
+
+      - name: Package with makepkg
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          mkdir -p pkg
+          cp src-tauri/target/release/penguindb-desktop pkg/
+          cp src-tauri/icons/128x128.png pkg/penguindb-desktop.png
+          cat > pkg/penguindb-desktop.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=PenguinDB
+          Comment=PenguinDB desktop companion
+          Exec=penguindb-desktop
+          Icon=penguindb-desktop
+          Categories=Game;
+          Terminal=false
+          EOF
+          cat > pkg/PKGBUILD <<EOF
+          pkgname=penguindb
+          pkgver=${version}
+          pkgrel=1
+          pkgdesc='PenguinDB desktop companion'
+          arch=('x86_64')
+          url='https://penguindb.jangalek.dev'
+          license=('MIT')
+          depends=('webkit2gtk-4.1' 'gtk3')
+          package() {
+            install -Dm755 "\$startdir/penguindb-desktop" "\$pkgdir/usr/bin/penguindb-desktop"
+            install -Dm644 "\$startdir/penguindb-desktop.desktop" "\$pkgdir/usr/share/applications/penguindb-desktop.desktop"
+            install -Dm644 "\$startdir/penguindb-desktop.png" "\$pkgdir/usr/share/icons/hicolor/128x128/apps/penguindb-desktop.png"
+          }
+          EOF
+          useradd -m builder
+          chown -R builder pkg
+          cd pkg && su builder -c "makepkg -f --nodeps"
+          mkdir -p ../out && cp ./*.pkg.tar.zst ../out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          if-no-files-found: error
+          path: out/*.pkg.tar.zst
+
+  publish:
+    name: Add distribution packages to the release
+    needs: [linux, rpm, arch]
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.linux.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -la artifacts
+          gh release upload "${GITHUB_REF_NAME}" artifacts/* --clobber --repo "${GITHUB_REPOSITORY}"
