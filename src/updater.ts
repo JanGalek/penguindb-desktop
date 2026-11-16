@@ -20,6 +20,10 @@ export const mountUpdater = async (host: HTMLElement): Promise<void> => {
     });
     return;
   }
+  if (await system.isCoprBuild()) {
+    render(`<span class="text-xs text-gray-500" title="Update PenguinDB through your package manager">v${esc(version)} · DNF updates</span>`);
+    return;
+  }
   const idle = () => render(`<button class="text-xs text-gray-600 hover:text-gray-400" data-recheck title="Check for updates">v${esc(version)}</button>`);
 
   const run = async (manual: boolean) => {

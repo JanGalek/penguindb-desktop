@@ -1,0 +1,63 @@
+%global debug_package %{nil}
+
+Name:           penguin-db
+Version:        @VERSION@
+Release:        1%{?dist}
+Summary:        Linux gaming compatibility companion
+License:        MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND ISC AND MPL-2.0 AND Unicode-3.0 AND Zlib AND CDLA-Permissive-2.0 AND OFL-1.1
+URL:            https://penguindb.jangalek.dev
+Source0:        penguindb-%{version}.tar.gz
+ExclusiveArch:  x86_64
+Requires:       xdg-utils
+
+BuildRequires:  cargo
+BuildRequires:  rust
+BuildRequires:  gcc
+BuildRequires:  gcc-c++
+BuildRequires:  make
+BuildRequires:  pkgconf-pkg-config
+BuildRequires:  nodejs
+BuildRequires:  npm
+BuildRequires:  webkit2gtk4.1-devel
+BuildRequires:  gtk3-devel
+BuildRequires:  libsoup3-devel
+BuildRequires:  dbus-devel
+BuildRequires:  librsvg2-devel
+BuildRequires:  libappindicator-gtk3-devel
+BuildRequires:  libxdo-devel
+BuildRequires:  openssl-devel
+
+%description
+Desktop companion for PenguinDB. Browse Linux game compatibility reports and
+manage launchers, runners and environment profiles.
+
+%prep
+%autosetup -n penguindb-%{version}
+
+%build
+npm ci --offline --cache "$PWD/.npm-cache" --no-audit --fund=false
+npm run build
+mkdir -p licenses/fonts licenses/rust
+cp node_modules/@fontsource/inter/LICENSE licenses/fonts/inter.txt
+cp node_modules/@fontsource/jetbrains-mono/LICENSE licenses/fonts/jetbrains-mono.txt
+find src-tauri/vendor -maxdepth 2 -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'unlicense*' \) -exec cp --parents -t licenses/rust {} +
+cd src-tauri
+export CARGO_NET_OFFLINE=true
+export PENGUINDB_COPR_BUILD=1
+export CARGO_BUILD_JOBS=1
+export RUSTFLAGS="${RUSTFLAGS:-} -C debuginfo=0 -C codegen-units=16"
+cargo build --release --locked
+
+%install
+install -Dm755 src-tauri/target/release/penguindb-desktop %{buildroot}%{_bindir}/penguindb-desktop
+install -Dm644 flatpak/dev.jangalek.penguindb.desktop %{buildroot}%{_datadir}/applications/dev.jangalek.penguindb.desktop
+install -Dm644 src-tauri/icons/128x128.png %{buildroot}%{_datadir}/icons/hicolor/128x128/apps/dev.jangalek.penguindb.png
+install -Dm644 flatpak/dev.jangalek.penguindb.metainfo.xml %{buildroot}%{_datadir}/metainfo/dev.jangalek.penguindb.metainfo.xml
+
+%files
+%license LICENSE licenses
+%doc README.md
+%{_bindir}/penguindb-desktop
+%{_datadir}/applications/dev.jangalek.penguindb.desktop
+%{_datadir}/icons/hicolor/128x128/apps/dev.jangalek.penguindb.png
+%{_datadir}/metainfo/dev.jangalek.penguindb.metainfo.xml

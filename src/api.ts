@@ -268,6 +268,7 @@ export interface SystemInfo {
 export const system = {
   info: () => invoke<SystemInfo>('system_info'),
   isFlatpak: () => invoke<boolean>('is_flatpak'),
+  isCoprBuild: () => invoke<boolean>('is_copr_build'),
   openUrl: (url: string) => invoke<void>('open_url', { url }),
 };
 

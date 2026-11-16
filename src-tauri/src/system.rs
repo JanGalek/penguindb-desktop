@@ -229,6 +229,11 @@ pub fn is_flatpak() -> bool {
     running_in_flatpak()
 }
 
+#[tauri::command]
+pub fn is_copr_build() -> bool {
+    option_env!("PENGUINDB_COPR_BUILD") == Some("1")
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
