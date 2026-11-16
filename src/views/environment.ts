@@ -89,7 +89,7 @@ export const environmentView: View = (root) => {
   };
 
   root.innerHTML = `
-    ${pageHeader('Environment', 'Reusable profiles of environment variables and optimisations. Pick options, then copy the result into your launcher.')}
+    ${pageHeader('Environment', 'Reusable profiles of environment variables and optimisations. Pick options, then copy the result into your launcher.', '<a class="btn btn-ghost" href="#/performance">Install gaming tools</a>')}
     <div class="grid gap-6 lg:grid-cols-[14rem_1fr]">
       <aside><div id="profiles" class="space-y-1"></div><button class="btn btn-primary mt-3 w-full text-sm" data-new>New profile</button></aside>
       <div id="editor"></div>

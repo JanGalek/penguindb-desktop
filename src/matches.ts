@@ -38,7 +38,7 @@ export const links = {
 
 const norm = (s: string): string => s.toLowerCase().replace(/[®™©]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-/** Finds the catalogue game for a library entry: a manual link first, then the Steam id, then the best title match. */
+/** Finds the catalogue game for a library entry: a manual link first, then the Steam id, then an exact title match (a fuzzy guess would pair Battle.net with Battlement). */
 export const findMatch = async (kind: string, id: string, title: string, nonsteam: boolean): Promise<GameSummary | null> => {
   const manual = links.all(kind, id)[0];
   if (manual) {
@@ -52,5 +52,5 @@ export const findMatch = async (kind: string, id: string, title: string, nonstea
   if (!title) return null;
   const games = (await api.searchGames(title, 1, 8)).games;
   const wanted = norm(title);
-  return games.find((g) => norm(g.title) === wanted) ?? games[0] ?? null;
+  return games.find((g) => norm(g.title) === wanted) ?? null;
 };

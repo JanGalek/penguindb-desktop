@@ -49,6 +49,38 @@ fn store(list: &[CustomLauncher]) -> Result<(), String> {
     fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
+/// Time measured while a custom game runs, kept apart from the launchers file so that saving a launcher never resets it.
+#[derive(Serialize, Deserialize, Clone, Default)]
+struct Played {
+    seconds: u64,
+    last: i64,
+}
+
+fn played_path() -> PathBuf {
+    config_home().join("penguindb-desktop").join("playtime.json")
+}
+
+fn load_played() -> std::collections::HashMap<String, Played> {
+    fs::read_to_string(played_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+fn add_played(key: &str, seconds: u64, last: i64) {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = load_played();
+    let entry = all.entry(key.to_string()).or_default();
+    entry.seconds += seconds;
+    entry.last = last;
+    let path = played_path();
+    if let (Some(dir), Ok(text)) = (path.parent(), serde_json::to_string(&all)) {
+        let _ = fs::create_dir_all(dir);
+        let tmp = path.with_extension("json.tmp");
+        if fs::write(&tmp, text).is_ok() {
+            let _ = fs::rename(&tmp, &path);
+        }
+    }
+}
+
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
 }
@@ -76,6 +108,7 @@ fn validate(l: &CustomLauncher) -> Result<(), String> {
 }
 
 pub fn scan() -> Vec<LauncherInfo> {
+    let played = load_played();
     load()
         .into_iter()
         .map(|l| LauncherInfo {
@@ -86,7 +119,11 @@ pub fn scan() -> Vec<LauncherInfo> {
             games: l
                 .games
                 .into_iter()
-                .map(|g| LibraryGame { id: g.id, title: g.title, installed: true, cover: (!g.cover.trim().is_empty()).then_some(g.cover), nonsteam: false })
+                .map(|g| {
+                    let p = played.get(&format!("{PREFIX}{}/{}", l.id, g.id)).cloned().unwrap_or_default();
+                    let cover = (!g.cover.trim().is_empty()).then_some(g.cover);
+                    LibraryGame { id: g.id, title: g.title, installed: true, cover, nonsteam: false, playtime: (p.seconds / 60) as u32, last_played: p.last }
+                })
                 .collect(),
             error: None,
         })
@@ -107,7 +144,7 @@ pub fn read_setup(kind: &str, id: &str) -> Result<CurrentSetup, String> {
     Ok(CurrentSetup { raw: None, env: g.env.clone(), wrappers: g.wrappers.clone(), args: g.args.clone() })
 }
 
-pub fn launch(kind: &str, id: &str) -> Result<(), String> {
+pub fn launch(app: tauri::AppHandle, kind: &str, id: &str) -> Result<(), String> {
     let mut list = load();
     let g = game_of(&mut list, kind, id)?.clone();
     let mut line = String::from("exec ");
@@ -134,8 +171,13 @@ pub fn launch(kind: &str, id: &str) -> Result<(), String> {
         cmd.current_dir(dir);
     }
     let mut child = cmd.spawn().map_err(|e| format!("Cannot start the game: {e}"))?;
+    let key = format!("{kind}/{id}");
+    let started = std::time::Instant::now();
     std::thread::spawn(move || {
         let _ = child.wait();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        add_played(&key, started.elapsed().as_secs(), now);
+        let _ = tauri::Emitter::emit(&app, "game-ended", ());
     });
     Ok(())
 }

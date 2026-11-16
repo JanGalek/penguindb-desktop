@@ -1,6 +1,7 @@
 import { cache } from '../cache';
-import { api, auth, feedback, system } from '../api';
+import { api, auth, feedback, runners, system } from '../api';
 import { getVersion } from '@tauri-apps/api/app';
+import { choosePath } from '../folderPicker';
 import { tail } from '../log';
 import { settings } from '../settings';
 import { DRAFT_KEY, avatarHtml, esc, pageHeader, toast } from '../ui';
@@ -43,6 +44,14 @@ export const settingsView: View = (root) => {
           <label class="flex items-center gap-2 text-sm text-gray-400"><input type="checkbox" name="diag" checked> Attach app version, system info and recent app log</label>
           <div class="flex items-center gap-3"><button class="btn btn-primary">Send report</button><span id="fb-status" class="text-sm"></span></div>
         </form>` : ''}
+        <form id="runner-storage" class="card space-y-3 p-5 lg:col-span-2">
+          <h2 class="eyebrow">Shared runner folder</h2>
+          <label class="block space-y-1.5"><span class="text-sm text-gray-300">Absolute path</span><span class="flex gap-2"><input name="path" class="field font-mono" required disabled><button type="button" data-pick-storage class="btn btn-ghost shrink-0" disabled>Browse…</button></span></label>
+          <p class="text-xs text-gray-400">Choose an empty folder. A backup and a link at the old path are retained when moving. Close games and launchers first.</p>
+          <label class="block space-y-1.5"><span class="text-sm text-gray-300">When changing the folder</span><select name="move" class="field"><option value="yes">Move existing contents</option><option value="no">Do not move contents (only if current folder is empty)</option></select></label>
+          <label class="flex items-start gap-2 text-sm text-gray-400"><input type="checkbox" name="flatpak" class="mt-1 accent-purple-500"> Grant existing Flatpak launcher links persistent read-only access to the new folder</label>
+          <div class="flex items-center gap-3"><button type="submit" class="btn btn-primary" disabled>Change folder</button><span data-storage-status class="whitespace-pre-wrap break-words text-sm text-gray-400">Loading…</span></div>
+        </form>
         <section class="card space-y-3 p-5 lg:col-span-2">
           <h2 class="eyebrow">Cache</h2>
           <p class="text-sm text-gray-400">Games, reports and runner lists from the server are kept for an hour so the app is faster and still works offline.</p>
@@ -54,6 +63,39 @@ export const settingsView: View = (root) => {
       box?.scrollIntoView({ block: 'center' });
       box?.querySelector('textarea')?.focus();
     }
+    const storage = root.querySelector<HTMLFormElement>('#runner-storage')!;
+    const storageInput = storage.querySelector<HTMLInputElement>('[name=path]')!;
+    const storageButton = storage.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    const storageBrowse = storage.querySelector<HTMLButtonElement>('[data-pick-storage]')!;
+    const storageStatus = storage.querySelector<HTMLElement>('[data-storage-status]')!;
+    let currentStorage = '';
+    void runners.storagePath().then((path) => {
+      currentStorage = path; storageInput.value = path; storageInput.disabled = false; storageButton.disabled = false; storageBrowse.disabled = false; storageStatus.textContent = '';
+    }).catch((err) => { storageStatus.textContent = String(err); });
+    storageBrowse.addEventListener('click', async () => {
+      try {
+        const path = await choosePath({ mode: 'folder', title: 'Choose shared runner folder', description: 'Choose an empty folder or create a new one.' });
+        if (typeof path === 'string') storageInput.value = path;
+      } catch (err) { storageStatus.textContent = String(err); }
+    });
+    storage.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const path = storageInput.value.trim();
+      if (path === currentStorage) return;
+      const data = new FormData(storage);
+      const move = data.get('move') === 'yes';
+      if (!confirm(move ? `Move shared runners to ${path}? The old folder will become a link and a backup will be kept.` : `Change the shared folder to ${path} without moving contents? This is only allowed if the current folder is empty.`)) return;
+      storageButton.disabled = true;
+      storageBrowse.disabled = true;
+      storageInput.disabled = true;
+      storageStatus.textContent = 'Changing folder… Keep the application open.';
+      try {
+        const result = await runners.changeStorage(path, move, data.has('flatpak'));
+        currentStorage = result.path; storageInput.value = result.path;
+        storageStatus.textContent = result.backup ? `Folder changed. Original backup: ${result.backup}. Keep the old path link for existing launcher links.` : 'Folder changed.';
+      } catch (err) { storageStatus.textContent = String(err); }
+      finally { storageButton.disabled = false; storageBrowse.disabled = false; storageInput.disabled = false; }
+    });
     root.querySelector<HTMLFormElement>('#feedback')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const form = e.currentTarget as HTMLFormElement;

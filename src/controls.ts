@@ -59,7 +59,7 @@ const showMenu = (select: HTMLSelectElement, button: HTMLButtonElement, sync: ()
     return item;
   });
   menu.append(...items);
-  document.body.append(menu);
+  (button.closest('dialog[open]') ?? document.body).append(menu);
 
   const rect = button.getBoundingClientRect();
   const below = window.innerHeight - rect.bottom;

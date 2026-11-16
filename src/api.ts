@@ -76,6 +76,8 @@ export interface LibraryGame {
   installed: boolean;
   cover: string | null;
   nonsteam: boolean;
+  playtime: number;
+  lastPlayed: number;
 }
 
 export interface LauncherInfo {
@@ -89,17 +91,32 @@ export interface LauncherInfo {
 
 export const scanLaunchers = () => invoke<LauncherInfo[]>('scan_launchers');
 
+export type PerformanceTool = 'gamemode' | 'mangohud' | 'gamescope' | 'goverlay' | 'vkbasalt' | 'nvtop' | 'corectrl' | 'lact' | 'protontricks' | 'obsvkcapture';
+export type PerformanceManager = 'dnf' | 'apt' | 'pacman';
+export type PerformanceAction = 'install' | 'reinstall' | 'update';
+export interface PerformanceStatus {
+  distro: string;
+  manager: PerformanceManager | null;
+  tools: { id: PerformanceTool; installed: boolean | null; commandAvailable: boolean | null }[];
+}
+export const performance = {
+  status: () => invoke<PerformanceStatus>('performance_status'),
+  plan: (manager: PerformanceManager, action: PerformanceAction, tools: PerformanceTool[]) => invoke<string>('performance_plan', { manager, action, tools }),
+  checkUpdates: (manager: PerformanceManager, tools: PerformanceTool[]) => invoke<{ id: PerformanceTool; available: boolean | null }[]>('check_performance_updates', { manager, tools }),
+  install: (manager: PerformanceManager, action: PerformanceAction, tools: PerformanceTool[]) => invoke<void>('install_performance_tools', { manager, action, tools }),
+};
+
 const fetchJson = <T>(path: string): Promise<T> => invoke<T>('api_get', { base: settings.get().apiUrl, path, token: settings.get().token });
 
 /** Cached for an hour; an expired entry is still served when the server cannot be reached. */
-const get = async <T>(path: string, ttl = cache.ttl): Promise<T> => {
+const get = async <T>(path: string, ttl = cache.ttl, canCache = () => true): Promise<T> => {
   if (ttl <= 0) return fetchJson<T>(path);
   const key = `${settings.get().apiUrl}${path}`;
   const hit = cache.read<T>(key, ttl);
   if (hit !== undefined) return hit;
   try {
     const fresh = await fetchJson<T>(path);
-    cache.write(key, fresh);
+    if (canCache()) cache.write(key, fresh);
     return fresh;
   } catch (err) {
     const old = cache.read<T>(key, ttl, true);
@@ -126,6 +143,7 @@ export interface Runner {
   name: string;
   path: string;
   size: number;
+  sharedLink: boolean;
 }
 
 export interface RunnerDir {
@@ -143,6 +161,8 @@ export interface Release {
   url: string;
   size: number;
   published: string;
+  notes?: string | null;
+  notesHtml?: string | null;
 }
 
 export interface RunnerProgress {
@@ -152,11 +172,57 @@ export interface RunnerProgress {
   total: number;
 }
 
+export interface RunnerMigrationPlan {
+  groups: { kind: string; name: string; sharedExists: boolean; sharedBlocked: boolean; candidates: { path: string; label: string; flatpak: boolean }[] }[];
+  warnings: string[];
+}
+export interface RunnerMigrationSelection { kind: string; name: string; source: string | null }
+export interface RunnerMigrationResult { copied: number; linked: number; warnings: string[]; errors: string[] }
+export interface RunnerMigrationProgress { completed: number; total: number }
+export interface RunnerUsage { runners: { path: string; games: number; bottles: number; aliasGames: number; aliasFor: string | null }[]; warnings: string[] }
+export interface FolderListing { path: string; parent: string | null; folders: string[]; files: string[]; warnings: string[] }
+
+interface RunnerScan { dirs: RunnerDir[]; usage: RunnerUsage | null; error: string }
+let runnerScanCache: { value: RunnerScan; expires: number } | null = null;
+let runnerScanGeneration = 0;
+let runnerReleaseGeneration = 0;
+const clearRunnerScan = () => { runnerScanCache = null; runnerScanGeneration++; };
+const invalidateRunnerScan = <T>(promise: Promise<T>): Promise<T> => promise.finally(clearRunnerScan);
+
 export const runners = {
   list: () => invoke<RunnerDir[]>('list_runners'),
-  releases: async (source = 'ge-proton') => (await get<{ releases: Release[]; stale: boolean }>(`/runners/${source}`)).releases,
-  install: (source: string, tag: string, url: string, target: string) => invoke<void>('install_runner', { source, tag, url, target }),
-  remove: (path: string) => invoke<void>('remove_runner', { path }),
+  usage: () => invoke<RunnerUsage>('runner_usage'),
+  scan: async (): Promise<RunnerScan> => {
+    if (runnerScanCache && runnerScanCache.expires > Date.now()) return runnerScanCache.value;
+    const generation = runnerScanGeneration;
+    const [dirs, usage] = await Promise.all([
+      runners.list(),
+      runners.usage().then((result) => ({ result, error: '' }), (err: unknown) => ({ result: null, error: String(err) })),
+    ]);
+    const value = { dirs, usage: usage.result, error: usage.error };
+    if (usage.result && generation === runnerScanGeneration) {
+      runnerScanCache = { value, expires: Date.now() + 5 * 60 * 1000 };
+    }
+    return value;
+  },
+  clearScanCache: clearRunnerScan,
+  migrationPlan: () => invoke<RunnerMigrationPlan>('scan_runner_migration'),
+  migrate: (selections: RunnerMigrationSelection[], allowFlatpak: boolean) => invalidateRunnerScan(invoke<RunnerMigrationResult>('migrate_runners', { selections, allowFlatpak })),
+  separate: () => invalidateRunnerScan(invoke<RunnerMigrationResult>('separate_shared_runners')),
+  storagePath: () => invoke<string>('runner_storage_path'),
+  browseFolders: (path?: string, includeFiles = false) => invoke<FolderListing>('browse_runner_folders', { path, includeFiles }),
+  createFolder: (parent: string, name: string) => invoke<string>('create_runner_folder', { parent, name }),
+  changeStorage: (path: string, moveContents: boolean, allowFlatpak: boolean) => invalidateRunnerScan(invoke<{ path: string; backup: string | null }>('change_runner_storage', { path, moveContents, allowFlatpak })),
+  releases: async (source = 'ge-proton') => {
+    const generation = runnerReleaseGeneration;
+    return (await get<{ releases: Release[]; stale: boolean }>(`/runners/${source}`, cache.ttl, () => generation === runnerReleaseGeneration)).releases;
+  },
+  clearReleaseCache: () => { runnerReleaseGeneration++; cache.forget('/runners/'); },
+  install: (source: string, tag: string, url: string, target: string, share: boolean, allowFlatpak: boolean) =>
+    invalidateRunnerScan(invoke<{ linked: number; warnings: string[] }>('install_runner', { source, tag, url, target, share, allowFlatpak })),
+  inspect: (source: string, tag: string, url: string, target: string, name: string, reinstall: boolean) =>
+    invalidateRunnerScan(invoke<{ matches: boolean; detail: string; backup: string | null }>('inspect_runner', { source, tag, url, target, name, reinstall })),
+  remove: (path: string) => invalidateRunnerScan(invoke<void>('remove_runner', { path })),
 };
 
 export interface SteamStatus {
@@ -173,6 +239,7 @@ export const apply = {
   setHeroicRunner: (id: string, dir: string, proton: boolean) => invoke<string>('set_heroic_runner', { id, dir, proton }),
   readSetup: (launcher: string, id: string) => invoke<CurrentSetup>('read_setup', { launcher, id }),
   launch: (launcher: string, id: string, nonsteam: boolean) => invoke<void>('launch_game', { launcher, id, nonsteam }),
+  stopFlatpakSteam: () => invoke<void>('stop_flatpak_steam'),
   heroic: (id: string, setup: LauncherSetup) => invoke<string>('apply_heroic', { setup: { id, ...setup } }),
   custom: (launcher: string, id: string, setup: LauncherSetup) => invoke<string>('apply_custom', { launcher, setup: { id, ...setup } }),
   /** Writes env, wrappers and arguments into Lutris, Heroic or a custom launcher. */
@@ -225,7 +292,7 @@ export const reports = {
 
 export const library = {
   /** Sends the games found on this computer to the signed-in account. */
-  sync: (provider: string, items: { ref: string; title: string }[]) =>
+  sync: (provider: string, items: { ref: string; title: string; minutes?: number; lastPlayed?: number }[]) =>
     invoke<{ added?: number; updated?: number }>('api_put', { base: settings.get().apiUrl, path: '/me/library', token: settings.get().token, body: { provider, items, replace: false } }),
 };
 

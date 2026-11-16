@@ -6,7 +6,8 @@ installLog();
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { DRAFT_KEY, errorBox, esc } from './ui';
 import { mountUpdater } from './updater';
-import { environmentView, homeView, installView, gameView, launcherGameView, gamesView, launchersView, runnersView, settingsView, systemView, View } from './views';
+import { openRunnerMigration, runnerSharing } from './runnerMigration';
+import { environmentView, homeView, installView, gameView, launcherGameView, gamesView, launchersView, runnersView, settingsView, systemView, performanceView, View } from './views';
 
 const nav = [
   { path: 'home', label: 'Home', icon: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10', view: homeView },
@@ -15,6 +16,7 @@ const nav = [
   { path: 'install', label: 'Install', icon: 'M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3', view: installView },
   { path: 'runners', label: 'Runners', icon: 'M5 3l14 9-14 9V3z', view: runnersView },
   { path: 'environment', label: 'Environment', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2-1.2L14.7 3h-4l-.4 2.6a7.6 7.6 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5a7.4 7.4 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9c.6.5 1.3.9 2 1.200l.4 2.6h4l.4-2.6c.7-.3 1.4-.7 2-1.200l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.200z', view: environmentView },
+  { path: 'performance', label: 'Gaming tools', icon: 'M12 3a9 9 0 1 0 9 9M12 12l6-6M12 8v4h4', view: performanceView },
   { path: 'system', label: 'My system', icon: 'M4 5h16v10H4zM8 19h8M12 15v4', view: systemView },
   { path: 'settings', label: 'Settings', icon: 'M4 6h16M4 12h16M4 18h16', view: settingsView },
 ];
@@ -93,3 +95,6 @@ async function route(): Promise<void> {
 void mountUpdater(document.getElementById('updater')!);
 window.addEventListener('hashchange', route);
 route();
+if (!runnerSharing.decided()) void openRunnerMigration().then(() => {
+  if (location.hash === '#/runners') void route();
+});

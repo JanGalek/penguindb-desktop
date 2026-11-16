@@ -10,12 +10,56 @@ pub struct LibraryGame {
     pub installed: bool,
     pub cover: Option<String>,
     pub nonsteam: bool,
+    /// Total time played in minutes, as the launcher or this app recorded it.
+    pub playtime: u32,
+    /// Unix time of the last session, 0 when unknown.
+    #[serde(rename = "lastPlayed")]
+    pub last_played: i64,
 }
 
 impl LibraryGame {
-    fn new(id: String, title: String, installed: bool, cover: Option<String>) -> Self {
-        Self { id, title, installed, cover, nonsteam: false }
+    pub(crate) fn new(id: String, title: String, installed: bool, cover: Option<String>) -> Self {
+        Self { id, title, installed, cover, nonsteam: false, playtime: 0, last_played: 0 }
     }
+}
+
+/// Converts `2026-04-29T05:16:53.676Z` (UTC) to Unix seconds.
+fn iso_to_epoch(text: &str) -> Option<i64> {
+    let (date, time) = text.split_once('T')?;
+    let mut d = date.split('-').map(|n| n.parse::<i64>().ok());
+    let (y, m, day) = (d.next()??, d.next()??, d.next()??);
+    let mut t = time.trim_end_matches('Z').split(':');
+    let (h, min) = (t.next()?.parse::<i64>().ok()?, t.next()?.parse::<i64>().ok()?);
+    let sec = t.next().and_then(|s| s.split('.').next()?.parse::<i64>().ok()).unwrap_or(0);
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some((era * 146_097 + doe - 719_468) * 86_400 + h * 3600 + min * 60 + sec)
+}
+
+/// Playtime and last session per appid from every Steam user's localconfig.vdf.
+fn steam_playtimes(users: &[PathBuf]) -> std::collections::HashMap<String, (u32, i64)> {
+    use crate::vdf::Node;
+    let mut out: std::collections::HashMap<String, (u32, i64)> = Default::default();
+    let find = |items: &[(String, Node)], key: &str| -> Option<Vec<(String, Node)>> {
+        items.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).and_then(|(_, n)| if let Node::Object(c) = n { Some(c.clone()) } else { None })
+    };
+    for user in users {
+        let Ok(text) = fs::read_to_string(user.join("config/localconfig.vdf")) else { continue };
+        let Ok(root) = crate::vdf::parse(&text) else { continue };
+        let apps = find(&root, "UserLocalConfigStore").and_then(|n| find(&n, "Software")).and_then(|n| find(&n, "Valve")).and_then(|n| find(&n, "Steam")).and_then(|n| find(&n, "apps"));
+        for (id, node) in apps.into_iter().flatten() {
+            let Node::Object(fields) = node else { continue };
+            let num = |key: &str| fields.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).and_then(|(_, v)| if let Node::Value(v) = v { v.parse::<i64>().ok() } else { None }).unwrap_or(0);
+            let (minutes, last) = (num("Playtime").max(0) as u32, num("LastPlayed").max(0));
+            let entry = out.entry(id).or_insert((0, 0));
+            entry.0 = entry.0.max(minutes);
+            entry.1 = entry.1.max(last);
+        }
+    }
+    out
 }
 
 fn existing(candidates: impl IntoIterator<Item = PathBuf>) -> Option<String> {
@@ -78,7 +122,7 @@ pub(crate) fn find_heroic() -> Option<(PathBuf, bool)> {
 
 const STEAM_TOOLS: [&str; 4] = ["Proton", "Steam Linux Runtime", "Steamworks Common", "Steam Controller"];
 
-fn scan_steam() -> LauncherInfo {
+pub(crate) fn scan_steam() -> LauncherInfo {
     let mut info = LauncherInfo { kind: "steam".into(), name: "Steam".into(), root: None, flatpak: false, games: vec![], error: None };
     let Some((root, is_flatpak)) = find_steam() else { return info };
     info.root = Some(root.display().to_string());
@@ -136,6 +180,13 @@ fn scan_steam() -> LauncherInfo {
             info.games.push(game);
         }
     }
+    let times = steam_playtimes(&users);
+    for game in info.games.iter_mut().filter(|g| !g.nonsteam) {
+        if let Some((minutes, last)) = times.get(&game.id) {
+            game.playtime = *minutes;
+            game.last_played = *last;
+        }
+    }
     info.games.sort_by_key(|a| a.title.to_lowercase());
     info
 }
@@ -182,11 +233,14 @@ fn scan_lutris() -> LauncherInfo {
 
     let db = root.join("pga.db");
     let result = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY).and_then(|conn| {
-        let mut stmt = conn.prepare("SELECT slug, name, installed FROM games ORDER BY name")?;
+        let mut stmt = conn.prepare("SELECT slug, name, installed, playtime, lastplayed FROM games ORDER BY name")?;
         let rows = stmt.query_map([], |r| {
             let slug: String = r.get(0)?;
             let cover = existing(["jpg", "png"].map(|e| root.join(format!("coverart/{slug}.{e}")))).or_else(|| existing(["jpg", "png"].map(|e| root.join(format!("banners/{slug}.{e}")))));
-            Ok(LibraryGame::new(slug, r.get(1)?, r.get::<_, Option<i64>>(2)?.unwrap_or(0) == 1, cover))
+            let mut game = LibraryGame::new(slug, r.get(1)?, r.get::<_, Option<i64>>(2)?.unwrap_or(0) == 1, cover);
+            game.playtime = (r.get::<_, Option<f64>>(3)?.unwrap_or(0.0) * 60.0).round().max(0.0) as u32;
+            game.last_played = r.get::<_, Option<i64>>(4)?.unwrap_or(0);
+            Ok(game)
         })?;
         rows.collect::<Result<Vec<_>, _>>()
     });
@@ -197,7 +251,7 @@ fn scan_lutris() -> LauncherInfo {
     info
 }
 
-fn scan_heroic() -> LauncherInfo {
+pub(crate) fn scan_heroic() -> LauncherInfo {
     let mut info = LauncherInfo { kind: "heroic".into(), name: "Heroic".into(), root: None, flatpak: false, games: vec![], error: None };
     let found = first_existing(vec![
         (config_home().join("heroic"), false),
@@ -241,6 +295,14 @@ fn scan_heroic() -> LauncherInfo {
             if seen.insert(id.clone()) {
                 let title = str_of(&game, "title").unwrap_or_else(|| id.clone());
                 info.games.push(LibraryGame::new(id, title, true, None));
+            }
+        }
+    }
+    if let Some(times) = read("store/timestamp.json").and_then(|v| v.as_object().cloned()) {
+        for game in info.games.iter_mut() {
+            if let Some(t) = times.get(&game.id) {
+                game.playtime = t.get("totalPlayed").and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0) as u32;
+                game.last_played = t.get("lastPlayed").and_then(|v| v.as_str()).and_then(iso_to_epoch).unwrap_or(0);
             }
         }
     }
@@ -292,6 +354,13 @@ mod tests {
         assert_eq!(vdf_values(text, "appid").next().as_deref(), Some("480"));
         assert_eq!(vdf_values(text, "name").next().as_deref(), Some("Spacewar"));
         assert!(vdf_values(text, "missing").next().is_none());
+    }
+
+    #[test]
+    fn converts_iso_dates() {
+        assert_eq!(super::iso_to_epoch("1970-01-02T00:00:01.5Z"), Some(86_401));
+        assert_eq!(super::iso_to_epoch("2026-04-29T05:16:53.676Z"), Some(1_777_439_813));
+        assert_eq!(super::iso_to_epoch("nonsense"), None);
     }
 
     #[test]

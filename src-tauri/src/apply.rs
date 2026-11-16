@@ -148,6 +148,29 @@ pub async fn read_setup(launcher: String, id: String) -> Result<CurrentSetup, St
 
 // ---- Steam ----
 
+/// Which Steam clients are running: (native, Flatpak). Flatpak processes are told apart by their cgroup.
+fn steam_clients() -> (bool, bool) {
+    let (mut native, mut flatpak) = (false, false);
+    for e in fs::read_dir("/proc").into_iter().flatten().flatten() {
+        if !e.file_name().to_string_lossy().chars().all(|c| c.is_ascii_digit()) || !fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim() == "steam") {
+            continue;
+        }
+        if fs::read_to_string(e.path().join("cgroup")).is_ok_and(|c| c.contains("com.valvesoftware.Steam")) {
+            flatpak = true;
+        } else {
+            native = true;
+        }
+    }
+    (native, flatpak)
+}
+
+/// Stops the Flatpak Steam so the native one is the only client left.
+#[tauri::command]
+pub fn stop_flatpak_steam() -> Result<(), String> {
+    let status = Command::new("flatpak").args(["kill", "com.valvesoftware.Steam"]).status().map_err(|e| format!("Cannot run flatpak: {e}"))?;
+    if status.success() { Ok(()) } else { Err("Flatpak could not stop Steam".into()) }
+}
+
 fn steam_running() -> bool {
     fs::read_dir("/proc").into_iter().flatten().flatten().any(|e| {
         e.file_name().to_string_lossy().chars().all(|c| c.is_ascii_digit()) && fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim() == "steam")
@@ -406,25 +429,37 @@ pub async fn apply_heroic(setup: Setup) -> Result<String, String> {
 }
 /// Starts a game through its launcher's URL handler (the launcher opens itself if needed).
 #[tauri::command]
-pub fn launch_game(launcher: String, id: String, nonsteam: bool) -> Result<(), String> {
+pub fn launch_game(app: tauri::AppHandle, launcher: String, id: String, nonsteam: bool) -> Result<(), String> {
     if launcher.starts_with(crate::custom::PREFIX) {
-        return crate::custom::launch(&launcher, &id);
+        return crate::custom::launch(app, &launcher, &id);
     }
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')) {
         return Err("Invalid game id".into());
     }
-    let url = match launcher.as_str() {
+    if launcher == "steam" && matches!(find_steam(), Some((_, false))) && steam_clients() == (true, true) {
+        return Err("steam_conflict".into());
+    }
+    let (url, found, native, app_id) = match launcher.as_str() {
         "steam" if nonsteam => {
             let appid: u64 = id.parse().map_err(|_| "Invalid shortcut id")?;
-            format!("steam://rungameid/{}", (appid << 32) | 0x0200_0000)
+            (format!("steam://rungameid/{}", (appid << 32) | 0x0200_0000), find_steam(), "steam", "com.valvesoftware.Steam")
         }
-        "steam" => format!("steam://rungameid/{id}"),
-        "lutris" => format!("lutris:rungame/{id}"),
-        "heroic" => format!("heroic://launch/{id}"),
+        "steam" => (format!("steam://rungameid/{id}"), find_steam(), "steam", "com.valvesoftware.Steam"),
+        "lutris" => (format!("lutris:rungame/{id}"), find_lutris(), "lutris", "net.lutris.Lutris"),
+        "heroic" => (format!("heroic://launch/{id}"), find_heroic(), "heroic", "com.heroicgameslauncher.hgl"),
         _ => return Err("This launcher cannot start games from here".into()),
     };
-    Command::new("xdg-open")
-        .arg(url)
+    // The URL goes to the installation the game was found in; xdg-open would pick whichever handler the system prefers.
+    let mut cmd = match found {
+        Some((_, true)) => {
+            let mut c = Command::new("flatpak");
+            c.args(["run", app_id]);
+            c
+        }
+        Some((_, false)) => Command::new(native),
+        None => Command::new("xdg-open"),
+    };
+    cmd.arg(url)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

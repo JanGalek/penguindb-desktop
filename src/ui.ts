@@ -93,3 +93,11 @@ export const avatarHtml = (a: AvatarInfo | undefined, name: string, cls = 'h-11 
     <path d="M15 36 Q10 46 17 53 Q18 44 18 38 Z M49 36 Q54 46 47 53 Q46 44 46 38 Z" fill="#0b1020"/>${extra}
     <path d="M20 10 Q32 2 44 10" stroke="${a.body}" stroke-width="4" fill="none" stroke-linecap="round"/></svg>`;
 };
+
+/** "12.5 h" or "40 min", plus the last session date; empty when the game was never played. */
+export const playtimeText = (minutes: number, lastPlayed: number): string => {
+  if (minutes <= 0 && lastPlayed <= 0) return '';
+  const time = minutes >= 60 ? `${Math.round(minutes / 6) / 10} h` : minutes > 0 ? `${minutes} min` : '';
+  const last = lastPlayed > 0 ? `last ${new Date(lastPlayed * 1000).toLocaleDateString()}` : '';
+  return [time, last].filter(Boolean).join(' · ');
+};

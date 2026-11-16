@@ -1,4 +1,4 @@
-import { open } from '@tauri-apps/plugin-dialog';
+import { choosePath } from '../folderPicker';
 import { custom, installer, InstallPlan, runners } from '../api';
 import { launcherSetup, shellQuote, effectiveEnv } from '../env';
 import { assignments, profiles } from '../profiles';
@@ -7,7 +7,7 @@ import type { View } from './types';
 
 const ROOT_KEY = 'penguindb.gamesRoot';
 const LAUNCHER_ID = 'installed';
-const WINDOWS_FILES = [{ name: 'Windows programs', extensions: ['exe', 'msi', 'bat', 'lnk'] }];
+const WINDOWS_FILES = ['exe', 'msi', 'bat', 'lnk'];
 
 const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'game';
 const folderName = (text: string): string => text.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Game';
@@ -53,9 +53,9 @@ export const installView: View = async (root) => {
   q('#root').addEventListener('input', showWhere);
   showWhere();
 
-  const pick = async (target: string, options: Parameters<typeof open>[0]) => {
+  const pick = async (target: string, options: Parameters<typeof choosePath>[0]) => {
     try {
-      const picked = await open(options);
+      const picked = await choosePath(options);
       if (typeof picked === 'string') {
         q<HTMLInputElement>(target).value = picked;
         q(target).dispatchEvent(new Event('input', { bubbles: true }));
@@ -68,15 +68,15 @@ export const installView: View = async (root) => {
   root.addEventListener('click', async (e) => {
     const el = e.target as HTMLElement;
     if (el.closest('[data-pick-file]')) {
-      await pick('#file', { multiple: false, filters: WINDOWS_FILES });
+      await pick('#file', { mode: 'file', title: 'Choose installer', extensions: WINDOWS_FILES });
       if (!q<HTMLInputElement>('#title').value) {
         q<HTMLInputElement>('#title').value = titleOf(q<HTMLInputElement>('#file').value);
         showWhere();
       }
     } else if (el.closest('[data-pick-root]')) {
-      await pick('#root', { directory: true });
+      await pick('#root', { mode: 'folder', title: 'Choose games folder', initialPath: q<HTMLInputElement>('#root').value.trim() || undefined });
     } else if (el.closest('[data-pick-exe]')) {
-      await pick('#exe', { multiple: false, defaultPath: plan?.driveC, filters: WINDOWS_FILES });
+      await pick('#exe', { mode: 'file', title: 'Choose game program', initialPath: plan?.driveC, extensions: WINDOWS_FILES });
     } else if (el.closest('#run')) {
       const btn = el.closest<HTMLButtonElement>('#run')!;
       const file = q<HTMLInputElement>('#file').value.trim();

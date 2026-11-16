@@ -1,26 +1,33 @@
 import { icon } from '../icons';
+import { launchGame } from '../launch';
 import { findMatch } from '../matches';
 import { convertFileSrc } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { apply, auth, custom, isCustom, library, GameSummary, LauncherInfo, LibraryGame, scanLaunchers, SteamStatus } from '../api';
 import { envLines, launcherSetup, steamLaunchOptions } from '../env';
 import { steamOptionsFor } from '../merge';
 import { assignments, profiles } from '../profiles';
 import { settings } from '../settings';
-import { errorBox, esc, pageHeader, ratingBadge, spinner, toast } from '../ui';
+import { errorBox, esc, pageHeader, playtimeText, ratingBadge, spinner, toast } from '../ui';
 import { editGame, editLauncher, removeGame, removeLauncher } from './customLaunchers';
 import type { View } from './types';
+
+let stopListening: (() => void) | undefined;
 
 const launcherIcons: Record<string, string> = { steam: 'steam', lutris: 'gamepad', heroic: 'shield', bottles: 'bottle' };
 const kindIcon = (kind: string, size: string): string => icon(launcherIcons[kind] ?? 'puzzle', size);
 const PAGE = 90;
+const CHUNK = 18;
+// Parsed once per grid render instead of once per card.
+let snapshot = { profiles: profiles.load(), assignments: assignments.load() };
 
 const coverSrc = (cover: string | null): string => (!cover ? '' : cover.startsWith('http') ? cover : convertFileSrc(cover));
 
 const canApply = (l: LauncherInfo, g: LibraryGame): boolean => g.installed && (l.kind === 'lutris' || l.kind === 'heroic' || isCustom(l.kind) || (l.kind === 'steam' && !g.nonsteam));
 
 const profileControls = (l: LauncherInfo, g: LibraryGame): string => {
-  const list = profiles.load();
-  const current = assignments.load()[`${l.kind}:${g.id}`] ?? '';
+  const list = snapshot.profiles;
+  const current = snapshot.assignments[`${l.kind}:${g.id}`] ?? '';
   const valid = list.some((p) => p.id === current);
   return `
     <select class="field !py-1.5 text-xs" data-profile title="Environment profile">
@@ -41,6 +48,7 @@ const gameCard = (l: LauncherInfo, g: LibraryGame): string => `
     </div>
     <div class="flex flex-1 flex-col gap-2.5 p-3">
       <a href="#/launchers/${l.kind}/${encodeURIComponent(g.id)}" class="title line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-snug text-white hover:text-violet-300">${esc(g.title || (l.kind === 'steam' ? `Steam app ${g.id}` : g.id))}</a>
+      ${playtimeText(g.playtime, g.lastPlayed) ? `<div class="text-xs text-gray-400" title="Time played">${icon('play', '.65rem')} ${esc(playtimeText(g.playtime, g.lastPlayed))}</div>` : ''}
       <div class="result min-h-5 text-xs text-gray-500"></div>
       ${g.installed && l.kind !== 'bottles' ? `<button class="btn btn-play btn-sm" data-play>${icon('play', '.8rem')} Play</button>${profileControls(l, g)}` : ''}
       ${isCustom(l.kind) ? '<div class="grid grid-cols-2 gap-2"><button class="btn btn-ghost btn-sm" data-edit-game>Edit</button><button class="btn btn-ghost btn-sm" data-remove-game>Remove</button></div>' : ''}
@@ -149,16 +157,35 @@ export const launchersView: View = async (root) => {
     return l.games.filter((g) => g.installed === (scope === 'installed') && (!q || g.title.toLowerCase().includes(q) || g.id.toLowerCase().includes(q)));
   };
 
+  let renderToken = 0;
   const renderGrid = () => {
     const l = launchers.find((x) => x.kind === kind);
     const grid = list.querySelector<HTMLElement>('#grid');
     if (!l || !grid) return;
+    const token = ++renderToken;
+    snapshot = { profiles: profiles.load(), assignments: assignments.load() };
     const games = visibleGames(l);
-    grid.innerHTML = games.length
-      ? `<ul class="grid grid-cols-[repeat(auto-fill,minmax(13.5rem,1fr))] gap-4">${games.slice(0, limit).map((g) => gameCard(l, g)).join('')}</ul>
-         ${games.length > limit ? `<div class="mt-6 text-center"><button class="btn btn-ghost" data-more>Show more (${games.length - limit})</button></div>` : ''}`
-      : '<div class="card p-10 text-center text-sm text-gray-500">Nothing here.</div>';
-    grid.querySelectorAll('li').forEach((li) => observer.observe(li));
+    if (!games.length) {
+      grid.innerHTML = '<div class="card p-10 text-center text-sm text-gray-500">Nothing here.</div>';
+      return;
+    }
+    const shown = games.slice(0, limit);
+    grid.innerHTML = '<ul class="grid grid-cols-[repeat(auto-fill,minmax(13.5rem,1fr))] gap-4"></ul><div id="more"></div>';
+    const ul = grid.querySelector('ul')!;
+    const more = grid.querySelector<HTMLElement>('#more')!;
+    let done = 0;
+    // Cards go in small batches so the first ones show at once and the window never freezes.
+    const next = () => {
+      if (token !== renderToken) return;
+      const tpl = document.createElement('template');
+      tpl.innerHTML = shown.slice(done, done + CHUNK).map((g) => gameCard(l, g)).join('');
+      tpl.content.querySelectorAll('li').forEach((li) => observer.observe(li));
+      ul.append(tpl.content);
+      done += CHUNK;
+      if (done < shown.length) requestAnimationFrame(next);
+      else if (games.length > limit) more.innerHTML = `<div class="mt-6 text-center"><button class="btn btn-ghost" data-more>Show more (${games.length - limit})</button></div>`;
+    };
+    next();
   };
 
   const render = () => {
@@ -261,12 +288,7 @@ export const launchersView: View = async (root) => {
     }
     if (el.closest('[data-play]')) {
       const { launcher, id, nonsteam } = li.dataset as Record<string, string>;
-      try {
-        await apply.launch(launcher, id, nonsteam === 'true');
-        toast(`Starting ${li.dataset.title || id}…`);
-      } catch (err) {
-        toast(String(err), 'err', 8000);
-      }
+      await launchGame(launcher, id, nonsteam === 'true', li.dataset.title || id);
       return;
     }
     const profile = profileOf(li);
@@ -339,31 +361,69 @@ export const launchersView: View = async (root) => {
       list.innerHTML = errorBox(String(err));
     }
   };
-  root.querySelector('#rescan')!.addEventListener('click', load);
+  const syncIcon = '<svg class="mr-1.5 inline h-4 w-4 animate-spin align-[-3px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>';
+  root.querySelector<HTMLButtonElement>('#rescan')!.addEventListener('click', async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    const label = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = `${syncIcon}Scanning…`;
+    try {
+      await load();
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = label;
+    }
+  });
+  const runSync = async (quiet: boolean) => {
+    const found = await scanLaunchers();
+    let sent = 0;
+    const other = new Map<string, { ref: string; title: string; minutes: number; lastPlayed: number }>();
+    for (const l of found) {
+      const own = l.games.filter((g) => !g.nonsteam && g.title);
+      if (l.kind === 'steam') {
+        const items = l.games.filter((g) => !g.nonsteam).map((g) => ({ ref: g.id, title: g.title, minutes: g.playtime, lastPlayed: g.lastPlayed }));
+        if (items.length) await library.sync('steam', items);
+        sent += items.length;
+      }
+      const rest = l.kind === 'steam' ? l.games.filter((g) => g.nonsteam && g.title) : own;
+      for (const g of rest) {
+        // The web keeps one entry per title, so the same game in two launchers counts once with the larger time.
+        const key = g.title.toLowerCase();
+        const prev = other.get(key);
+        other.set(key, { ref: `${l.kind}:${g.id}`, title: g.title, minutes: Math.max(prev?.minutes ?? 0, g.playtime), lastPlayed: Math.max(prev?.lastPlayed ?? 0, g.lastPlayed) });
+      }
+    }
+    if (other.size) await library.sync('other', [...other.values()]);
+    sent += other.size;
+    if (!quiet) toast(`${sent} games synced with your account.`);
+    void showStatus();
+  };
   root.querySelector<HTMLButtonElement>('#sync')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget as HTMLButtonElement;
+    const label = btn.innerHTML;
     btn.disabled = true;
+    btn.innerHTML = '<svg class="mr-1.5 inline h-4 w-4 animate-spin align-[-3px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>Syncing…';
     try {
-      const found = await scanLaunchers();
-      let sent = 0;
-      for (const l of found) {
-        const own = l.games.filter((g) => !g.nonsteam && g.title);
-        if (l.kind === 'steam') {
-          const items = l.games.filter((g) => !g.nonsteam).map((g) => ({ ref: g.id, title: g.title }));
-          if (items.length) await library.sync('steam', items);
-          sent += items.length;
-        }
-        const rest = l.kind === 'steam' ? l.games.filter((g) => g.nonsteam && g.title) : own;
-        if (rest.length) await library.sync('other', rest.map((g) => ({ ref: `${l.kind}:${g.id}`, title: g.title })));
-        sent += rest.length;
-      }
-      toast(`${sent} games synced with your account.`);
-      void showStatus();
+      await runSync(false);
     } catch (err) {
       toast(String(err), 'err', 8000);
     } finally {
       btn.disabled = false;
+      btn.innerHTML = label;
     }
+  });
+  // A custom game that has just closed: its measured time goes to the account right away.
+  void listen('game-ended', async () => {
+    if (!settings.get().token || !root.isConnected) return;
+    try {
+      await runSync(true);
+      await load();
+    } catch {
+      // The next manual sync sends it.
+    }
+  }).then((off) => {
+    stopListening?.();
+    stopListening = off;
   });
   await load();
 };

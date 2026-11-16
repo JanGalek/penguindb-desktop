@@ -1,11 +1,15 @@
 mod api;
 mod apply;
 mod custom;
+mod folder_picker;
 mod installer;
+mod performance;
 mod system;
 mod vdf;
 mod launchers;
 mod runners;
+mod runner_migration;
+mod runner_usage;
 
 pub fn run() {
     tauri::Builder::default()
@@ -20,6 +24,7 @@ pub fn run() {
             apply::set_heroic_runner,
             apply::apply_heroic,
             apply::launch_game,
+            apply::stop_flatpak_steam,
             custom::custom_list,
             installer::run_installer,
             installer::prefix_tool,
@@ -29,9 +34,22 @@ pub fn run() {
             apply::read_setup,
             system::system_info,
             system::open_url,
+            performance::performance_status,
+            performance::performance_plan,
+            performance::check_performance_updates,
+            performance::install_performance_tools,
             runners::list_runners,
+            runner_usage::runner_usage,
             runners::install_runner,
-            runners::remove_runner
+            runners::inspect_runner,
+            runners::remove_runner,
+            runner_migration::scan_runner_migration,
+            runner_migration::separate_shared_runners,
+            runner_migration::runner_storage_path,
+            runner_migration::change_runner_storage,
+            runner_migration::migrate_runners,
+            folder_picker::browse_runner_folders,
+            folder_picker::create_runner_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running PenguinDB");

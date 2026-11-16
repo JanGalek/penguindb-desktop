@@ -1,4 +1,4 @@
-import { open } from '@tauri-apps/plugin-dialog';
+import { choosePath } from '../folderPicker';
 import { custom, CustomGame, CustomLauncher } from '../api';
 import { esc, makeDraggable, toast } from '../ui';
 
@@ -43,7 +43,11 @@ const openDialog = (heading: string, body: string, submit: (form: HTMLFormElemen
       if (!btn) return;
       const field = btn.parentElement!.querySelector<HTMLInputElement>('input')!;
       try {
-        const picked = await open({ directory: btn.dataset.pick === 'dir', multiple: false });
+        const picked = await choosePath({
+          mode: btn.dataset.pick === 'dir' ? 'folder' : 'file',
+          title: field.name === 'command' ? 'Choose program' : field.name === 'cover' ? 'Choose cover image' : 'Choose working directory',
+          initialPath: field.name !== 'command' && /^(\/|~(?:\/|$))/.test(field.value.trim()) ? field.value.trim() : undefined,
+        });
         if (typeof picked !== 'string') return;
         field.value = field.name === 'command' && /\.exe$/i.test(picked) ? `wine ${shellWord(picked)}` : field.name === 'command' ? shellWord(picked) : picked;
         field.dispatchEvent(new Event('input', { bubbles: true }));

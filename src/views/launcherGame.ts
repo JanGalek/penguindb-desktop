@@ -1,4 +1,5 @@
 import { icon } from '../icons';
+import { launchGame } from '../launch';
 import { findMatch, links } from '../matches';
 import { pickGame } from './matchDialog';
 import { convertFileSrc } from '@tauri-apps/api/core';
@@ -9,7 +10,7 @@ import { assignments, profiles } from '../profiles';
 import { settings } from '../settings';
 import { gameInfo, wireExternalLinks, wireRequirementChecks, wireExtras } from './gameInfo';
 import { openReportDialog } from './reportForm';
-import { errorBox, esc, ratingBadge, spinner, toast } from '../ui';
+import { errorBox, esc, playtimeText, ratingBadge, spinner, toast } from '../ui';
 import type { View } from './types';
 
 const coverSrc = (cover: string | null): string => (!cover ? '' : cover.startsWith('http') ? cover : convertFileSrc(cover));
@@ -74,7 +75,7 @@ export const launcherGameView: View = async (root, [kind, id]) => {
     <div class="mb-7 flex flex-wrap gap-6">
       ${g.cover ? `<img src="${esc(coverSrc(g.cover))}" alt="" class="h-56 rounded-2xl border border-white/10 shadow-2xl shadow-black/50">` : ''}
       <div class="min-w-0 flex-1 space-y-3">
-        <div class="flex items-center gap-2"><span class="chip">${esc(l.name)}${l.flatpak ? ' · Flatpak' : ''}</span>${g.nonsteam ? '<span class="chip">Non-Steam</span>' : ''}<span class="chip">${g.installed ? 'Installed' : 'Not installed'}</span></div>
+        <div class="flex items-center gap-2"><span class="chip">${esc(l.name)}${l.flatpak ? ' · Flatpak' : ''}</span>${g.nonsteam ? '<span class="chip">Non-Steam</span>' : ''}<span class="chip">${g.installed ? 'Installed' : 'Not installed'}</span>${playtimeText(g.playtime, g.lastPlayed) ? `<span class="chip" title="Time played">${esc(playtimeText(g.playtime, g.lastPlayed))}</span>` : ''}</div>
         <h1 class="page-title">${esc(title)}</h1>
         <p class="font-mono text-xs text-gray-500">${esc(g.id)}</p>
         <div class="flex flex-wrap items-center gap-3">
@@ -213,12 +214,7 @@ export const launcherGameView: View = async (root, [kind, id]) => {
       return;
     }
     if (el.closest('[data-play]')) {
-      try {
-        await apply.launch(kind, id, g.nonsteam);
-        toast(`Starting ${title}…`);
-      } catch (err) {
-        toast(String(err), 'err', 8000);
-      }
+      await launchGame(kind, id, g.nonsteam, title);
     } else if (el.closest('[data-match]')) {
       const picked = await pickGame(title);
       if (picked) {
