@@ -143,6 +143,8 @@ jobs:
           - { name: opensuse-tumbleweed, image: 'opensuse/tumbleweed', pm: zypper, allow_failure: true }
     container:
       image: ${{ matrix.image }}
+      env:
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     steps:
       - name: Install toolchain (Fedora)
         if: matrix.pm == 'dnf'
