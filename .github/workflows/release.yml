@@ -155,7 +155,7 @@ jobs:
         if: matrix.pm == 'zypper'
         run: |
           zypper --non-interactive install -y git jq curl wget file tar gzip gcc gcc-c++ make rpm-build nodejs-default npm-default \
-            webkit2gtk3-devel gtk3-devel libsoup-devel librsvg-devel libopenssl-devel \
+            webkitgtk3-devel gtk3-devel libsoup-devel librsvg-devel libopenssl-devel \
             libappindicator3-devel xdotool-devel patchelf
 
       - uses: actions/checkout@v7
