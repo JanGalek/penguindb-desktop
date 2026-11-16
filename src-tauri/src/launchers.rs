@@ -81,7 +81,19 @@ pub(crate) fn home() -> PathBuf {
 }
 
 pub(crate) fn data_home() -> PathBuf {
-    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/share"))
+    data_home_for(
+        &home(),
+        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from),
+        std::env::var_os("FLATPAK_ID").is_some(),
+    )
+}
+
+fn data_home_for(home: &Path, xdg_data_home: Option<PathBuf>, flatpak: bool) -> PathBuf {
+    if flatpak {
+        home.join(".local/share")
+    } else {
+        xdg_data_home.unwrap_or_else(|| home.join(".local/share"))
+    }
 }
 
 pub(crate) fn config_home() -> PathBuf {
@@ -346,7 +358,8 @@ pub async fn scan_launchers() -> Result<Vec<LauncherInfo>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::vdf_values;
+    use super::{data_home_for, vdf_values};
+    use std::path::{Path, PathBuf};
 
     #[test]
     fn reads_vdf_values() {
@@ -354,6 +367,18 @@ mod tests {
         assert_eq!(vdf_values(text, "appid").next().as_deref(), Some("480"));
         assert_eq!(vdf_values(text, "name").next().as_deref(), Some("Spacewar"));
         assert!(vdf_values(text, "missing").next().is_none());
+    }
+
+    #[test]
+    fn flatpak_uses_host_data_home_for_native_steam_and_shared_runners() {
+        assert_eq!(
+            data_home_for(Path::new("/home/deck"), Some(PathBuf::from("/app/data")), true),
+            PathBuf::from("/home/deck/.local/share")
+        );
+        assert_eq!(
+            data_home_for(Path::new("/home/deck"), Some(PathBuf::from("/custom/data")), false),
+            PathBuf::from("/custom/data")
+        );
     }
 
     #[test]

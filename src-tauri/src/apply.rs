@@ -34,6 +34,7 @@ pub struct SteamStatus {
     pub installed: bool,
     pub running: bool,
     pub flatpak: bool,
+    pub manual_close_required: bool,
 }
 
 /// Keeps the first untouched copy of a file so an unwanted change can always be undone.
@@ -167,6 +168,9 @@ fn steam_clients() -> (bool, bool) {
 /// Stops the Flatpak Steam so the native one is the only client left.
 #[tauri::command]
 pub fn stop_flatpak_steam() -> Result<(), String> {
+    if crate::system::running_in_flatpak() {
+        return Err("Stop Flatpak Steam manually from Desktop Mode.".into());
+    }
     let status = Command::new("flatpak").args(["kill", "com.valvesoftware.Steam"]).status().map_err(|e| format!("Cannot run flatpak: {e}"))?;
     if status.success() { Ok(()) } else { Err("Flatpak could not stop Steam".into()) }
 }
@@ -248,19 +252,32 @@ fn set_launch_options(root: &Path, changes: &[SteamChange]) -> Result<usize, Str
 pub async fn steam_status() -> SteamStatus {
     tauri::async_runtime::spawn_blocking(|| {
         let found = find_steam();
-        SteamStatus { installed: found.is_some(), running: steam_running(), flatpak: found.is_some_and(|(_, f)| f) }
+        let manual_close_required = crate::system::running_in_flatpak();
+        SteamStatus {
+            installed: found.is_some(),
+            running: !manual_close_required && steam_running(),
+            flatpak: found.is_some_and(|(_, f)| f),
+            manual_close_required,
+        }
     })
     .await
-    .unwrap_or(SteamStatus { installed: false, running: false, flatpak: false })
+    .unwrap_or(SteamStatus { installed: false, running: false, flatpak: false, manual_close_required: false })
 }
 
 /// Writes launch options. Steam rewrites localconfig.vdf on exit, so while it runs the change is
 /// refused unless `restart` is set, in which case Steam is closed, patched and started again.
 #[tauri::command]
-pub async fn apply_steam(changes: Vec<SteamChange>, restart: bool) -> Result<String, String> {
+pub async fn apply_steam(changes: Vec<SteamChange>, restart: bool, steam_closed: bool) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (root, is_flatpak) = find_steam().ok_or("Steam was not found")?;
-        let running = steam_running();
+        let manual_close_required = crate::system::running_in_flatpak();
+        if manual_close_required && !steam_closed {
+            return Err("steam_closed_required".into());
+        }
+        if manual_close_required && restart {
+            return Err("The Flatpak app cannot restart host Steam. Start it manually after applying changes.".into());
+        }
+        let running = !manual_close_required && steam_running();
         if running && !restart {
             return Err("steam_running".to_string());
         }
@@ -451,6 +468,7 @@ pub fn launch_game(app: tauri::AppHandle, launcher: String, id: String, nonsteam
     };
     // The URL goes to the installation the game was found in; xdg-open would pick whichever handler the system prefers.
     let mut cmd = match found {
+        _ if crate::system::running_in_flatpak() => Command::new("xdg-open"),
         Some((_, true)) => {
             let mut c = Command::new("flatpak");
             c.args(["run", app_id]);

@@ -1,0 +1,40 @@
+app-id: dev.jangalek.penguindb
+branch: stable
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+command: penguindb-desktop
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=home
+  - --filesystem=/run/media
+  - --filesystem=/mnt
+  - --filesystem=~/.var/app/com.valvesoftware.Steam
+  - --filesystem=~/.var/app/net.lutris.Lutris
+  - --filesystem=~/.var/app/com.heroicgameslauncher.hgl
+  - --filesystem=~/.var/app/com.usebottles.bottles
+  - --filesystem=host-etc:ro
+  - --filesystem=host-os:ro
+modules:
+  - name: penguindb
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 penguindb-desktop /app/bin/penguindb-desktop
+      - install -Dm644 dev.jangalek.penguindb.desktop /app/share/applications/dev.jangalek.penguindb.desktop
+      - install -Dm644 penguindb.png /app/share/icons/hicolor/128x128/apps/dev.jangalek.penguindb.png
+      - install -Dm644 dev.jangalek.penguindb.metainfo.xml /app/share/metainfo/dev.jangalek.penguindb.metainfo.xml
+    sources:
+      - type: file
+        path: penguindb-desktop
+      - type: file
+        path: dev.jangalek.penguindb.desktop
+      - type: file
+        path: ../src-tauri/icons/128x128.png
+        dest-filename: penguindb.png
+      - type: file
+        path: dev.jangalek.penguindb.metainfo.xml
+        dest-filename: dev.jangalek.penguindb.metainfo.xml

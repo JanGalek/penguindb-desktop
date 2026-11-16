@@ -36,8 +36,17 @@ pub struct SystemInfo {
     pub ram_gb: u64,
 }
 
+pub(crate) fn running_in_flatpak() -> bool {
+    std::env::var_os("FLATPAK_ID").is_some()
+}
+
+pub(crate) fn os_release_text() -> Result<String, String> {
+    let path = if running_in_flatpak() { "/run/host/etc/os-release" } else { "/etc/os-release" };
+    fs::read_to_string(path).map_err(|e| format!("Cannot read {path}: {e}"))
+}
+
 fn os_release() -> String {
-    let text = fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let text = os_release_text().unwrap_or_default();
     text.lines()
         .find_map(|l| l.strip_prefix("PRETTY_NAME="))
         .map(|v| v.trim_matches('"').to_string())
@@ -213,6 +222,11 @@ pub async fn system_info() -> SystemInfo {
     })
     .await
     .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn is_flatpak() -> bool {
+    running_in_flatpak()
 }
 
 #[cfg(test)]

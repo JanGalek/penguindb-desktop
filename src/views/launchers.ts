@@ -135,7 +135,14 @@ export const launchersView: View = async (root) => {
       return;
     }
     const n = pending.size;
-    banner.innerHTML = steam.running
+    banner.innerHTML = steam.manualCloseRequired
+      ? `<div class="card mb-5 flex flex-wrap items-center gap-3 !border-amber-500/30 !bg-amber-500/5 p-4">
+          <span class="text-xl text-amber-300">${icon('warn', '1.3rem')}</span>
+          <div class="min-w-0 flex-1 text-sm"><p class="font-semibold text-amber-200">Steam must be closed manually</p>
+            <p class="text-amber-100/70">Flatpak cannot check or restart host Steam. Close Steam before applying changes, then restart it manually. ${n ? `<strong>${n}</strong> change${n > 1 ? 's are' : ' is'} waiting.` : ''}</p></div>
+          ${n ? '<button class="btn btn-primary" data-restart>I closed Steam - apply changes</button>' : ''}
+        </div>`
+      : steam.running
       ? `<div class="card mb-5 flex flex-wrap items-center gap-3 !border-amber-500/30 !bg-amber-500/5 p-4">
           <span class="text-xl text-amber-300">${icon('warn', '1.3rem')}</span>
           <div class="min-w-0 flex-1 text-sm"><p class="font-semibold text-amber-200">Steam is running</p>
@@ -216,19 +223,19 @@ export const launchersView: View = async (root) => {
   const rowOf = (el: HTMLElement) => el.closest<HTMLElement>('li[data-launcher]');
   const profileOf = (li: HTMLElement) => profiles.load().find((p) => p.id === li.querySelector<HTMLSelectElement>('[data-profile]')!.value);
 
-  const applySteam = async (changes: { appid: string; options: string }[], restart: boolean) => {
+  const applySteam = async (changes: { appid: string; options: string }[], restart: boolean, steamClosed = false) => {
     try {
-      const result = await apply.steam(changes, restart);
+      const result = await apply.steam(changes, restart, steamClosed);
       const [, restarted] = result.split(':');
       pending.clear();
       toast(restarted === 'true' ? 'Applied. Steam was restarted.' : 'Launch options written to Steam.');
     } catch (err) {
-      if (String(err) !== 'steam_running') {
+      if (String(err) !== 'steam_running' && String(err) !== 'steam_closed_required') {
         toast(String(err), 'err', 8000);
         return;
       }
       changes.forEach((c) => pending.set(c.appid, c.options));
-      toast('Steam is running. The change is queued until Steam restarts.', 'ok');
+      toast(String(err) === 'steam_closed_required' ? 'Close Steam manually, then apply the queued changes.' : 'Steam is running. The change is queued until Steam restarts.', 'ok');
     }
     await refreshSteam();
   };
@@ -343,7 +350,7 @@ export const launchersView: View = async (root) => {
     if (!btn) return;
     btn.disabled = true;
     btn.textContent = 'Working…';
-    await applySteam([...pending].map(([appid, options]) => ({ appid, options })), true);
+    await applySteam([...pending].map(([appid, options]) => ({ appid, options })), !steam?.manualCloseRequired, steam?.manualCloseRequired ?? false);
   });
 
   list.addEventListener('error', (e) => {

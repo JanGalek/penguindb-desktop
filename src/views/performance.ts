@@ -44,11 +44,11 @@ export const performanceView: View = async (root) => {
           <button class="btn btn-ghost" data-check ${installed.length ? '' : 'disabled'}>Check for updates</button>
           <span class="text-xs text-gray-500" data-check-status>${status.manager === 'dnf' ? 'Refreshes Fedora repository metadata.' : status.manager === 'apt' ? 'Uses existing package metadata; refresh it with your system package manager first.' : 'Uses existing package metadata, which may be stale; do not refresh it without a full system upgrade.'}</span>
         </div>
-        ${status.manager === 'pacman' ? '<p class="text-xs text-amber-300">Arch updates must be applied as a full system upgrade outside PenguinDB. Reinstalling is blocked if an update is available or the package is outside configured repositories. vkBasalt is in the AUR, not the official Arch repositories.</p>' : ''}
+        ${status.manager === 'pacman' ? `<p class="text-xs text-amber-300">${status.distro.toLowerCase().includes('cachy') ? 'CachyOS uses the Arch pacman workflow here.' : 'Arch-family updates must be applied as a full system upgrade outside PenguinDB.'} Reinstalling is blocked if an update is available or the package is outside configured repositories. vkBasalt may require a separate repository.</p>` : ''}
         <div class="flex flex-wrap items-end gap-3"><label class="text-xs text-gray-400">Action
           <select class="field mt-1 block" data-action><option value="install">Install</option><option value="reinstall">Reinstall</option>${status.manager === 'pacman' ? '' : '<option value="update">Update</option>'}</select></label>
           <button class="btn btn-primary" data-next>Review</button></div>
-        <p class="hidden text-sm text-red-300" data-selection-error></p>` : '<p class="text-sm text-amber-300">Automatic package management is not supported on this distribution or immutable system. Use your distribution’s instructions.</p>'}
+        <p class="hidden text-sm text-red-300" data-selection-error></p>` : `<p class="text-sm text-amber-300">${status.distro.toLowerCase().includes('steamos') ? 'SteamOS is immutable; this wizard does not change host packages. Install gaming tools using a SteamOS-compatible method.' : 'Automatic package management is not supported on this distribution or immutable system. Use your distribution’s instructions.'}</p>`}
       </section>
       <section class="card hidden space-y-3 p-5" data-review>
         <h2 class="font-semibold text-white" data-review-title></h2>

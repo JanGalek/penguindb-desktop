@@ -64,22 +64,22 @@ fn release_field<'a>(release: &'a str, key: &str) -> Option<&'a str> {
     })
 }
 
-fn manager(release: &str, immutable: bool) -> Option<Manager> {
+fn manager(release: &str, immutable: bool, flatpak: bool) -> Option<Manager> {
     let id = release_field(release, "ID")?;
-    if immutable || matches!(id, "steamos" | "nixos" | "bazzite") { return None; }
+    if immutable || flatpak || matches!(id, "steamos" | "nixos" | "bazzite") { return None; }
     let family = |value: &str| match value {
         "fedora" => Some(Manager::Dnf),
         "debian" | "ubuntu" => Some(Manager::Apt),
-        "arch" => Some(Manager::Pacman),
+        "arch" | "cachyos" => Some(Manager::Pacman),
         _ => None,
     };
     family(id).or_else(|| release_field(release, "ID_LIKE").unwrap_or("").split_whitespace().find_map(family))
 }
 
 fn detected_manager() -> Result<(String, Option<Manager>), String> {
-    let release = fs::read_to_string("/etc/os-release").map_err(|e| format!("Cannot read /etc/os-release: {e}"))?;
+    let release = crate::system::os_release_text()?;
     let distro = release_field(&release, "PRETTY_NAME").or_else(|| release_field(&release, "ID")).ok_or("Distribution is missing from /etc/os-release")?;
-    Ok((distro.to_string(), manager(&release, Path::new("/run/ostree-booted").exists())))
+    Ok((distro.to_string(), manager(&release, Path::new("/run/ostree-booted").exists(), crate::system::running_in_flatpak())))
 }
 
 fn executable_exists(name: &str) -> bool {
@@ -285,12 +285,16 @@ mod tests {
 
     #[test]
     fn detects_supported_families_but_not_immutable_systems() {
-        assert_eq!(manager("ID=fedora\n", false), Some(Manager::Dnf));
-        assert_eq!(manager("ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n", false), Some(Manager::Apt));
-        assert_eq!(manager("ID=endeavouros\nID_LIKE=arch\n", false), Some(Manager::Pacman));
-        assert_eq!(manager("ID=bazzite\nID_LIKE=fedora\n", false), None);
-        assert_eq!(manager("ID=fedora\n", true), None);
-        assert_eq!(manager("ID=unknown\n", false), None);
+        assert_eq!(manager("ID=fedora\n", false, false), Some(Manager::Dnf));
+        assert_eq!(manager("ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n", false, false), Some(Manager::Apt));
+        assert_eq!(manager("ID=endeavouros\nID_LIKE=arch\n", false, false), Some(Manager::Pacman));
+        assert_eq!(manager("ID=cachyos\nID_LIKE=arch\n", false, false), Some(Manager::Pacman));
+        assert_eq!(manager("ID=cachyos\n", false, false), Some(Manager::Pacman));
+        assert_eq!(manager("ID=steamos\nID_LIKE=arch\n", false, false), None);
+        assert_eq!(manager("ID=bazzite\nID_LIKE=fedora\n", false, false), None);
+        assert_eq!(manager("ID=fedora\n", true, false), None);
+        assert_eq!(manager("ID=arch\n", false, true), None);
+        assert_eq!(manager("ID=unknown\n", false, false), None);
     }
 
     #[test]

@@ -229,11 +229,13 @@ export interface SteamStatus {
   installed: boolean;
   running: boolean;
   flatpak: boolean;
+  manualCloseRequired: boolean;
 }
 
 export const apply = {
   steamStatus: () => invoke<SteamStatus>('steam_status'),
-  steam: (changes: { appid: string; options?: string; tool?: string }[], restart: boolean) => invoke<string>('apply_steam', { changes, restart }),
+  steam: (changes: { appid: string; options?: string; tool?: string }[], restart: boolean, steamClosed = false) =>
+    invoke<string>('apply_steam', { changes, restart, steamClosed }),
   lutris: (id: string, setup: LauncherSetup) => invoke<string>('apply_lutris', { setup: { id, ...setup } }),
   setLutrisRunner: (id: string, runner: string) => invoke<string>('set_lutris_runner', { id, runner }),
   setHeroicRunner: (id: string, dir: string, proton: boolean) => invoke<string>('set_heroic_runner', { id, dir, proton }),
@@ -263,7 +265,11 @@ export interface SystemInfo {
   driverVersion: string; desktop: string; displayServer: string; architecture: string; ramGb: number;
 }
 
-export const system = { info: () => invoke<SystemInfo>('system_info'), openUrl: (url: string) => invoke<void>('open_url', { url }) };
+export const system = {
+  info: () => invoke<SystemInfo>('system_info'),
+  isFlatpak: () => invoke<boolean>('is_flatpak'),
+  openUrl: (url: string) => invoke<void>('open_url', { url }),
+};
 
 export interface AvatarInfo { type: string; url: string | null; body: string; bg: string; accessory: number }
 

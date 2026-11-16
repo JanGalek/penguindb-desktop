@@ -9,9 +9,17 @@ const RELEASES = 'https://penguindb.jangalek.dev/download';
 /** Shows the version in the sidebar and offers an in-place update when a newer release exists. */
 export const mountUpdater = async (host: HTMLElement): Promise<void> => {
   const version = await getVersion().catch(() => '');
+  const flatpak = await system.isFlatpak();
   const render = (html: string) => {
     host.innerHTML = html;
   };
+  if (flatpak) {
+    render(`<button class="text-xs text-gray-500 hover:text-gray-300" data-download title="Download the latest Flatpak release">v${esc(version)} · Flatpak updates</button>`);
+    host.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('[data-download]')) void system.openUrl(RELEASES);
+    });
+    return;
+  }
   const idle = () => render(`<button class="text-xs text-gray-600 hover:text-gray-400" data-recheck title="Check for updates">v${esc(version)}</button>`);
 
   const run = async (manual: boolean) => {

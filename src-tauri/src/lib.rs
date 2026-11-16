@@ -34,6 +34,7 @@ pub fn run() {
             apply::read_setup,
             system::system_info,
             system::open_url,
+            system::is_flatpak,
             performance::performance_status,
             performance::performance_plan,
             performance::check_performance_updates,
