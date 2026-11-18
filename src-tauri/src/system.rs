@@ -1,6 +1,7 @@
 //! Detects the hardware and software of this computer for compatibility reports.
 
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::fs;
 use std::process::Command;
 
@@ -34,6 +35,107 @@ pub struct SystemInfo {
     pub display_server: String,
     pub architecture: String,
     pub ram_gb: u64,
+    /// Extra equipment keyed like the website's "Equipment" fields; only what could be detected.
+    pub gear: BTreeMap<String, String>,
+}
+
+fn read_trim(path: impl AsRef<std::path::Path>) -> String {
+    fs::read_to_string(path).map(|s| s.trim().to_string()).unwrap_or_default()
+}
+
+fn motherboard() -> String {
+    let vendor = read_trim("/sys/class/dmi/id/board_vendor");
+    let name = read_trim("/sys/class/dmi/id/board_name");
+    let junk = |s: &str| s.is_empty() || s.to_lowercase().contains("o.e.m") || s.to_lowercase().contains("default string");
+    if junk(&name) {
+        return String::new();
+    }
+    if junk(&vendor) { name } else { format!("{vendor} {name}") }
+}
+
+fn size_label(sectors: u64) -> String {
+    let gb = sectors as f64 * 512.0 / 1_000_000_000.0;
+    if gb >= 900.0 { format!("{} TB", (gb / 1000.0 * 10.0).round() / 10.0) } else { format!("{} GB", gb.round()) }
+}
+
+/// Internal (non-removable) disks as "Model (size)".
+fn storage() -> String {
+    let Ok(dir) = fs::read_dir("/sys/block") else { return String::new() };
+    let mut disks: Vec<String> = dir
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            if ["loop", "ram", "zram", "dm-", "sr", "md", "nbd"].iter().any(|p| name.starts_with(p)) {
+                return None;
+            }
+            let base = e.path();
+            if read_trim(base.join("removable")) == "1" {
+                return None;
+            }
+            let model = read_trim(base.join("device/model"));
+            let sectors: u64 = read_trim(base.join("size")).parse().unwrap_or(0);
+            if model.is_empty() || sectors == 0 {
+                return None;
+            }
+            Some(format!("{} ({})", model.split_whitespace().collect::<Vec<_>>().join(" "), size_label(sectors)))
+        })
+        .collect();
+    disks.sort();
+    disks.join(", ")
+}
+
+/// Connected monitors as "Name WxH", the name read from the EDID when available.
+fn monitors() -> String {
+    let Ok(dir) = fs::read_dir("/sys/class/drm") else { return String::new() };
+    let mut found: Vec<String> = dir
+        .flatten()
+        .filter(|e| read_trim(e.path().join("status")) == "connected" && !e.file_name().to_string_lossy().contains("eDP"))
+        .map(|e| {
+            let name = fs::read(e.path().join("edid")).ok().and_then(|b| edid_name(&b)).unwrap_or_default();
+            let mode = read_trim(e.path().join("modes")).lines().next().unwrap_or_default().to_string();
+            format!("{name} {mode}").trim().to_string()
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+    found.sort();
+    found.join(", ")
+}
+
+fn edid_name(edid: &[u8]) -> Option<String> {
+    (54..=108).step_by(18).find_map(|i| {
+        let d = edid.get(i..i + 18)?;
+        (d[0] == 0 && d[1] == 0 && d[3] == 0xFC).then(|| String::from_utf8_lossy(&d[5..]).split('\n').next().unwrap_or_default().trim().to_string())
+    })
+    .filter(|s| !s.is_empty())
+}
+
+fn webcam() -> String {
+    let Ok(dir) = fs::read_dir("/sys/class/video4linux") else { return String::new() };
+    let mut names: Vec<String> = dir.flatten().map(|e| read_trim(e.path().join("name"))).filter(|n| !n.is_empty() && !n.to_lowercase().contains("metadata")).collect();
+    names.sort();
+    names.dedup();
+    names.join(", ")
+}
+
+/// Game controllers: input devices that expose a joystick handler.
+fn gamepad() -> String {
+    let text = fs::read_to_string("/proc/bus/input/devices").unwrap_or_default();
+    let mut names: Vec<String> = text
+        .split("\n\n")
+        .filter(|block| block.lines().any(|l| l.starts_with("H:") && l.split_whitespace().any(|w| w.starts_with("js"))))
+        .filter_map(|block| block.lines().find_map(|l| l.strip_prefix("N: Name=")).map(|n| n.trim_matches('"').to_string()))
+        .collect();
+    names.sort();
+    names.dedup();
+    names.join(", ")
+}
+
+fn detect_gear() -> BTreeMap<String, String> {
+    [("motherboard", motherboard()), ("storage", storage()), ("monitor", monitors()), ("webcam", webcam()), ("gamepad", gamepad())]
+        .into_iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, v)| (k.to_string(), v.chars().take(120).collect()))
+        .collect()
 }
 
 pub(crate) fn running_in_flatpak() -> bool {
@@ -218,6 +320,7 @@ pub async fn system_info() -> SystemInfo {
             display_server: env("XDG_SESSION_TYPE").to_lowercase().replace("tty", ""),
             architecture: std::env::consts::ARCH.to_string(),
             ram_gb: (ram_kb as f64 / 1024.0 / 1024.0).ceil() as u64,
+            gear: detect_gear(),
         }
     })
     .await

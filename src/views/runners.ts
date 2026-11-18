@@ -1,6 +1,8 @@
 import { listen } from '@tauri-apps/api/event';
 import { Release, RunnerDir, RunnerProgress, runners } from '../api';
 import { errorBox, esc, pageHeader, spinner, toast } from '../ui';
+import { settings } from '../settings';
+import { syncRunners } from '../runnerSync';
 import { openRunnerMigration, runnerSharing } from '../runnerMigration';
 import type { View } from './types';
 
@@ -46,6 +48,8 @@ export const runnersView: View = async (root) => {
       <div class="mb-4 space-y-2">
         <label class="flex items-center gap-2 text-sm text-gray-200"><input type="checkbox" id="share" class="h-4 w-4 accent-purple-500" ${runnerSharing.enabled() ? 'checked' : ''}> Share with all detected compatible launchers</label>
         <p class="text-xs text-gray-500">Installs one copy in PenguinDB's shared folder and links it into compatible launchers. Existing files are never replaced.</p>
+        <label class="flex items-center gap-2 text-sm text-gray-200"><input type="checkbox" id="sync-runners" class="h-4 w-4 accent-purple-500" ${settings.get().syncRunners ? 'checked' : ''}> Sync installed runners to my account</label>
+        <p class="text-xs text-gray-500">Updates “My runners” on the website at startup and after every install or removal. Runners you added by hand there are kept.</p>
         <label class="flex items-center gap-2 text-xs text-gray-400"><input type="checkbox" id="flatpak-access" class="h-4 w-4 accent-purple-500"> Allow Flatpak launchers read-only access to the shared folder</label>
         <p class="text-xs text-gray-500">This adds persistent per-user Flatpak permissions for detected compatible launchers. Without it, you may need to grant access manually.</p>
         <label class="flex items-center gap-2 text-xs text-gray-400">Install to <select id="target" class="field !w-auto !py-1.5 text-xs"></select></label>
@@ -364,6 +368,10 @@ export const runnersView: View = async (root) => {
     dialog.showModal();
   };
   q('#migration').addEventListener('click', () => { void setupSharing(); });
+  q<HTMLInputElement>('#sync-runners').addEventListener('change', (e) => {
+    settings.save({ ...settings.get(), syncRunners: (e.target as HTMLInputElement).checked });
+    void syncRunners();
+  });
   q('#share').addEventListener('change', () => {
     if (q<HTMLInputElement>('#share').checked) void setupSharing();
     else void disableSharing();

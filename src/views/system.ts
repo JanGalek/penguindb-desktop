@@ -1,5 +1,6 @@
 import { mySystems, system, type SavedSystem, type SystemInfo } from '../api';
 import { settings } from '../settings';
+import { syncSystem } from '../systemSync';
 import { esc, pageHeader, toast } from '../ui';
 import type { View } from './types';
 
@@ -56,6 +57,7 @@ const readSpecs = (data: FormData, keep: Partial<SystemInfo>): Partial<SystemInf
 /** Lists the systems saved on the website profile and lets the user edit, refresh, default or delete them. */
 const mountSaved = (host: HTMLElement, systems: SavedSystem[], detected: SystemInfo, reload: () => void): void => {
   if (!systems.length) return;
+  const synced = settings.get().syncSystemId;
   const kindOptions = (cur: string) => Object.entries(KINDS).map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${v}</option>`).join('');
   host.innerHTML = `<h2 class="eyebrow">Your saved systems</h2>${systems.map((x) => `
     <article class="card p-5" data-id="${esc(x.id)}">
@@ -63,9 +65,11 @@ const mountSaved = (host: HTMLElement, systems: SavedSystem[], detected: SystemI
         <h3 class="font-semibold text-white">${esc(x.name)}</h3>
         <span class="rounded-full bg-white/5 px-2 py-0.5 text-xs text-gray-400">${esc(KINDS[x.kind] ?? x.kind)}</span>
         ${x.default ? '<span class="rounded-full bg-violet-500/20 px-2 py-0.5 text-xs text-violet-300">Default</span>' : ''}
+        ${synced === x.id ? '<span class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">Synced with this PC</span>' : ''}
         <div class="ml-auto flex flex-wrap gap-2">
           <button class="btn btn-ghost" data-act="edit">Edit</button>
           <button class="btn btn-ghost" data-act="refresh" title="Overwrite with the hardware detected on this computer">Update from this PC</button>
+          <button class="btn btn-ghost" data-act="sync" title="Update this system automatically with the hardware detected whenever the app starts">${synced === x.id ? 'Stop syncing' : 'Keep in sync'}</button>
           ${x.default ? '' : '<button class="btn btn-ghost" data-act="default">Make default</button>'}
           <button class="btn btn-danger" data-act="delete">Delete</button>
         </div>
@@ -100,6 +104,11 @@ const mountSaved = (host: HTMLElement, systems: SavedSystem[], detected: SystemI
     switch (btn.dataset.act) {
       case 'edit': form.classList.toggle('hidden'); break;
       case 'cancel': form.classList.add('hidden'); break;
+      case 'sync':
+        settings.save({ ...settings.get(), syncSystemId: settings.get().syncSystemId === sys.id ? '' : sys.id });
+        if (settings.get().syncSystemId) void syncSystem();
+        reload();
+        break;
       case 'default': void run(() => mySystems.makeDefault(sys.id), 'Default system changed.'); break;
       case 'delete':
         if (confirm(`Delete “${sys.name}”?`)) void run(() => mySystems.remove(sys.id), 'System deleted.');

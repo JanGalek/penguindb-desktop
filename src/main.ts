@@ -6,6 +6,8 @@ installLog();
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { DRAFT_KEY, errorBox, esc } from './ui';
 import { mountUpdater } from './updater';
+import { syncSystem } from './systemSync';
+import { initRunnerSync } from './runnerSync';
 import { openRunnerMigration, runnerSharing } from './runnerMigration';
 import { environmentView, homeView, installView, gameView, launcherGameView, gamesView, launchersView, runnersView, settingsView, systemView, performanceView, View } from './views';
 
@@ -93,6 +95,8 @@ async function route(): Promise<void> {
 }
 
 void mountUpdater(document.getElementById('updater')!);
+void syncSystem();
+initRunnerSync();
 window.addEventListener('hashchange', route);
 route();
 if (!runnerSharing.decided()) void openRunnerMigration().then(() => {

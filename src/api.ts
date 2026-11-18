@@ -187,7 +187,8 @@ let runnerScanCache: { value: RunnerScan; expires: number } | null = null;
 let runnerScanGeneration = 0;
 let runnerReleaseGeneration = 0;
 const clearRunnerScan = () => { runnerScanCache = null; runnerScanGeneration++; };
-const invalidateRunnerScan = <T>(promise: Promise<T>): Promise<T> => promise.finally(clearRunnerScan);
+export const runnerHooks = { changed: () => {} };
+const invalidateRunnerScan = <T>(promise: Promise<T>): Promise<T> => promise.then((value) => { runnerHooks.changed(); return value; }).finally(clearRunnerScan);
 
 export const runners = {
   list: () => invoke<RunnerDir[]>('list_runners'),
@@ -263,6 +264,8 @@ export const custom = {
 export interface SystemInfo {
   distro: string; kernel: string; cpu: string; cpuVendor: string; gpuModel: string; gpuVendor: string;
   driverVersion: string; desktop: string; displayServer: string; architecture: string; ramGb: number;
+  /** Equipment keyed like the website's Equipment fields; only what could be detected. */
+  gear?: Record<string, string>;
 }
 
 export const system = {
@@ -274,15 +277,35 @@ export const system = {
 
 export interface AvatarInfo { type: string; url: string | null; body: string; bg: string; accessory: number }
 
-export interface SavedSystem { id: string; name: string; kind: string; default: boolean; specs: Partial<SystemInfo> }
+export interface SavedSystem { id: string; name: string; kind: string; default: boolean; specs: Partial<SystemInfo>; gear?: Record<string, string> }
+
+const splitGear = (specs: Partial<SystemInfo>): { specs: Partial<SystemInfo>; gear: Record<string, string> } => {
+  const { gear, ...rest } = specs;
+  return { specs: rest, gear: gear ?? {} };
+};
 
 export const mySystems = {
   list: () => get<{ systems: SavedSystem[] }>('/me/systems', 0),
-  save: (name: string, kind: string, specs: Partial<SystemInfo>) => post<{ id: string; name: string }>('/me/systems', { name, kind, specs }),
+  save: (name: string, kind: string, specs: Partial<SystemInfo>) => post<{ id: string; name: string }>('/me/systems', { name, kind, ...splitGear(specs) }),
   update: (id: string, name: string, kind: string, specs: Partial<SystemInfo>) =>
-    invoke<unknown>('api_put', { base: settings.get().apiUrl, path: `/me/systems/${encodeURIComponent(id)}`, token: settings.get().token, body: { name, kind, specs } }),
+    invoke<unknown>('api_put', { base: settings.get().apiUrl, path: `/me/systems/${encodeURIComponent(id)}`, token: settings.get().token, body: { name, kind, ...splitGear(specs) } }),
   makeDefault: (id: string) => post<unknown>(`/me/systems/${encodeURIComponent(id)}/default`, {}),
   remove: (id: string) => invoke<unknown>('api_delete', { base: settings.get().apiUrl, path: `/me/systems/${encodeURIComponent(id)}`, token: settings.get().token }),
+};
+
+export interface AppBackup { data: Record<string, unknown> | null; updatedAt: number | null }
+
+/** Copy of the app's local data kept on the signed-in website account. */
+export const myRunners = {
+  put: (list: { runner: string; version: string }[]) =>
+    invoke<unknown>('api_put', { base: settings.get().apiUrl, path: '/me/runners', token: settings.get().token, body: { runners: list } }),
+};
+
+export const backup = {
+  get: () => get<AppBackup>('/me/backup', 0),
+  put: (data: Record<string, unknown>) =>
+    invoke<unknown>('api_put', { base: settings.get().apiUrl, path: '/me/backup', token: settings.get().token, body: { data } }),
+  remove: () => invoke<unknown>('api_delete', { base: settings.get().apiUrl, path: '/me/backup', token: settings.get().token }),
 };
 
 export const feedback = {

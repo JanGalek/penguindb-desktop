@@ -1,5 +1,6 @@
 import { cache } from '../cache';
-import { api, auth, feedback, runners, system } from '../api';
+import { api, auth, backup, feedback, runners, system } from '../api';
+import { backupNow, restoreBackup } from '../backup';
 import { getVersion } from '@tauri-apps/api/app';
 import { choosePath } from '../folderPicker';
 import { tail } from '../log';
@@ -44,6 +45,11 @@ export const settingsView: View = (root) => {
           <label class="flex items-center gap-2 text-sm text-gray-400"><input type="checkbox" name="diag" checked> Attach app version, system info and recent app log</label>
           <div class="flex items-center gap-3"><button class="btn btn-primary">Send report</button><span id="fb-status" class="text-sm"></span></div>
         </form>` : ''}
+        ${s.token ? `<section class="card space-y-3 p-5 lg:col-span-2">
+          <h2 class="eyebrow">Backup to your account</h2>
+          <p class="text-sm text-gray-400">Saves your environment profiles, their assignments to games, manual game matches and custom launchers to your PenguinDB account. Systems, runner presets and the game library are already stored there. Account sign-in and playtime stay on this computer.</p>
+          <div class="flex flex-wrap items-center gap-3"><button id="backup-now" class="btn btn-primary">Back up now</button><button id="backup-restore" class="btn btn-ghost">Restore from backup</button><button id="backup-delete" class="btn btn-ghost">Delete backup</button><span id="backup-info" class="text-sm text-gray-500"></span></div>
+        </section>` : ''}
         <form id="runner-storage" class="card space-y-3 p-5 lg:col-span-2">
           <h2 class="eyebrow">Shared runner folder</h2>
           <label class="block space-y-1.5"><span class="text-sm text-gray-300">Absolute path</span><span class="flex gap-2"><input name="path" class="field font-mono" required disabled><button type="button" data-pick-storage class="btn btn-ghost shrink-0" disabled>Browse…</button></span></label>
@@ -132,6 +138,30 @@ export const settingsView: View = (root) => {
       showCache();
       toast('Cache cleared.');
     });
+
+    const backupInfo = root.querySelector<HTMLElement>('#backup-info');
+    if (backupInfo) {
+      const showBackup = (at: number | null) => { backupInfo.textContent = at ? `Last backup: ${new Date(at * 1000).toLocaleString()}` : 'No backup yet'; };
+      backup.get().then((b) => showBackup(b.updatedAt)).catch(() => showBackup(null));
+      const guard = async (job: () => Promise<void>) => {
+        try { await job(); } catch (err) { toast(String(err), 'err'); }
+      };
+      root.querySelector('#backup-now')!.addEventListener('click', () => void guard(async () => {
+        showBackup(Math.floor(await backupNow() / 1000));
+        toast('Backup saved.');
+      }));
+      root.querySelector('#backup-restore')!.addEventListener('click', () => void guard(async () => {
+        if (!confirm('Replace profiles, assignments, matches and the games folder on this computer with the backup? Custom launchers with the same id are overwritten.')) return;
+        if (await restoreBackup()) toast('Backup restored.');
+        else toast('There is no backup on your account.', 'err');
+      }));
+      root.querySelector('#backup-delete')!.addEventListener('click', () => void guard(async () => {
+        if (!confirm('Delete the backup from your account?')) return;
+        await backup.remove();
+        showBackup(null);
+        toast('Backup deleted.');
+      }));
+    }
 
     const status = root.querySelector<HTMLElement>('#status');
     root.querySelector('#server')?.addEventListener('submit', async (e) => {
