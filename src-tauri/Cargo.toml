@@ -9,6 +9,14 @@ license = "MIT"
 name = "penguindb_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[[bin]]
+name = "penguindb-desktop-native"
+path = "src/bin/native.rs"
+required-features = ["native-ui"]
+
+[features]
+native-ui = ["dep:eframe"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -28,3 +36,7 @@ serde_yaml = "0.9"
 tauri-plugin-dialog = "2.8.4"
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.4.0"
+eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }

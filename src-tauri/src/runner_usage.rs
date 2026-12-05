@@ -27,18 +27,18 @@ struct Counts {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct RunnerCount {
-    path: String,
-    games: usize,
-    bottles: usize,
-    alias_games: usize,
-    alias_for: Option<String>,
+pub struct RunnerCount {
+    pub path: String,
+    pub games: usize,
+    pub bottles: usize,
+    pub alias_games: usize,
+    pub alias_for: Option<String>,
 }
 
 #[derive(Serialize)]
 pub struct UsageResult {
-    runners: Vec<RunnerCount>,
-    warnings: Vec<String>,
+    pub runners: Vec<RunnerCount>,
+    pub warnings: Vec<String>,
 }
 
 struct Collector {
@@ -342,11 +342,12 @@ fn collect_steam_at(
         return Ok(());
     };
     let mut tools: HashMap<String, HashSet<PathBuf>> = HashMap::new();
-    for candidate in collector
-        .candidates
-        .iter()
-        .filter(|c| c.launcher == "steam" && c.kind == "proton" && c.flatpak == is_flatpak && !c.name.starts_with('.'))
-    {
+    for candidate in collector.candidates.iter().filter(|c| {
+        c.launcher == "steam"
+            && c.kind == "proton"
+            && c.flatpak == is_flatpak
+            && !c.name.starts_with('.')
+    }) {
         let manifest = candidate.path.join("compatibilitytool.vdf");
         let identifiers = match read_optional(&manifest) {
             Ok(Some(text)) => match steam_tool_identifiers(&text) {
@@ -867,7 +868,11 @@ mod tests {
             symlink(target, link).unwrap();
         }
         fs::write(alias.join("compatibilitytool.vdf"), r#""compatibilitytools" { "compat_tools" { "steam-alias-id" { "install_path" "." } } }"#).unwrap();
-        fs::copy(alias.join("compatibilitytool.vdf"), backup.join("compatibilitytool.vdf")).unwrap();
+        fs::copy(
+            alias.join("compatibilitytool.vdf"),
+            backup.join("compatibilitytool.vdf"),
+        )
+        .unwrap();
         fs::write(shared.join("compatibilitytool.vdf"), r#""compatibilitytools" { "compat_tools" { "GE-Proton11-12" { "install_path" "." } } }"#).unwrap();
         fs::write(
             fixture.path("steam/config/config.vdf"),

@@ -21,25 +21,25 @@ static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Serialize)]
 pub struct Candidate {
-    path: String,
-    label: String,
-    flatpak: bool,
+    pub path: String,
+    pub label: String,
+    pub flatpak: bool,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Group {
-    kind: String,
-    name: String,
-    shared_exists: bool,
-    shared_blocked: bool,
-    candidates: Vec<Candidate>,
+    pub kind: String,
+    pub name: String,
+    pub shared_exists: bool,
+    pub shared_blocked: bool,
+    pub candidates: Vec<Candidate>,
 }
 
 #[derive(Serialize)]
 pub struct MigrationPlan {
-    groups: Vec<Group>,
-    warnings: Vec<String>,
+    pub groups: Vec<Group>,
+    pub warnings: Vec<String>,
 }
 
 fn scan(local: &[Location], shared: &[Location]) -> Result<MigrationPlan, String> {
@@ -116,23 +116,23 @@ pub async fn scan_runner_migration() -> Result<MigrationPlan, String> {
 
 #[derive(Deserialize)]
 pub struct Selection {
-    kind: String,
-    name: String,
-    source: Option<String>,
+    pub kind: String,
+    pub name: String,
+    pub source: Option<String>,
 }
 
 #[derive(Serialize)]
 pub struct MigrationResult {
-    copied: usize,
-    linked: usize,
-    warnings: Vec<String>,
-    errors: Vec<String>,
+    pub copied: usize,
+    pub linked: usize,
+    pub warnings: Vec<String>,
+    pub errors: Vec<String>,
 }
 
 #[derive(Clone, Serialize)]
-struct MigrationProgress {
-    completed: u64,
-    total: u64,
+pub struct MigrationProgress {
+    pub completed: u64,
+    pub total: u64,
 }
 
 fn count_files(path: &Path) -> Result<u64, String> {
@@ -843,8 +843,8 @@ fn save_storage_path(root: &Path) -> Result<(), String> {
 
 #[derive(Serialize)]
 pub struct StorageChange {
-    path: String,
-    backup: Option<String>,
+    pub path: String,
+    pub backup: Option<String>,
 }
 
 fn move_storage(old: &Path, new: &Path, flatpaks: &[Location]) -> Result<PathBuf, String> {
@@ -1252,14 +1252,34 @@ pub async fn migrate_runners(
     selections: Vec<Selection>,
     allow_flatpak: bool,
 ) -> Result<MigrationResult, String> {
+    let progress_app = app.clone();
+    migrate_runners_with_progress(
+        selections,
+        allow_flatpak,
+        move |message| {
+            if let Err(error) = app.emit("runner-migration-progress", &message) {
+                eprintln!("Cannot report runner migration progress: {error}");
+            }
+        },
+        move |progress| {
+            if let Err(error) = progress_app.emit("runner-migration-file-progress", progress) {
+                eprintln!("Cannot report runner migration file progress: {error}");
+            }
+        },
+    )
+    .await
+}
+
+pub(crate) async fn migrate_runners_with_progress(
+    selections: Vec<Selection>,
+    allow_flatpak: bool,
+    report_log: impl Fn(String) + Send + Sync + 'static,
+    report_progress: impl Fn(MigrationProgress) + Send + Sync + 'static,
+) -> Result<MigrationResult, String> {
     let guard = begin_runner_operation()?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
-        let mut report = |message: String| {
-            if let Err(e) = app.emit("runner-migration-progress", &message) {
-                eprintln!("Cannot report runner migration progress: {e}");
-            }
-        };
+        let mut report = |message: String| report_log(message);
         report("Checking launcher folders and validating selections.".into());
         let local = locations();
         let shared = shared_locations()?;
@@ -1268,9 +1288,7 @@ pub async fn migrate_runners(
         report("Counting files to estimate migration progress.".into());
         let total = progress_total(&selections)?;
         let emit_progress = |completed| {
-            if let Err(e) = app.emit("runner-migration-file-progress", MigrationProgress { completed, total }) {
-                eprintln!("Cannot report runner migration file progress: {e}");
-            }
+            report_progress(MigrationProgress { completed, total });
         };
         emit_progress(0);
         let mut completed = 0u64;

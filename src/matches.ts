@@ -20,6 +20,17 @@ export const links = {
     const v = load()[`${kind}:${id}`];
     return !v ? [] : Array.isArray(v) ? v : [v];
   },
+  nativeSnapshot: (): { links: Record<string, Link[]> } => {
+    const native: Record<string, Link[]> = {};
+    for (const [key, value] of Object.entries(load())) {
+      const entries = Array.isArray(value) ? value : [value];
+      if (entries.some((entry) => !entry || typeof entry.slug !== 'string' || typeof entry.title !== 'string')) {
+        throw new Error(`Manual game links for ${key} are invalid.`);
+      }
+      if (entries.length) native[key] = entries;
+    }
+    return { links: native };
+  },
   /** Replaces all links with a single game. */
   set: (kind: string, id: string, game: GameSummary) => save({ ...load(), [`${kind}:${id}`]: [{ slug: game.slug, title: game.title }] }),
   add: (kind: string, id: string, game: GameSummary) => {

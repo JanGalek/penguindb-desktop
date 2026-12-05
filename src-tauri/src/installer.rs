@@ -20,7 +20,7 @@ pub struct InstallRequest {
     pub env: Vec<(String, String)>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallPlan {
     /// Shell words that start a Windows program, e.g. `/opt/GE-Proton/proton run`.
@@ -46,8 +46,12 @@ fn expand(path: &str) -> PathBuf {
     }
 }
 
-fn quote(value: &str) -> String {
-    if !value.is_empty() && value.chars().all(|c| c.is_ascii_alphanumeric() || "_./:@%+=,-".contains(c)) {
+pub(crate) fn quote(value: &str) -> String {
+    if !value.is_empty()
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_./:@%+=,-".contains(c))
+    {
         value.to_string()
     } else {
         format!("'{}'", value.replace('\'', r"'\''"))
@@ -68,20 +72,38 @@ fn plan(req: &InstallRequest) -> Result<InstallPlan, String> {
         }
         let (steam, _) = find_steam().ok_or("Proton needs Steam to be installed")?;
         let data = folder.join("proton-data");
-        env.retain(|(k, _)| k != "STEAM_COMPAT_DATA_PATH" && k != "STEAM_COMPAT_CLIENT_INSTALL_PATH");
+        env.retain(|(k, _)| {
+            k != "STEAM_COMPAT_DATA_PATH" && k != "STEAM_COMPAT_CLIENT_INSTALL_PATH"
+        });
         env.push(("STEAM_COMPAT_DATA_PATH".into(), data.display().to_string()));
-        env.push(("STEAM_COMPAT_CLIENT_INSTALL_PATH".into(), steam.display().to_string()));
+        env.push((
+            "STEAM_COMPAT_CLIENT_INSTALL_PATH".into(),
+            steam.display().to_string(),
+        ));
         env.retain(|(k, _)| k != "WINE");
-        if let Some(w) = ["files/bin/wine64", "dist/bin/wine64"].iter().map(|b| dir.join(b)).find(|b| b.exists()) {
+        if let Some(w) = ["files/bin/wine64", "dist/bin/wine64"]
+            .iter()
+            .map(|b| dir.join(b))
+            .find(|b| b.exists())
+        {
             env.push(("WINE".into(), w.display().to_string()));
         }
-        (format!("{} run", quote(&proton.display().to_string())), data.join("pfx/drive_c"))
+        (
+            format!("{} run", quote(&proton.display().to_string())),
+            data.join("pfx/drive_c"),
+        )
     } else {
         let bin = if req.runner_dir.is_empty() {
             "wine".to_string()
         } else {
             let dir = PathBuf::from(&req.runner_dir);
-            ["bin/wine64", "bin/wine"].iter().map(|b| dir.join(b)).find(|b| b.exists()).ok_or_else(|| format!("No wine binary in {}", dir.display()))?.display().to_string()
+            ["bin/wine64", "bin/wine"]
+                .iter()
+                .map(|b| dir.join(b))
+                .find(|b| b.exists())
+                .ok_or_else(|| format!("No wine binary in {}", dir.display()))?
+                .display()
+                .to_string()
         };
         let prefix = folder.join("prefix");
         env.retain(|(k, _)| k != "WINEPREFIX");
@@ -92,7 +114,12 @@ fn plan(req: &InstallRequest) -> Result<InstallPlan, String> {
         }
         (quote(&bin), prefix.join("drive_c"))
     };
-    Ok(InstallPlan { runner_command, env, drive_c: drive_c.display().to_string(), folder: folder.display().to_string() })
+    Ok(InstallPlan {
+        runner_command,
+        env,
+        drive_c: drive_c.display().to_string(),
+        folder: folder.display().to_string(),
+    })
 }
 
 /// Runs the installer and waits until it exits.
@@ -104,11 +131,25 @@ pub async fn run_installer(request: InstallRequest) -> Result<InstallOutcome, St
             return Err(format!("{} is not a file", installer.display()));
         }
         let plan = plan(&request)?;
-        fs::create_dir_all(&plan.folder).map_err(|e| format!("Cannot create {}: {e}", plan.folder))?;
-        let is_msi = installer.extension().is_some_and(|e| e.eq_ignore_ascii_case("msi"));
+        fs::create_dir_all(&plan.folder)
+            .map_err(|e| format!("Cannot create {}: {e}", plan.folder))?;
+        let is_msi = installer
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("msi"));
         let target = quote(&installer.display().to_string());
-        let line = format!("exec {} {}", plan.runner_command, if is_msi { format!("msiexec /i {target}") } else { target });
-        let dir = installer.parent().map(Path::to_path_buf).unwrap_or_else(home);
+        let line = format!(
+            "exec {} {}",
+            plan.runner_command,
+            if is_msi {
+                format!("msiexec /i {target}")
+            } else {
+                target
+            }
+        );
+        let dir = installer
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(home);
         let status = Command::new("sh")
             .args(["-c", &line])
             .envs(plan.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
@@ -118,7 +159,10 @@ pub async fn run_installer(request: InstallRequest) -> Result<InstallOutcome, St
             .stderr(Stdio::null())
             .status()
             .map_err(|e| format!("Cannot start the installer: {e}"))?;
-        Ok(InstallOutcome { plan, exit_code: status.code() })
+        Ok(InstallOutcome {
+            plan,
+            exit_code: status.code(),
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -126,20 +170,35 @@ pub async fn run_installer(request: InstallRequest) -> Result<InstallOutcome, St
 
 fn prefix_of(env: &[(String, String)]) -> Option<String> {
     let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
-    get("WINEPREFIX").or_else(|| get("STEAM_COMPAT_DATA_PATH").map(|d| format!("{}/pfx", d.trim_end_matches('/'))))
+    get("WINEPREFIX").or_else(|| {
+        get("STEAM_COMPAT_DATA_PATH").map(|d| format!("{}/pfx", d.trim_end_matches('/')))
+    })
 }
 
 /// Runs winecfg, wineboot or winetricks verbs inside the prefix of a game's environment.
 #[tauri::command]
-pub async fn prefix_tool(env: Vec<(String, String)>, tool: String, verbs: Vec<String>) -> Result<Option<i32>, String> {
+pub async fn prefix_tool(
+    env: Vec<(String, String)>,
+    tool: String,
+    verbs: Vec<String>,
+) -> Result<Option<i32>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let prefix = prefix_of(&env).ok_or("This game has no Wine prefix")?;
-        let wine = env.iter().find(|(k, _)| k == "WINE").map(|(_, v)| v.clone()).unwrap_or_else(|| "wine".into());
+        let wine = env
+            .iter()
+            .find(|(k, _)| k == "WINE")
+            .map(|(_, v)| v.clone())
+            .unwrap_or_else(|| "wine".into());
         let line = match tool.as_str() {
             "winecfg" => format!("exec {} winecfg", quote(&wine)),
             "wineboot" => format!("exec {} wineboot -u", quote(&wine)),
             "winetricks" => {
-                if verbs.is_empty() || verbs.iter().any(|v| !v.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))) {
+                if verbs.is_empty()
+                    || verbs.iter().any(|v| {
+                        !v.chars()
+                            .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+                    })
+                {
                     return Err("Enter valid winetricks verbs".into());
                 }
                 format!("exec winetricks -q {}", verbs.join(" "))
@@ -166,7 +225,16 @@ mod tests {
     use super::*;
 
     fn request(runner_dir: &str, proton: bool) -> InstallRequest {
-        InstallRequest { installer: String::new(), runner_dir: runner_dir.into(), proton, folder: "/tmp/penguin test/game".into(), env: vec![("WINEPREFIX".into(), "/old".into()), ("A".into(), "1".into())] }
+        InstallRequest {
+            installer: String::new(),
+            runner_dir: runner_dir.into(),
+            proton,
+            folder: "/tmp/penguin test/game".into(),
+            env: vec![
+                ("WINEPREFIX".into(), "/old".into()),
+                ("A".into(), "1".into()),
+            ],
+        }
     }
 
     #[test]
@@ -174,7 +242,9 @@ mod tests {
         let p = plan(&request("", false)).unwrap();
         assert_eq!(p.runner_command, "wine");
         assert_eq!(p.drive_c, "/tmp/penguin test/game/prefix/drive_c");
-        assert!(p.env.contains(&("WINEPREFIX".into(), "/tmp/penguin test/game/prefix".into())));
+        assert!(p
+            .env
+            .contains(&("WINEPREFIX".into(), "/tmp/penguin test/game/prefix".into())));
         assert_eq!(p.env.iter().filter(|(k, _)| k == "WINEPREFIX").count(), 1);
         assert!(p.env.contains(&("A".into(), "1".into())));
     }
@@ -182,7 +252,11 @@ mod tests {
     #[test]
     fn missing_proton_is_reported() {
         assert!(plan(&request("/nonexistent", true)).is_err());
-        assert!(plan(&InstallRequest { folder: " ".into(), ..request("", false) }).is_err());
+        assert!(plan(&InstallRequest {
+            folder: " ".into(),
+            ..request("", false)
+        })
+        .is_err());
     }
 
     #[test]

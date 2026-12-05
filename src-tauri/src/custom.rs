@@ -7,7 +7,11 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-const PREFIX_VARS: [&str; 3] = ["WINEPREFIX", "STEAM_COMPAT_DATA_PATH", "STEAM_COMPAT_CLIENT_INSTALL_PATH"];
+const PREFIX_VARS: [&str; 3] = [
+    "WINEPREFIX",
+    "STEAM_COMPAT_DATA_PATH",
+    "STEAM_COMPAT_CLIENT_INSTALL_PATH",
+];
 
 pub const PREFIX: &str = "custom-";
 
@@ -34,18 +38,27 @@ pub struct CustomLauncher {
 }
 
 fn store_path() -> PathBuf {
-    config_home().join("penguindb-desktop").join("custom-launchers.json")
+    config_home()
+        .join("penguindb-desktop")
+        .join("custom-launchers.json")
 }
 
 fn load() -> Vec<CustomLauncher> {
-    fs::read_to_string(store_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    fs::read_to_string(store_path())
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
 }
 
 fn store(list: &[CustomLauncher]) -> Result<(), String> {
     let path = store_path();
     fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_string_pretty(list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    fs::write(
+        &tmp,
+        serde_json::to_string_pretty(list).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
     fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
@@ -57,11 +70,16 @@ struct Played {
 }
 
 fn played_path() -> PathBuf {
-    config_home().join("penguindb-desktop").join("playtime.json")
+    config_home()
+        .join("penguindb-desktop")
+        .join("playtime.json")
 }
 
 fn load_played() -> std::collections::HashMap<String, Played> {
-    fs::read_to_string(played_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    fs::read_to_string(played_path())
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
 }
 
 fn add_played(key: &str, seconds: u64, last: i64) {
@@ -82,7 +100,11 @@ fn add_played(key: &str, seconds: u64, last: i64) {
 }
 
 fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
 }
 
 fn validate(l: &CustomLauncher) -> Result<(), String> {
@@ -100,11 +122,18 @@ fn validate(l: &CustomLauncher) -> Result<(), String> {
         if g.title.trim().is_empty() || g.command.trim().is_empty() {
             return Err(format!("“{}” needs a title and a command", g.id));
         }
-        if g.env.iter().any(|(k, v)| k.is_empty() || k.contains(['=', '\0']) || v.contains('\0')) {
+        if g.env
+            .iter()
+            .any(|(k, v)| k.is_empty() || k.contains(['=', '\0']) || v.contains('\0'))
+        {
             return Err(format!("“{}” has an invalid environment variable", g.title));
         }
     }
     Ok(())
+}
+
+pub(crate) fn validate_custom_launcher(launcher: &CustomLauncher) -> Result<(), String> {
+    validate(launcher)
 }
 
 pub fn scan() -> Vec<LauncherInfo> {
@@ -120,9 +149,20 @@ pub fn scan() -> Vec<LauncherInfo> {
                 .games
                 .into_iter()
                 .map(|g| {
-                    let p = played.get(&format!("{PREFIX}{}/{}", l.id, g.id)).cloned().unwrap_or_default();
+                    let p = played
+                        .get(&format!("{PREFIX}{}/{}", l.id, g.id))
+                        .cloned()
+                        .unwrap_or_default();
                     let cover = (!g.cover.trim().is_empty()).then_some(g.cover);
-                    LibraryGame { id: g.id, title: g.title, installed: true, cover, nonsteam: false, playtime: (p.seconds / 60) as u32, last_played: p.last }
+                    LibraryGame {
+                        id: g.id,
+                        title: g.title,
+                        installed: true,
+                        cover,
+                        nonsteam: false,
+                        playtime: (p.seconds / 60) as u32,
+                        last_played: p.last,
+                    }
                 })
                 .collect(),
             error: None,
@@ -130,7 +170,11 @@ pub fn scan() -> Vec<LauncherInfo> {
         .collect()
 }
 
-fn game_of<'a>(list: &'a mut [CustomLauncher], kind: &str, id: &str) -> Result<&'a mut CustomGame, String> {
+fn game_of<'a>(
+    list: &'a mut [CustomLauncher],
+    kind: &str,
+    id: &str,
+) -> Result<&'a mut CustomGame, String> {
     let launcher = kind.strip_prefix(PREFIX).ok_or("Not a custom launcher")?;
     list.iter_mut()
         .find(|l| l.id == launcher)
@@ -141,10 +185,61 @@ fn game_of<'a>(list: &'a mut [CustomLauncher], kind: &str, id: &str) -> Result<&
 pub fn read_setup(kind: &str, id: &str) -> Result<CurrentSetup, String> {
     let mut list = load();
     let g = game_of(&mut list, kind, id)?;
-    Ok(CurrentSetup { raw: None, env: g.env.clone(), wrappers: g.wrappers.clone(), args: g.args.clone() })
+    Ok(CurrentSetup {
+        raw: None,
+        env: g.env.clone(),
+        wrappers: g.wrappers.clone(),
+        args: g.args.clone(),
+    })
+}
+
+pub fn apply_setup(kind: &str, id: &str, setup: &Setup) -> Result<(), String> {
+    let mut list = load();
+    let game = game_of(&mut list, kind, id)?;
+    let keys: std::collections::HashSet<_> =
+        setup.env.iter().map(|(key, _)| key.as_str()).collect();
+    game.env.retain(|(key, _)| !keys.contains(key.as_str()));
+    game.env.extend(setup.env.iter().cloned());
+    for wrapper in &setup.wrappers {
+        if !game.wrappers.contains(wrapper) {
+            game.wrappers.push(wrapper.clone());
+        }
+    }
+    if !setup.args.trim().is_empty() && !game.args.contains(setup.args.trim()) {
+        game.args = [game.args.trim(), setup.args.trim()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    let launcher_id = kind.strip_prefix(PREFIX).ok_or("Not a custom launcher")?;
+    let launcher = list
+        .iter()
+        .find(|launcher| launcher.id == launcher_id)
+        .ok_or("The custom launcher was not found")?;
+    validate(launcher)?;
+    store(&list)
 }
 
 pub fn launch(app: tauri::AppHandle, kind: &str, id: &str) -> Result<(), String> {
+    launch_inner(
+        kind,
+        id,
+        Some(Box::new(move || {
+            let _ = tauri::Emitter::emit(&app, "game-ended", ());
+        })),
+    )
+}
+
+pub fn launch_native(kind: &str, id: &str) -> Result<(), String> {
+    launch_inner(kind, id, None)
+}
+
+fn launch_inner(
+    kind: &str,
+    id: &str,
+    on_ended: Option<Box<dyn FnOnce() + Send + 'static>>,
+) -> Result<(), String> {
     let mut list = load();
     let g = game_of(&mut list, kind, id)?.clone();
     let mut line = String::from("exec ");
@@ -158,7 +253,11 @@ pub fn launch(app: tauri::AppHandle, kind: &str, id: &str) -> Result<(), String>
         line.push_str(g.args.trim());
     }
     let mut cmd = Command::new("sh");
-    cmd.args(["-c", &line]).envs(g.env.iter().map(|(k, v)| (k.as_str(), v.as_str()))).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.args(["-c", &line])
+        .envs(g.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     let cwd = g.cwd.trim();
     if !cwd.is_empty() {
         let dir = match cwd.strip_prefix("~/") {
@@ -166,25 +265,37 @@ pub fn launch(app: tauri::AppHandle, kind: &str, id: &str) -> Result<(), String>
             None => PathBuf::from(cwd),
         };
         if !dir.is_dir() {
-            return Err(format!("The working directory {} does not exist", dir.display()));
+            return Err(format!(
+                "The working directory {} does not exist",
+                dir.display()
+            ));
         }
         cmd.current_dir(dir);
     }
-    let mut child = cmd.spawn().map_err(|e| format!("Cannot start the game: {e}"))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Cannot start the game: {e}"))?;
     let key = format!("{kind}/{id}");
     let started = std::time::Instant::now();
     std::thread::spawn(move || {
         let _ = child.wait();
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
         add_played(&key, started.elapsed().as_secs(), now);
-        let _ = tauri::Emitter::emit(&app, "game-ended", ());
+        if let Some(on_ended) = on_ended {
+            on_ended();
+        }
     });
     Ok(())
 }
 
 #[tauri::command]
 pub async fn custom_list() -> Result<Vec<CustomLauncher>, String> {
-    tauri::async_runtime::spawn_blocking(load).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(load)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Adds or replaces a launcher together with its games.
@@ -201,6 +312,35 @@ pub async fn custom_save(launcher: CustomLauncher) -> Result<(), String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+pub async fn restore_custom_launchers(restore: Vec<CustomLauncher>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || store(&merge_restored_launchers(load(), restore)?))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn merge_restored_launchers(
+    mut launchers: Vec<CustomLauncher>,
+    restore: Vec<CustomLauncher>,
+) -> Result<Vec<CustomLauncher>, String> {
+    let mut restored_ids = std::collections::HashSet::new();
+    for launcher in &restore {
+        validate(launcher)?;
+        if !restored_ids.insert(launcher.id.as_str()) {
+            return Err(format!("Duplicate custom launcher ID “{}”", launcher.id));
+        }
+    }
+    for launcher in restore {
+        match launchers
+            .iter_mut()
+            .find(|existing| existing.id == launcher.id)
+        {
+            Some(existing) => *existing = launcher,
+            None => launchers.push(launcher),
+        }
+    }
+    Ok(launchers)
 }
 
 #[tauri::command]
@@ -222,7 +362,14 @@ pub async fn apply_custom(launcher: String, setup: Setup) -> Result<String, Stri
         let g = game_of(&mut list, &launcher, &setup.id)?;
         let title = g.title.clone();
         // The prefix variables make the game start at all, so a profile never drops them.
-        let mut env: Vec<(String, String)> = g.env.iter().filter(|(k, _)| PREFIX_VARS.contains(&k.as_str()) && !setup.env.iter().any(|(n, _)| n == k)).cloned().collect();
+        let mut env: Vec<(String, String)> = g
+            .env
+            .iter()
+            .filter(|(k, _)| {
+                PREFIX_VARS.contains(&k.as_str()) && !setup.env.iter().any(|(n, _)| n == k)
+            })
+            .cloned()
+            .collect();
         env.extend(setup.env);
         g.env = env;
         g.wrappers = setup.wrappers;
@@ -240,11 +387,46 @@ mod tests {
 
     #[test]
     fn rejects_bad_launchers() {
-        let mut l = CustomLauncher { id: "mine".into(), name: "Mine".into(), games: vec![CustomGame { id: "a".into(), title: "A".into(), command: "true".into(), ..Default::default() }] };
+        let mut l = CustomLauncher {
+            id: "mine".into(),
+            name: "Mine".into(),
+            games: vec![CustomGame {
+                id: "a".into(),
+                title: "A".into(),
+                command: "true".into(),
+                ..Default::default()
+            }],
+        };
         assert!(validate(&l).is_ok());
         l.games.push(l.games[0].clone());
         assert!(validate(&l).is_err());
         l.id = "../x".into();
         assert!(validate(&l).is_err());
+    }
+
+    #[test]
+    fn backup_restore_replaces_matching_launchers_and_keeps_other_ones() {
+        let current = vec![
+            CustomLauncher {
+                id: "shared".into(),
+                name: "Old name".into(),
+                ..Default::default()
+            },
+            CustomLauncher {
+                id: "local".into(),
+                name: "Keep me".into(),
+                ..Default::default()
+            },
+        ];
+        let restored = vec![CustomLauncher {
+            id: "shared".into(),
+            name: "Backup name".into(),
+            ..Default::default()
+        }];
+
+        let merged = merge_restored_launchers(current, restored).unwrap();
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].name, "Backup name");
+        assert_eq!(merged[1].name, "Keep me");
     }
 }

@@ -17,9 +17,7 @@ impl Parser<'_> {
                 Some(c) if c.is_whitespace() => {
                     self.chars.next();
                 }
-                Some('/') => {
-                    while !matches!(self.chars.next(), Some('\n') | None) {}
-                }
+                Some('/') => while !matches!(self.chars.next(), Some('\n') | None) {},
                 _ => break,
             }
         }
@@ -82,18 +80,26 @@ impl Parser<'_> {
 }
 
 pub fn parse(text: &str) -> Result<Vec<(String, Node)>, String> {
-    Parser { chars: text.chars().peekable() }.object(true)
+    Parser {
+        chars: text.chars().peekable(),
+    }
+    .object(true)
 }
 
 fn escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\t', "\\t")
+    s.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+        .replace('\t', "\\t")
 }
 
 fn write_items(items: &[(String, Node)], depth: usize, out: &mut String) {
     let pad = "\t".repeat(depth);
     for (key, node) in items {
         match node {
-            Node::Value(v) => out.push_str(&format!("{pad}\"{}\"\t\t\"{}\"\n", escape(key), escape(v))),
+            Node::Value(v) => {
+                out.push_str(&format!("{pad}\"{}\"\t\t\"{}\"\n", escape(key), escape(v)))
+            }
             Node::Object(children) => {
                 out.push_str(&format!("{pad}\"{}\"\n{pad}{{\n", escape(key)));
                 write_items(children, depth + 1, out);
@@ -110,7 +116,10 @@ pub fn serialize(items: &[(String, Node)]) -> String {
 }
 
 /// Returns the child object named `key` (case-insensitive), creating it when missing.
-pub fn child<'a>(items: &'a mut Vec<(String, Node)>, key: &str) -> Result<&'a mut Vec<(String, Node)>, String> {
+pub fn child<'a>(
+    items: &'a mut Vec<(String, Node)>,
+    key: &str,
+) -> Result<&'a mut Vec<(String, Node)>, String> {
     let at = match items.iter().position(|(k, _)| k.eq_ignore_ascii_case(key)) {
         Some(i) => i,
         None => {
@@ -147,7 +156,15 @@ mod tests {
         let mut tree = parse(text).unwrap();
         assert_eq!(serialize(&tree), text);
         let root = child(&mut tree, "UserLocalConfigStore").unwrap();
-        let apps = child(child(child(child(root, "Software").unwrap(), "valve").unwrap(), "steam").unwrap(), "apps").unwrap();
+        let apps = child(
+            child(
+                child(child(root, "Software").unwrap(), "valve").unwrap(),
+                "steam",
+            )
+            .unwrap(),
+            "apps",
+        )
+        .unwrap();
         let app = child(apps, "480").unwrap();
         set_value(app, "LaunchOptions", "gamemoderun %command%");
         let out = serialize(&tree);
@@ -167,7 +184,10 @@ mod tests {
     fn parses_local_steam_config() {
         let root = crate::launchers::find_steam().expect("steam").0;
         for user in std::fs::read_dir(root.join("userdata")).unwrap().flatten() {
-            let Ok(text) = std::fs::read_to_string(user.path().join("config/localconfig.vdf")) else { continue };
+            let Ok(text) = std::fs::read_to_string(user.path().join("config/localconfig.vdf"))
+            else {
+                continue;
+            };
             let tree = parse(&text).unwrap();
             let again = parse(&serialize(&tree)).unwrap();
             assert_eq!(tree, again);

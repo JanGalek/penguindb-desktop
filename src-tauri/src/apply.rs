@@ -79,9 +79,17 @@ pub struct CurrentSetup {
 
 fn read_steam(id: &str) -> Result<CurrentSetup, String> {
     let (root, _) = find_steam().ok_or("Steam was not found")?;
-    for user in fs::read_dir(root.join("userdata")).into_iter().flatten().flatten() {
-        let Ok(text) = fs::read_to_string(user.path().join("config/localconfig.vdf")) else { continue };
-        let Ok(mut tree) = vdf::parse(&text) else { continue };
+    for user in fs::read_dir(root.join("userdata"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let Ok(text) = fs::read_to_string(user.path().join("config/localconfig.vdf")) else {
+            continue;
+        };
+        let Ok(mut tree) = vdf::parse(&text) else {
+            continue;
+        };
         let found = (|| -> Result<Option<String>, String> {
             let store = vdf::child(&mut tree, "UserLocalConfigStore")?;
             let software = vdf::child(store, "Software")?;
@@ -90,12 +98,19 @@ fn read_steam(id: &str) -> Result<CurrentSetup, String> {
             let apps = vdf::child(steam, "apps")?;
             let app = vdf::child(apps, id)?;
             Ok(app.iter().find_map(|(k, n)| match n {
-                vdf::Node::Value(v) if k.eq_ignore_ascii_case("LaunchOptions") && !v.trim().is_empty() => Some(v.clone()),
+                vdf::Node::Value(v)
+                    if k.eq_ignore_ascii_case("LaunchOptions") && !v.trim().is_empty() =>
+                {
+                    Some(v.clone())
+                }
                 _ => None,
             }))
         })()?;
         if found.is_some() {
-            return Ok(CurrentSetup { raw: found, ..Default::default() });
+            return Ok(CurrentSetup {
+                raw: found,
+                ..Default::default()
+            });
         }
     }
     Ok(CurrentSetup::default())
@@ -104,17 +119,36 @@ fn read_steam(id: &str) -> Result<CurrentSetup, String> {
 fn read_lutris(id: &str) -> Result<CurrentSetup, String> {
     let (root, is_flatpak) = find_lutris().ok_or("Lutris was not found")?;
     let path = lutris_config_file(&root, is_flatpak, id)?;
-    let Ok(text) = fs::read_to_string(&path) else { return Ok(CurrentSetup::default()) };
-    let doc: serde_yaml::Value = serde_yaml::from_str(&text).map_err(|e| format!("Invalid YAML in {}: {e}", path.display()))?;
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Ok(CurrentSetup::default());
+    };
+    let doc: serde_yaml::Value = serde_yaml::from_str(&text)
+        .map_err(|e| format!("Invalid YAML in {}: {e}", path.display()))?;
     let text_of = |v: Option<&serde_yaml::Value>| match v {
         Some(serde_yaml::Value::String(s)) => s.clone(),
         Some(serde_yaml::Value::Number(n)) => n.to_string(),
         Some(serde_yaml::Value::Bool(b)) => b.to_string(),
         _ => String::new(),
     };
-    let env = doc["system"]["env"].as_mapping().map(|m| m.iter().map(|(k, v)| (text_of(Some(k)), text_of(Some(v)))).collect()).unwrap_or_default();
+    let env = doc["system"]["env"]
+        .as_mapping()
+        .map(|m| {
+            m.iter()
+                .map(|(k, v)| (text_of(Some(k)), text_of(Some(v))))
+                .collect()
+        })
+        .unwrap_or_default();
     let prefix = text_of(doc["system"].get("prefix_command"));
-    Ok(CurrentSetup { raw: None, env, wrappers: if prefix.trim().is_empty() { vec![] } else { vec![prefix.trim().to_string()] }, args: text_of(doc["game"].get("args")) })
+    Ok(CurrentSetup {
+        raw: None,
+        env,
+        wrappers: if prefix.trim().is_empty() {
+            vec![]
+        } else {
+            vec![prefix.trim().to_string()]
+        },
+        args: text_of(doc["game"].get("args")),
+    })
 }
 
 fn read_heroic(id: &str) -> Result<CurrentSetup, String> {
@@ -123,13 +157,39 @@ fn read_heroic(id: &str) -> Result<CurrentSetup, String> {
     if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
         return Err("Invalid Heroic game id".into());
     }
-    let Ok(text) = fs::read_to_string(root.join("GamesConfig").join(format!("{id}.json"))) else { return Ok(CurrentSetup::default()) };
-    let doc: Value = serde_json::from_str(&text).map_err(|e| format!("Invalid Heroic configuration: {e}"))?;
+    let Ok(text) = fs::read_to_string(root.join("GamesConfig").join(format!("{id}.json"))) else {
+        return Ok(CurrentSetup::default());
+    };
+    let doc: Value =
+        serde_json::from_str(&text).map_err(|e| format!("Invalid Heroic configuration: {e}"))?;
     let game = &doc[id];
     let str_of = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let env = game["enviromentOptions"].as_array().map(|l| l.iter().map(|e| (str_of(e, "key"), str_of(e, "value"))).collect()).unwrap_or_default();
-    let wrappers = game["wrapperOptions"].as_array().map(|l| l.iter().map(|e| format!("{} {}", str_of(e, "exe"), str_of(e, "args")).trim().to_string()).collect()).unwrap_or_default();
-    Ok(CurrentSetup { raw: None, env, wrappers, args: str_of(game, "launcherArgs") })
+    let env = game["enviromentOptions"]
+        .as_array()
+        .map(|l| {
+            l.iter()
+                .map(|e| (str_of(e, "key"), str_of(e, "value")))
+                .collect()
+        })
+        .unwrap_or_default();
+    let wrappers = game["wrapperOptions"]
+        .as_array()
+        .map(|l| {
+            l.iter()
+                .map(|e| {
+                    format!("{} {}", str_of(e, "exe"), str_of(e, "args"))
+                        .trim()
+                        .to_string()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(CurrentSetup {
+        raw: None,
+        env,
+        wrappers,
+        args: str_of(game, "launcherArgs"),
+    })
 }
 
 /// Reads what a game is already configured with, so applying a profile can keep it.
@@ -153,10 +213,18 @@ pub async fn read_setup(launcher: String, id: String) -> Result<CurrentSetup, St
 fn steam_clients() -> (bool, bool) {
     let (mut native, mut flatpak) = (false, false);
     for e in fs::read_dir("/proc").into_iter().flatten().flatten() {
-        if !e.file_name().to_string_lossy().chars().all(|c| c.is_ascii_digit()) || !fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim() == "steam") {
+        if !e
+            .file_name()
+            .to_string_lossy()
+            .chars()
+            .all(|c| c.is_ascii_digit())
+            || !fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim() == "steam")
+        {
             continue;
         }
-        if fs::read_to_string(e.path().join("cgroup")).is_ok_and(|c| c.contains("com.valvesoftware.Steam")) {
+        if fs::read_to_string(e.path().join("cgroup"))
+            .is_ok_and(|c| c.contains("com.valvesoftware.Steam"))
+        {
             flatpak = true;
         } else {
             native = true;
@@ -171,14 +239,29 @@ pub fn stop_flatpak_steam() -> Result<(), String> {
     if crate::system::running_in_flatpak() {
         return Err("Stop Flatpak Steam manually from Desktop Mode.".into());
     }
-    let status = Command::new("flatpak").args(["kill", "com.valvesoftware.Steam"]).status().map_err(|e| format!("Cannot run flatpak: {e}"))?;
-    if status.success() { Ok(()) } else { Err("Flatpak could not stop Steam".into()) }
+    let status = Command::new("flatpak")
+        .args(["kill", "com.valvesoftware.Steam"])
+        .status()
+        .map_err(|e| format!("Cannot run flatpak: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("Flatpak could not stop Steam".into())
+    }
 }
 
 fn steam_running() -> bool {
-    fs::read_dir("/proc").into_iter().flatten().flatten().any(|e| {
-        e.file_name().to_string_lossy().chars().all(|c| c.is_ascii_digit()) && fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim() == "steam")
-    })
+    fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .chars()
+                .all(|c| c.is_ascii_digit())
+                && fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim() == "steam")
+        })
 }
 
 fn steam_command(is_flatpak: bool, args: &[&str]) -> Command {
@@ -189,13 +272,17 @@ fn steam_command(is_flatpak: bool, args: &[&str]) -> Command {
     } else {
         Command::new("steam")
     };
-    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     cmd
 }
 
 fn set_compat_tools(root: &Path, changes: &[SteamChange]) -> Result<(), String> {
     let path = root.join("config/config.vdf");
-    let text = fs::read_to_string(&path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+    let text =
+        fs::read_to_string(&path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
     let mut tree = vdf::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     let store = vdf::child(&mut tree, "InstallConfigStore")?;
     let software = vdf::child(store, "Software")?;
@@ -203,7 +290,9 @@ fn set_compat_tools(root: &Path, changes: &[SteamChange]) -> Result<(), String> 
     let steam = vdf::child(valve, "Steam")?;
     let mapping = vdf::child(steam, "CompatToolMapping")?;
     for change in changes {
-        let Some(tool) = change.tool.as_deref().filter(|t| !t.is_empty()) else { continue };
+        let Some(tool) = change.tool.as_deref().filter(|t| !t.is_empty()) else {
+            continue;
+        };
         if change.appid.is_empty() || !change.appid.chars().all(|c| c.is_ascii_digit()) {
             return Err(format!("Invalid Steam app id: {}", change.appid));
         }
@@ -221,9 +310,15 @@ fn set_compat_tools(root: &Path, changes: &[SteamChange]) -> Result<(), String> 
 
 fn set_launch_options(root: &Path, changes: &[SteamChange]) -> Result<usize, String> {
     let mut written = 0;
-    for user in fs::read_dir(root.join("userdata")).into_iter().flatten().flatten() {
+    for user in fs::read_dir(root.join("userdata"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let path = user.path().join("config/localconfig.vdf");
-        let Ok(text) = fs::read_to_string(&path) else { continue };
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
         let mut tree = vdf::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         let store = vdf::child(&mut tree, "UserLocalConfigStore")?;
         let software = vdf::child(store, "Software")?;
@@ -261,13 +356,22 @@ pub async fn steam_status() -> SteamStatus {
         }
     })
     .await
-    .unwrap_or(SteamStatus { installed: false, running: false, flatpak: false, manual_close_required: false })
+    .unwrap_or(SteamStatus {
+        installed: false,
+        running: false,
+        flatpak: false,
+        manual_close_required: false,
+    })
 }
 
 /// Writes launch options. Steam rewrites localconfig.vdf on exit, so while it runs the change is
 /// refused unless `restart` is set, in which case Steam is closed, patched and started again.
 #[tauri::command]
-pub async fn apply_steam(changes: Vec<SteamChange>, restart: bool, steam_closed: bool) -> Result<String, String> {
+pub async fn apply_steam(
+    changes: Vec<SteamChange>,
+    restart: bool,
+    steam_closed: bool,
+) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (root, is_flatpak) = find_steam().ok_or("Steam was not found")?;
         let manual_close_required = crate::system::running_in_flatpak();
@@ -307,27 +411,45 @@ pub async fn apply_steam(changes: Vec<SteamChange>, restart: bool, steam_closed:
 // ---- Lutris ----
 
 fn lutris_config_file(root: &Path, is_flatpak: bool, slug: &str) -> Result<PathBuf, String> {
-    let conn = Connection::open_with_flags(root.join("pga.db"), OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+    let conn = Connection::open_with_flags(root.join("pga.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| e.to_string())?;
     let configpath: String = conn
-        .query_row("SELECT configpath FROM games WHERE slug = ?1 ORDER BY installed DESC LIMIT 1", [slug], |r| r.get(0))
+        .query_row(
+            "SELECT configpath FROM games WHERE slug = ?1 ORDER BY installed DESC LIMIT 1",
+            [slug],
+            |r| r.get(0),
+        )
         .map_err(|_| "Game not found in the Lutris database".to_string())?;
     if configpath.is_empty() || configpath.contains(['/', '\\']) || configpath.starts_with('.') {
         return Err("This Lutris game has no configuration file".into());
     }
-    let dir = if is_flatpak { flatpak("net.lutris.Lutris").join("config/lutris/games") } else { config_home().join("lutris/games") };
+    let dir = if is_flatpak {
+        flatpak("net.lutris.Lutris").join("config/lutris/games")
+    } else {
+        config_home().join("lutris/games")
+    };
     Ok(dir.join(format!("{configpath}.yml")))
 }
 
-fn yaml_map<'a>(value: &'a mut serde_yaml::Value, key: &str) -> Result<&'a mut serde_yaml::Mapping, String> {
+fn yaml_map<'a>(
+    value: &'a mut serde_yaml::Value,
+    key: &str,
+) -> Result<&'a mut serde_yaml::Mapping, String> {
     if value.is_null() {
         *value = serde_yaml::Value::Mapping(Default::default());
     }
-    let map = value.as_mapping_mut().ok_or("Unexpected Lutris configuration layout")?;
-    let entry = map.entry(key.into()).or_insert(serde_yaml::Value::Mapping(Default::default()));
+    let map = value
+        .as_mapping_mut()
+        .ok_or("Unexpected Lutris configuration layout")?;
+    let entry = map
+        .entry(key.into())
+        .or_insert(serde_yaml::Value::Mapping(Default::default()));
     if entry.is_null() {
         *entry = serde_yaml::Value::Mapping(Default::default());
     }
-    entry.as_mapping_mut().ok_or_else(|| format!("Unexpected Lutris value for \"{key}\""))
+    entry
+        .as_mapping_mut()
+        .ok_or_else(|| format!("Unexpected Lutris value for \"{key}\""))
 }
 
 #[tauri::command]
@@ -335,12 +457,16 @@ pub async fn apply_lutris(setup: Setup) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (root, is_flatpak) = find_lutris().ok_or("Lutris was not found")?;
         let path = lutris_config_file(&root, is_flatpak, &setup.id)?;
-        let text = fs::read_to_string(&path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
-        let mut doc: serde_yaml::Value = serde_yaml::from_str(&text).map_err(|e| format!("Invalid YAML in {}: {e}", path.display()))?;
+        let text = fs::read_to_string(&path)
+            .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+        let mut doc: serde_yaml::Value = serde_yaml::from_str(&text)
+            .map_err(|e| format!("Invalid YAML in {}: {e}", path.display()))?;
 
         let system = yaml_map(&mut doc, "system")?;
         if !setup.env.is_empty() {
-            let env = system.entry("env".into()).or_insert(serde_yaml::Value::Mapping(Default::default()));
+            let env = system
+                .entry("env".into())
+                .or_insert(serde_yaml::Value::Mapping(Default::default()));
             if env.is_null() {
                 *env = serde_yaml::Value::Mapping(Default::default());
             }
@@ -350,17 +476,38 @@ pub async fn apply_lutris(setup: Setup) -> Result<String, String> {
             }
         }
         if !setup.wrappers.is_empty() {
-            let current = system.get("prefix_command").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            system.insert("prefix_command".into(), setup.wrappers.iter().fold(current, |acc, w| merge_words(&acc, w)).into());
+            let current = system
+                .get("prefix_command")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            system.insert(
+                "prefix_command".into(),
+                setup
+                    .wrappers
+                    .iter()
+                    .fold(current, |acc, w| merge_words(&acc, w))
+                    .into(),
+            );
         }
         if !setup.args.trim().is_empty() {
             let game = yaml_map(&mut doc, "game")?;
-            let current = game.get("args").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            game.insert("args".into(), merge_words(&current, setup.args.trim()).into());
+            let current = game
+                .get("args")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            game.insert(
+                "args".into(),
+                merge_words(&current, setup.args.trim()).into(),
+            );
         }
 
         backup(&path);
-        write_atomic(&path, &serde_yaml::to_string(&doc).map_err(|e| e.to_string())?)?;
+        write_atomic(
+            &path,
+            &serde_yaml::to_string(&doc).map_err(|e| e.to_string())?,
+        )?;
         Ok(path.display().to_string())
     })
     .await
@@ -376,11 +523,16 @@ pub async fn set_lutris_runner(id: String, runner: String) -> Result<String, Str
         }
         let (root, is_flatpak) = find_lutris().ok_or("Lutris was not found")?;
         let path = lutris_config_file(&root, is_flatpak, &id)?;
-        let text = fs::read_to_string(&path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
-        let mut doc: serde_yaml::Value = serde_yaml::from_str(&text).map_err(|e| format!("Invalid YAML in {}: {e}", path.display()))?;
+        let text = fs::read_to_string(&path)
+            .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+        let mut doc: serde_yaml::Value = serde_yaml::from_str(&text)
+            .map_err(|e| format!("Invalid YAML in {}: {e}", path.display()))?;
         yaml_map(&mut doc, "wine")?.insert("version".into(), runner.into());
         backup(&path);
-        write_atomic(&path, &serde_yaml::to_string(&doc).map_err(|e| e.to_string())?)?;
+        write_atomic(
+            &path,
+            &serde_yaml::to_string(&doc).map_err(|e| e.to_string())?,
+        )?;
         Ok(path.display().to_string())
     })
     .await
@@ -401,19 +553,29 @@ pub async fn apply_heroic(setup: Setup) -> Result<String, String> {
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let path = dir.join(format!("{}.json", setup.id));
         let mut doc: Value = match fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str(&text).map_err(|e| format!("Invalid JSON in {}: {e}", path.display()))?,
+            Ok(text) => serde_json::from_str(&text)
+                .map_err(|e| format!("Invalid JSON in {}: {e}", path.display()))?,
             Err(_) => json!({}),
         };
-        let top = doc.as_object_mut().ok_or("Unexpected Heroic configuration layout")?;
+        let top = doc
+            .as_object_mut()
+            .ok_or("Unexpected Heroic configuration layout")?;
         let game = top.entry(setup.id.clone()).or_insert_with(|| json!({}));
-        let game = game.as_object_mut().ok_or("Unexpected Heroic configuration layout")?;
+        let game = game
+            .as_object_mut()
+            .ok_or("Unexpected Heroic configuration layout")?;
 
         if !setup.env.is_empty() {
             // Heroic's own spelling of the key.
             let list = game.entry("enviromentOptions").or_insert_with(|| json!([]));
-            let list = list.as_array_mut().ok_or("Unexpected Heroic environment layout")?;
+            let list = list
+                .as_array_mut()
+                .ok_or("Unexpected Heroic environment layout")?;
             for (k, v) in &setup.env {
-                match list.iter_mut().find(|e| e.get("key").and_then(Value::as_str) == Some(k)) {
+                match list
+                    .iter_mut()
+                    .find(|e| e.get("key").and_then(Value::as_str) == Some(k))
+                {
                     Some(entry) => entry["value"] = json!(v),
                     None => list.push(json!({ "key": k, "value": v })),
                 }
@@ -421,24 +583,39 @@ pub async fn apply_heroic(setup: Setup) -> Result<String, String> {
         }
         if !setup.wrappers.is_empty() {
             let list = game.entry("wrapperOptions").or_insert_with(|| json!([]));
-            let list = list.as_array_mut().ok_or("Unexpected Heroic wrapper layout")?;
+            let list = list
+                .as_array_mut()
+                .ok_or("Unexpected Heroic wrapper layout")?;
             for wrapper in &setup.wrappers {
                 let (exe, args) = wrapper.split_once(' ').unwrap_or((wrapper, ""));
-                match list.iter_mut().find(|e| e.get("exe").and_then(Value::as_str) == Some(exe)) {
+                match list
+                    .iter_mut()
+                    .find(|e| e.get("exe").and_then(Value::as_str) == Some(exe))
+                {
                     Some(entry) => entry["args"] = json!(args),
                     None => list.push(json!({ "exe": exe, "args": args })),
                 }
             }
         }
         if !setup.args.trim().is_empty() {
-            let current = game.get("launcherArgs").and_then(Value::as_str).unwrap_or("").to_string();
-            game.insert("launcherArgs".into(), json!(merge_words(&current, setup.args.trim())));
+            let current = game
+                .get("launcherArgs")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            game.insert(
+                "launcherArgs".into(),
+                json!(merge_words(&current, setup.args.trim())),
+            );
         }
 
         if path.exists() {
             backup(&path);
         }
-        write_atomic(&path, &serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?)?;
+        write_atomic(
+            &path,
+            &serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?,
+        )?;
         Ok(path.display().to_string())
     })
     .await
@@ -446,24 +623,63 @@ pub async fn apply_heroic(setup: Setup) -> Result<String, String> {
 }
 /// Starts a game through its launcher's URL handler (the launcher opens itself if needed).
 #[tauri::command]
-pub fn launch_game(app: tauri::AppHandle, launcher: String, id: String, nonsteam: bool) -> Result<(), String> {
+pub fn launch_game(
+    app: tauri::AppHandle,
+    launcher: String,
+    id: String,
+    nonsteam: bool,
+) -> Result<(), String> {
     if launcher.starts_with(crate::custom::PREFIX) {
         return crate::custom::launch(app, &launcher, &id);
     }
-    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')) {
+    launch_game_native(&launcher, &id, nonsteam)
+}
+
+pub fn launch_game_native(launcher: &str, id: &str, nonsteam: bool) -> Result<(), String> {
+    if launcher.starts_with(crate::custom::PREFIX) {
+        return crate::custom::launch_native(launcher, id);
+    }
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+    {
         return Err("Invalid game id".into());
     }
-    if launcher == "steam" && matches!(find_steam(), Some((_, false))) && steam_clients() == (true, true) {
+    if launcher == "steam"
+        && matches!(find_steam(), Some((_, false)))
+        && steam_clients() == (true, true)
+    {
         return Err("steam_conflict".into());
     }
-    let (url, found, native, app_id) = match launcher.as_str() {
+    let (url, found, native, app_id) = match launcher {
         "steam" if nonsteam => {
             let appid: u64 = id.parse().map_err(|_| "Invalid shortcut id")?;
-            (format!("steam://rungameid/{}", (appid << 32) | 0x0200_0000), find_steam(), "steam", "com.valvesoftware.Steam")
+            (
+                format!("steam://rungameid/{}", (appid << 32) | 0x0200_0000),
+                find_steam(),
+                "steam",
+                "com.valvesoftware.Steam",
+            )
         }
-        "steam" => (format!("steam://rungameid/{id}"), find_steam(), "steam", "com.valvesoftware.Steam"),
-        "lutris" => (format!("lutris:rungame/{id}"), find_lutris(), "lutris", "net.lutris.Lutris"),
-        "heroic" => (format!("heroic://launch/{id}"), find_heroic(), "heroic", "com.heroicgameslauncher.hgl"),
+        "steam" => (
+            format!("steam://rungameid/{id}"),
+            find_steam(),
+            "steam",
+            "com.valvesoftware.Steam",
+        ),
+        "lutris" => (
+            format!("lutris:rungame/{id}"),
+            find_lutris(),
+            "lutris",
+            "net.lutris.Lutris",
+        ),
+        "heroic" => (
+            format!("heroic://launch/{id}"),
+            find_heroic(),
+            "heroic",
+            "com.heroicgameslauncher.hgl",
+        ),
         _ => return Err("This launcher cannot start games from here".into()),
     };
     // The URL goes to the installation the game was found in; xdg-open would pick whichever handler the system prefers.
@@ -485,7 +701,6 @@ pub fn launch_game(app: tauri::AppHandle, launcher: String, id: String, nonsteam
         .map(|_| ())
         .map_err(|e| format!("Cannot start the game: {e}"))
 }
-
 
 /// Selects the Wine or Proton build a Heroic game runs with; `dir` is the runner's folder, `proton` tells the two apart.
 #[tauri::command]
@@ -528,15 +743,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn native_game_launch_rejects_invalid_ids_and_unsupported_launchers() {
+        assert!(launch_game_native("steam", "../game", false).is_err());
+        assert!(launch_game_native("unknown", "123", false).is_err());
+    }
+
+    #[test]
     fn writes_compat_tool_mapping() {
         let root = std::env::temp_dir().join(format!("penguindb-compat-{}", std::process::id()));
         fs::create_dir_all(root.join("config")).unwrap();
         fs::write(root.join("config/config.vdf"), "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"Other\"\t\t\"1\"\n\t\t\t}\n\t\t}\n\t}\n}\n").unwrap();
-        let change = SteamChange { appid: "242920".into(), options: None, tool: Some("GE-Proton10-1".into()) };
+        let change = SteamChange {
+            appid: "242920".into(),
+            options: None,
+            tool: Some("GE-Proton10-1".into()),
+        };
         set_compat_tools(&root, &[change]).unwrap();
         let out = fs::read_to_string(root.join("config/config.vdf")).unwrap();
-        assert!(out.contains("\"CompatToolMapping\"") && out.contains("\"242920\"") && out.contains("\"GE-Proton10-1\"") && out.contains("\"Other\""));
-        let bad = SteamChange { appid: "1".into(), options: None, tool: Some("../x".into()) };
+        assert!(
+            out.contains("\"CompatToolMapping\"")
+                && out.contains("\"242920\"")
+                && out.contains("\"GE-Proton10-1\"")
+                && out.contains("\"Other\"")
+        );
+        let bad = SteamChange {
+            appid: "1".into(),
+            options: None,
+            tool: Some("../x".into()),
+        };
         assert!(set_compat_tools(&root, &[bad]).is_err());
         fs::remove_dir_all(&root).unwrap();
     }

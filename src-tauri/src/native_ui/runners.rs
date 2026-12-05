@@ -1,0 +1,1379 @@
+use super::{Color32, CornerRadius, Frame, Margin, NativeApp, RichText, MUTED, PANEL, PURPLE};
+use crate::runner_usage::UsageResult;
+use crate::runners::{InstallResult, Progress, RunnerDir};
+use eframe::egui;
+use serde::Deserialize;
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
+const SOURCES: &[(&str, &str, &str, &str)] = &[
+    (
+        "ge-proton",
+        "GE-Proton",
+        "proton",
+        "Proton with extra patches and codecs, from GloriousEggroll.",
+    ),
+    (
+        "proton-cachyos",
+        "Proton-CachyOS",
+        "proton",
+        "Performance-tuned Proton build from CachyOS.",
+    ),
+    (
+        "umu-proton",
+        "UMU-Proton",
+        "proton",
+        "Proton build from Open Wine Components, used by umu-launcher.",
+    ),
+    (
+        "proton-sarek",
+        "Proton-Sarek",
+        "proton",
+        "Proton for older GPUs without full Vulkan support.",
+    ),
+    (
+        "wine-ge",
+        "Wine-GE",
+        "wine",
+        "Wine with game patches from GloriousEggroll.",
+    ),
+    (
+        "wine-lutris",
+        "Wine-Lutris",
+        "wine",
+        "Wine builds maintained by Lutris.",
+    ),
+    (
+        "wine-builds-kron4ek",
+        "Wine (Kron4ek)",
+        "wine",
+        "Vanilla and Staging Wine builds by Kron4ek.",
+    ),
+    (
+        "wine-bottles",
+        "Wine-Bottles",
+        "wine",
+        "Soda, the Wine build used by Bottles.",
+    ),
+    (
+        "dxvk",
+        "DXVK",
+        "dxvk",
+        "Direct3D 9/10/11 to Vulkan translation.",
+    ),
+    (
+        "vkd3d-proton",
+        "VKD3D-Proton",
+        "vkd3d",
+        "Direct3D 12 to Vulkan translation.",
+    ),
+];
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Release {
+    tag: String,
+    url: String,
+    size: u64,
+    published: String,
+}
+
+#[derive(Deserialize)]
+struct ReleaseResponse {
+    releases: Vec<Release>,
+}
+
+#[derive(Clone)]
+struct InspectionConfirmation {
+    release: Release,
+    source: String,
+    target: String,
+    name: String,
+    reinstall: bool,
+}
+
+#[derive(Default)]
+struct MigrationState {
+    open: bool,
+    scanning: bool,
+    plan: Option<crate::runner_migration::MigrationPlan>,
+    choices: HashMap<(String, String), String>,
+    allow_flatpak: bool,
+    busy: bool,
+    progress: Option<crate::runner_migration::MigrationProgress>,
+    log: Vec<String>,
+    result: Option<crate::runner_migration::MigrationResult>,
+    error: Option<String>,
+}
+
+enum Task {
+    Directories(Result<Vec<RunnerDir>, String>),
+    Usage(Result<UsageResult, String>),
+    Releases(String, Result<Vec<Release>, String>),
+    Progress(Progress),
+    Install(Result<InstallResult, String>),
+    Inspect(Result<crate::runners::InspectionResult, String>),
+    Remove(Result<(), String>),
+    MigrationPlan(Result<crate::runner_migration::MigrationPlan, String>),
+    MigrationLog(String),
+    MigrationProgress(crate::runner_migration::MigrationProgress),
+    Migration(Result<crate::runner_migration::MigrationResult, String>),
+}
+
+pub(super) struct State {
+    source: String,
+    selected_release: Option<String>,
+    selected_target: String,
+    allow_flatpak: bool,
+    dirs: Option<Result<Vec<RunnerDir>, String>>,
+    loading_dirs: bool,
+    usage: Option<Result<UsageResult, String>>,
+    loading_usage: bool,
+    releases: HashMap<String, Result<Vec<Release>, String>>,
+    loading_releases: HashSet<String>,
+    busy: bool,
+    busy_message: String,
+    progress: Option<Progress>,
+    notice: Option<Result<String, String>>,
+    inspection_confirmation: Option<InspectionConfirmation>,
+    remove_confirmation: Option<(String, String, bool, String)>,
+    migration: MigrationState,
+    tx: Sender<Task>,
+    rx: Receiver<Task>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            source: SOURCES[0].0.to_string(),
+            selected_release: None,
+            selected_target: String::new(),
+            allow_flatpak: false,
+            dirs: None,
+            loading_dirs: false,
+            usage: None,
+            loading_usage: false,
+            releases: HashMap::new(),
+            loading_releases: HashSet::new(),
+            busy: false,
+            busy_message: String::new(),
+            progress: None,
+            notice: None,
+            inspection_confirmation: None,
+            remove_confirmation: None,
+            migration: MigrationState::default(),
+            tx,
+            rx,
+        }
+    }
+}
+
+impl State {
+    fn load_directories(&mut self, context: &egui::Context) {
+        self.loading_dirs = true;
+        let sender = self.tx.clone();
+        let context = context.clone();
+        thread::spawn(move || {
+            let result = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())
+                .and_then(|runtime| runtime.block_on(crate::runners::list_runners()));
+            let _ = sender.send(Task::Directories(result));
+            context.request_repaint();
+        });
+    }
+
+    fn load_usage(&mut self, context: &egui::Context) {
+        self.loading_usage = true;
+        let sender = self.tx.clone();
+        let context = context.clone();
+        thread::spawn(move || {
+            let result = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())
+                .and_then(|runtime| runtime.block_on(crate::runner_usage::runner_usage()));
+            let _ = sender.send(Task::Usage(result));
+            context.request_repaint();
+        });
+    }
+
+    fn load_releases(&mut self, source: &str, context: &egui::Context) {
+        self.loading_releases.insert(source.to_string());
+        let sender = self.tx.clone();
+        let context = context.clone();
+        let source = source.to_string();
+        thread::spawn(move || {
+            let result = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())
+                .and_then(|runtime| {
+                    runtime.block_on(async {
+                        let value = crate::api::request(
+                            reqwest::Method::GET,
+                            super::API_BASE.to_string(),
+                            format!("/runners/{source}"),
+                            None,
+                            None,
+                        )
+                        .await?;
+                        serde_json::from_value::<ReleaseResponse>(value)
+                            .map(|response| response.releases)
+                            .map_err(|error| format!("Invalid runner release response: {error}"))
+                    })
+                });
+            let _ = sender.send(Task::Releases(source, result));
+            context.request_repaint();
+        });
+    }
+
+    fn install(&mut self, context: &egui::Context) {
+        let Some(Ok(releases)) = self.releases.get(&self.source) else {
+            return;
+        };
+        let Some(release) = releases
+            .iter()
+            .find(|release| Some(release.tag.as_str()) == self.selected_release.as_deref())
+            .cloned()
+        else {
+            self.notice = Some(Err("Select an available runner release.".into()));
+            return;
+        };
+        let Some(Ok(dirs)) = &self.dirs else {
+            return;
+        };
+        let Some(target) = dirs.iter().find(|dir| dir.path == self.selected_target) else {
+            self.notice = Some(Err("Select an available runner folder.".into()));
+            return;
+        };
+        let target_path = target.path.clone();
+        let share = target.launcher == "shared";
+        let allow_flatpak = share && self.allow_flatpak;
+        let source = self.source.clone();
+        let sender = self.tx.clone();
+        let context = context.clone();
+        let progress_sender = sender.clone();
+        let progress_context = context.clone();
+        self.busy = true;
+        self.busy_message = "Preparing runner installation…".into();
+        self.progress = None;
+        self.notice = None;
+        thread::spawn(move || {
+            let result = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())
+                .and_then(|runtime| {
+                    runtime.block_on(crate::runners::install_runner_with_progress(
+                        source,
+                        release.tag,
+                        release.url,
+                        target_path,
+                        share,
+                        allow_flatpak,
+                        move |progress| {
+                            let _ = progress_sender.send(Task::Progress(progress));
+                            progress_context.request_repaint();
+                        },
+                    ))
+                });
+            let _ = sender.send(Task::Install(result));
+            context.request_repaint();
+        });
+    }
+
+    fn remove(&mut self, path: String, context: &egui::Context) {
+        self.busy = true;
+        self.busy_message = "Removing runner…".into();
+        self.notice = None;
+        let sender = self.tx.clone();
+        let context = context.clone();
+        thread::spawn(move || {
+            let result = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())
+                .and_then(|runtime| runtime.block_on(crate::runners::remove_runner(path)));
+            let _ = sender.send(Task::Remove(result));
+            context.request_repaint();
+        });
+    }
+
+    fn inspect(&mut self, action: InspectionConfirmation, context: &egui::Context) {
+        self.busy = true;
+        self.busy_message = if action.reinstall {
+            "Preparing runner reinstall…".into()
+        } else {
+            "Preparing runner verification…".into()
+        };
+        self.progress = None;
+        self.notice = None;
+        let sender = self.tx.clone();
+        let context = context.clone();
+        let progress_sender = sender.clone();
+        let progress_context = context.clone();
+        thread::spawn(move || {
+            let result = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())
+                .and_then(|runtime| {
+                    runtime.block_on(crate::runners::inspect_runner_with_progress(
+                        action.source,
+                        action.release.tag,
+                        action.release.url,
+                        action.target,
+                        action.name,
+                        action.reinstall,
+                        move |progress| {
+                            let _ = progress_sender.send(Task::Progress(progress));
+                            progress_context.request_repaint();
+                        },
+                    ))
+                });
+            let _ = sender.send(Task::Inspect(result));
+            context.request_repaint();
+        });
+    }
+
+    fn scan_migration(&mut self, context: &egui::Context) {
+        self.migration.open = true;
+        self.migration.scanning = true;
+        self.migration.plan = None;
+        self.migration.choices.clear();
+        self.migration.allow_flatpak = false;
+        self.migration.result = None;
+        self.migration.error = None;
+        let sender = self.tx.clone();
+        let context = context.clone();
+        thread::spawn(move || {
+            let result = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())
+                .and_then(|runtime| {
+                    runtime.block_on(crate::runner_migration::scan_runner_migration())
+                });
+            let _ = sender.send(Task::MigrationPlan(result));
+            context.request_repaint();
+        });
+    }
+
+    fn migrate_selected(&mut self, context: &egui::Context) {
+        let Some(plan) = &self.migration.plan else {
+            return;
+        };
+        let mut selections = Vec::new();
+        for group in &plan.groups {
+            let key = (group.kind.clone(), group.name.clone());
+            let Some(choice) = self.migration.choices.get(&key) else {
+                self.migration.error = Some(format!("Choose an option for {}.", group.name));
+                return;
+            };
+            if choice.is_empty() {
+                self.migration.error = Some(format!("Choose an option for {}.", group.name));
+                return;
+            }
+            if choice == "skip" {
+                continue;
+            }
+            let source = if let Some(index) = choice.strip_prefix("source:") {
+                let Some(candidate) = index
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|index| group.candidates.get(index))
+                else {
+                    self.migration.error = Some(format!(
+                        "The selected source for {} is no longer available.",
+                        group.name
+                    ));
+                    return;
+                };
+                if candidate.flatpak && !self.migration.allow_flatpak {
+                    self.migration.error = Some(format!(
+                        "Enable Flatpak access or choose another source for {}.",
+                        group.name
+                    ));
+                    return;
+                }
+                Some(candidate.path.clone())
+            } else if choice == "shared" && group.shared_exists && !group.shared_blocked {
+                None
+            } else {
+                self.migration.error = Some(format!(
+                    "The selection for {} is no longer valid.",
+                    group.name
+                ));
+                return;
+            };
+            selections.push(crate::runner_migration::Selection {
+                kind: group.kind.clone(),
+                name: group.name.clone(),
+                source,
+            });
+        }
+
+        self.migration.busy = true;
+        self.migration.error = None;
+        self.migration.result = None;
+        self.migration.log.clear();
+        self.migration.progress = None;
+        let allow_flatpak = self.migration.allow_flatpak;
+        let sender = self.tx.clone();
+        let context = context.clone();
+        let log_sender = sender.clone();
+        let log_context = context.clone();
+        let progress_sender = sender.clone();
+        let progress_context = context.clone();
+        thread::spawn(move || {
+            let result = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())
+                .and_then(|runtime| {
+                    runtime.block_on(crate::runner_migration::migrate_runners_with_progress(
+                        selections,
+                        allow_flatpak,
+                        move |message| {
+                            let _ = log_sender.send(Task::MigrationLog(message));
+                            log_context.request_repaint();
+                        },
+                        move |progress| {
+                            let _ = progress_sender.send(Task::MigrationProgress(progress));
+                            progress_context.request_repaint();
+                        },
+                    ))
+                });
+            let _ = sender.send(Task::Migration(result));
+            context.request_repaint();
+        });
+    }
+
+    fn poll(&mut self) -> bool {
+        let mut runners_changed = false;
+        while let Ok(task) = self.rx.try_recv() {
+            match task {
+                Task::Directories(result) => {
+                    self.dirs = Some(result);
+                    self.loading_dirs = false;
+                }
+                Task::Usage(result) => {
+                    self.usage = Some(result);
+                    self.loading_usage = false;
+                }
+                Task::Releases(source, result) => {
+                    self.loading_releases.remove(&source);
+                    if let Ok(releases) = &result {
+                        if self.selected_release.is_none() && source == self.source {
+                            self.selected_release =
+                                releases.first().map(|release| release.tag.clone());
+                        }
+                    }
+                    self.releases.insert(source, result);
+                }
+                Task::Progress(progress) => self.progress = Some(progress),
+                Task::Install(result) => {
+                    runners_changed |= result.is_ok();
+                    self.busy = false;
+                    self.busy_message.clear();
+                    self.dirs = None;
+                    self.usage = None;
+                    self.notice = Some(match result {
+                        Ok(result) => {
+                            let mut message = if result.linked > 0 {
+                                format!(
+                                    "Installed and linked to {} launcher location(s).",
+                                    result.linked
+                                )
+                            } else {
+                                "Runner installed.".into()
+                            };
+                            if !result.warnings.is_empty() {
+                                message.push('\n');
+                                message.push_str(&result.warnings.join("\n"));
+                            }
+                            Ok(message)
+                        }
+                        Err(error) => Err(error),
+                    });
+                }
+                Task::Inspect(result) => {
+                    runners_changed |= result.as_ref().is_ok_and(|result| result.backup.is_some());
+                    self.busy = false;
+                    self.busy_message.clear();
+                    self.dirs = None;
+                    self.usage = None;
+                    self.notice = Some(match result {
+                        Ok(result) => {
+                            let mut message = result.detail;
+                            if let Some(backup) = result.backup {
+                                message.push_str(&format!("\nOriginal backup: {backup}"));
+                            }
+                            if result.matches {
+                                Ok(message)
+                            } else {
+                                Err(message)
+                            }
+                        }
+                        Err(error) => Err(error),
+                    });
+                }
+                Task::Remove(result) => {
+                    runners_changed |= result.is_ok();
+                    self.busy = false;
+                    self.busy_message.clear();
+                    self.dirs = None;
+                    self.usage = None;
+                    self.notice = Some(result.map(|()| "Runner removed.".into()));
+                }
+                Task::MigrationPlan(result) => {
+                    self.migration.scanning = false;
+                    match result {
+                        Ok(plan) => {
+                            for group in &plan.groups {
+                                let choice = if group.shared_blocked {
+                                    "skip".to_string()
+                                } else if group.shared_exists {
+                                    "shared".to_string()
+                                } else if group.candidates.len() == 1
+                                    && !group.candidates[0].flatpak
+                                {
+                                    "source:0".to_string()
+                                } else {
+                                    String::new()
+                                };
+                                self.migration
+                                    .choices
+                                    .insert((group.kind.clone(), group.name.clone()), choice);
+                            }
+                            self.migration.plan = Some(plan);
+                        }
+                        Err(error) => self.migration.error = Some(error),
+                    }
+                }
+                Task::MigrationLog(message) => {
+                    self.migration.log.push(message);
+                    if self.migration.log.len() > 300 {
+                        self.migration.log.remove(0);
+                    }
+                }
+                Task::MigrationProgress(progress) => {
+                    self.migration.progress = Some(progress);
+                }
+                Task::Migration(result) => {
+                    self.migration.busy = false;
+                    self.dirs = None;
+                    self.usage = None;
+                    match result {
+                        Ok(result) => self.migration.result = Some(result),
+                        Err(error) => self.migration.error = Some(error),
+                    }
+                }
+            }
+        }
+        runners_changed
+    }
+}
+
+pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
+    let state = &mut app.runners;
+    let context = ui.ctx().clone();
+    if state.poll() {
+        app.settings.sync_runners_after_change(&context);
+    }
+    if state.dirs.is_none() && !state.loading_dirs && !state.busy {
+        state.load_directories(&context);
+    }
+    if state.usage.is_none() && !state.loading_usage && !state.busy {
+        state.load_usage(&context);
+    }
+    if !state.releases.contains_key(&state.source)
+        && !state.loading_releases.contains(&state.source)
+    {
+        let source = state.source.clone();
+        state.load_releases(&source, &context);
+    }
+
+    ui.add_space(16.0);
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.heading(
+                RichText::new("Runners")
+                    .size(28.0)
+                    .strong()
+                    .color(Color32::WHITE),
+            );
+            ui.label(
+                RichText::new("Install and manage Proton, Wine, DXVK and VKD3D builds.")
+                    .size(13.0)
+                    .color(MUTED),
+            );
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .add_enabled(
+                    !state.busy && !state.migration.busy && !state.migration.scanning,
+                    egui::Button::new("Set up shared runners"),
+                )
+                .clicked()
+            {
+                state.scan_migration(&context);
+            }
+            if ui
+                .add_enabled(
+                    !state.busy && !state.loading_dirs,
+                    egui::Button::new("Refresh"),
+                )
+                .clicked()
+            {
+                state.dirs = None;
+                state.usage = None;
+                state.releases.remove(&state.source);
+                state.selected_release = None;
+                state.load_directories(&context);
+                state.load_usage(&context);
+            }
+        });
+    });
+
+    if let Some(result) = &state.notice {
+        ui.add_space(8.0);
+        match result {
+            Ok(message) => ui.label(RichText::new(message).color(Color32::from_rgb(110, 231, 183))),
+            Err(error) => ui.label(RichText::new(error).color(Color32::LIGHT_RED)),
+        };
+    }
+
+    ui.add_space(14.0);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Release source").color(MUTED));
+        let source_label = source_info(&state.source).map_or("Unknown", |source| source.1);
+        egui::ComboBox::from_id_salt("native-runner-source")
+            .selected_text(source_label)
+            .show_ui(ui, |ui| {
+                for (id, label, _, _) in SOURCES {
+                    if ui
+                        .selectable_value(&mut state.source, (*id).to_string(), *label)
+                        .changed()
+                    {
+                        state.selected_release = None;
+                    }
+                }
+            });
+        if let Some(source) = source_info(&state.source) {
+            ui.label(RichText::new(source.3).size(11.0).color(MUTED));
+        }
+    });
+
+    match state.dirs.clone() {
+        Some(Ok(dirs)) => {
+            let kind = source_info(&state.source).map_or("", |source| source.2);
+            let targets = dirs
+                .iter()
+                .filter(|dir| dir.installable && dir.kind == kind)
+                .collect::<Vec<_>>();
+            if targets.is_empty() {
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new("No compatible managed runner folder was detected.")
+                        .color(Color32::LIGHT_RED),
+                );
+            } else {
+                let selected_target = targets
+                    .iter()
+                    .find(|dir| dir.path == state.selected_target)
+                    .copied()
+                    .unwrap_or_else(|| {
+                        targets
+                            .iter()
+                            .find(|dir| dir.launcher != "shared")
+                            .copied()
+                            .unwrap_or(targets[0])
+                    });
+                state.selected_target = selected_target.path.clone();
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Install to").color(MUTED));
+                    egui::ComboBox::from_id_salt("native-runner-target")
+                        .selected_text(format!(
+                            "{}{}",
+                            selected_target.label,
+                            if selected_target.flatpak {
+                                " (Flatpak)"
+                            } else {
+                                ""
+                            }
+                        ))
+                        .show_ui(ui, |ui| {
+                            for target in &targets {
+                                ui.selectable_value(
+                                    &mut state.selected_target,
+                                    target.path.clone(),
+                                    format!(
+                                        "{}{}",
+                                        target.label,
+                                        if target.flatpak { " (Flatpak)" } else { "" }
+                                    ),
+                                );
+                            }
+                        });
+                    if selected_target.launcher == "shared" {
+                        ui.checkbox(
+                            &mut state.allow_flatpak,
+                            "Grant detected Flatpak launchers read-only access",
+                        );
+                    }
+                });
+
+                match state.releases.get(&state.source).cloned() {
+                    Some(Ok(releases)) if !releases.is_empty() => {
+                        let selected_release = releases
+                            .iter()
+                            .find(|release| {
+                                Some(release.tag.as_str()) == state.selected_release.as_deref()
+                            })
+                            .unwrap_or(&releases[0]);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Release").color(MUTED));
+                            egui::ComboBox::from_id_salt("native-runner-release")
+                                .selected_text(&selected_release.tag)
+                                .show_ui(ui, |ui| {
+                                    for release in releases.iter().take(50) {
+                                        ui.selectable_value(
+                                            &mut state.selected_release,
+                                            Some(release.tag.clone()),
+                                            format!(
+                                                "{} · {} · {}",
+                                                release.tag,
+                                                release.published,
+                                                format_size(release.size)
+                                            ),
+                                        );
+                                    }
+                                });
+                            if ui
+                                .add_enabled(
+                                    !state.busy,
+                                    egui::Button::new("Install selected release").fill(PURPLE),
+                                )
+                                .clicked()
+                            {
+                                state.install(&context);
+                            }
+                        });
+                    }
+                    Some(Ok(_)) => {
+                        ui.label(RichText::new("No releases are available.").color(MUTED));
+                    }
+                    Some(Err(error)) => {
+                        ui.label(RichText::new(error).color(Color32::LIGHT_RED));
+                    }
+                    None => {
+                        ui.label(RichText::new("Loading release list…").color(MUTED));
+                    }
+                }
+                if state.busy {
+                    let message = state.progress.as_ref().map_or_else(
+                        || state.busy_message.clone(),
+                        |progress| match progress.stage {
+                            "download" if progress.total > 0 => format!(
+                                "Downloading {}: {}%",
+                                progress.tag,
+                                progress.downloaded.saturating_mul(100) / progress.total
+                            ),
+                            "download" => format!(
+                                "Downloading {}: {}",
+                                progress.tag,
+                                format_size(progress.downloaded)
+                            ),
+                            "extract" => format!("Extracting {}…", progress.tag),
+                            _ => format!("Working on {}…", progress.tag),
+                        },
+                    );
+                    ui.label(RichText::new(message).color(MUTED));
+                }
+            }
+        }
+        Some(Err(error)) => {
+            ui.add_space(10.0);
+            ui.label(RichText::new(error).color(Color32::LIGHT_RED));
+        }
+        None => {
+            ui.add_space(10.0);
+            ui.label(RichText::new("Scanning runner folders…").color(MUTED));
+        }
+    }
+
+    ui.add_space(20.0);
+    ui.heading(
+        RichText::new("Installed")
+            .size(17.0)
+            .strong()
+            .color(Color32::WHITE),
+    );
+    ui.label(
+        RichText::new(
+            "Usage is a lower bound; native Steam games are not assumed to use Proton. Removing a shared runner also deletes its compatible launcher links.",
+        )
+        .size(11.0)
+        .color(MUTED),
+    );
+    ui.label(
+        RichText::new(
+            "Select a release source above to verify matching installed versions. Verification compares extracted files and permissions; it is not a signature check. Close games and launchers before reinstalling.",
+        )
+        .size(11.0)
+        .color(MUTED),
+    );
+    match &state.usage {
+        Some(Ok(usage)) if !usage.warnings.is_empty() => {
+            ui.label(
+                RichText::new(usage.warnings.join("\n")).color(Color32::from_rgb(252, 211, 77)),
+            );
+        }
+        Some(Err(error)) => {
+            ui.label(
+                RichText::new(format!("Usage scan failed: {error}")).color(Color32::LIGHT_RED),
+            );
+        }
+        None if state.loading_usage => {
+            ui.label(RichText::new("Scanning detected runner usage…").color(MUTED));
+        }
+        _ => {}
+    }
+    if let Some(Ok(dirs)) = state.dirs.clone() {
+        for dir in dirs.iter().filter(|dir| !dir.runners.is_empty()) {
+            Frame::new()
+                .fill(PANEL)
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(12))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.strong(dir.label);
+                        if dir.flatpak {
+                            ui.label(RichText::new("Flatpak").size(10.0).color(MUTED));
+                        }
+                    });
+                    ui.label(RichText::new(&dir.path).monospace().size(10.0).color(MUTED));
+                    for runner in &dir.runners {
+                        ui.separator();
+                        let source_kind = source_info(&state.source).map_or("", |source| source.2);
+                        let inspection_release = if dir.installable
+                            && dir.path == state.selected_target
+                            && dir.kind == source_kind
+                            && !runner.shared_link
+                        {
+                            state
+                                .releases
+                                .get(&state.source)
+                                .and_then(|result| result.as_ref().ok())
+                                .and_then(|releases| matching_release(releases, &runner.name))
+                                .cloned()
+                        } else {
+                            None
+                        };
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&runner.name).strong());
+                            ui.label(
+                                RichText::new(usage_label(&state.usage, &runner.path))
+                                    .size(10.0)
+                                    .color(MUTED),
+                            );
+                            ui.label(
+                                RichText::new(if runner.shared_link {
+                                    "Shared link".to_string()
+                                } else {
+                                    format_size(runner.size)
+                                })
+                                .size(10.0)
+                                .color(MUTED),
+                            );
+                            if let Some(release) = inspection_release {
+                                if ui
+                                    .add_enabled(!state.busy, egui::Button::new("Verify"))
+                                    .clicked()
+                                {
+                                    state.remove_confirmation = None;
+                                    state.inspection_confirmation = Some(InspectionConfirmation {
+                                        release: release.clone(),
+                                        source: state.source.clone(),
+                                        target: dir.path.clone(),
+                                        name: runner.name.clone(),
+                                        reinstall: false,
+                                    });
+                                }
+                                if ui
+                                    .add_enabled(!state.busy, egui::Button::new("Reinstall"))
+                                    .clicked()
+                                {
+                                    state.remove_confirmation = None;
+                                    state.inspection_confirmation = Some(InspectionConfirmation {
+                                        release,
+                                        source: state.source.clone(),
+                                        target: dir.path.clone(),
+                                        name: runner.name.clone(),
+                                        reinstall: true,
+                                    });
+                                }
+                            }
+                            if dir.installable
+                                && ui
+                                    .add_enabled(
+                                        !state.busy,
+                                        egui::Button::new("Remove")
+                                            .fill(Color32::from_rgb(153, 27, 27)),
+                                    )
+                                    .clicked()
+                            {
+                                state.remove_confirmation = Some((
+                                    runner.path.clone(),
+                                    runner.name.clone(),
+                                    dir.launcher == "shared",
+                                    usage_label(&state.usage, &runner.path),
+                                ));
+                            }
+                        });
+                    }
+                });
+            ui.add_space(6.0);
+        }
+        if dirs.iter().all(|dir| dir.runners.is_empty()) {
+            ui.label(RichText::new("No installed runners were found.").color(MUTED));
+        }
+    }
+
+    if let Some((path, name, shared, usage)) = state.remove_confirmation.clone() {
+        egui::Window::new("Remove runner?")
+            .collapsible(false)
+            .resizable(false)
+            .show(&context, |ui| {
+                ui.label(if shared {
+                    format!(
+                        "Permanently remove {name} from the shared folder and remove its detected launcher links? Usage: {usage}."
+                    )
+                } else {
+                    format!(
+                        "Remove {name}? Shared links and their source runner are kept. Usage: {usage}."
+                    )
+                });
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(!state.busy, egui::Button::new("Remove runner"))
+                        .clicked()
+                    {
+                        state.remove_confirmation = None;
+                        state.remove(path.clone(), &context);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        state.remove_confirmation = None;
+                    }
+                });
+            });
+    }
+
+    if let Some(action) = state.inspection_confirmation.clone() {
+        egui::Window::new(if action.reinstall {
+            "Reinstall runner?"
+        } else {
+            "Verify runner?"
+        })
+        .collapsible(false)
+        .resizable(false)
+        .show(&context, |ui| {
+            if action.reinstall {
+                ui.label(format!(
+                    "Reinstall {} from {}? Close games and launchers first. The current folder will be kept as a backup.",
+                    action.name, action.release.tag
+                ));
+            } else {
+                ui.label(format!(
+                    "Download {} and compare its files and permissions with {}? This is not a signature check.",
+                    action.release.tag, action.name
+                ));
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(
+                        !state.busy,
+                        egui::Button::new(if action.reinstall {
+                            "Reinstall runner"
+                        } else {
+                            "Verify runner"
+                        }),
+                    )
+                    .clicked()
+                {
+                    state.inspection_confirmation = None;
+                    state.inspect(action.clone(), &context);
+                }
+                if ui.button("Cancel").clicked() {
+                    state.inspection_confirmation = None;
+                }
+            });
+        });
+    }
+
+    if state.migration.open {
+        migration_dialog(state, &context);
+    }
+}
+
+fn source_info(
+    id: &str,
+) -> Option<&'static (&'static str, &'static str, &'static str, &'static str)> {
+    SOURCES.iter().find(|source| source.0 == id)
+}
+
+fn usage_label(usage: &Option<Result<UsageResult, String>>, path: &str) -> String {
+    match usage {
+        Some(Ok(usage)) => usage
+            .runners
+            .iter()
+            .find(|count| count.path == path)
+            .map(|count| {
+                let games = count.games.saturating_add(count.alias_games);
+                let mut label =
+                    format!("{games} detected game{}", if games == 1 { "" } else { "s" });
+                if count.bottles > 0 {
+                    label.push_str(&format!(
+                        " · {} bottle{}",
+                        count.bottles,
+                        if count.bottles == 1 { "" } else { "s" }
+                    ));
+                }
+                if let Some(alias) = &count.alias_for {
+                    label.push_str(&format!(" · alias for {alias}"));
+                }
+                label
+            })
+            .unwrap_or_else(|| "No detected usage".into()),
+        Some(Err(_)) => "Usage unavailable".into(),
+        None => "Usage loading".into(),
+    }
+}
+
+fn migration_dialog(state: &mut State, context: &egui::Context) {
+    let can_close = !state.migration.scanning && !state.migration.busy;
+    let mut is_open = state.migration.open;
+    let mut window = egui::Window::new("Shared runners")
+        .collapsible(false)
+        .resizable(true)
+        .default_width(620.0);
+    if can_close {
+        window = window.open(&mut is_open);
+    }
+    window.show(context, |ui| {
+        ui.label(
+            RichText::new(
+                "Choose a source for each runner. Existing shared copies are never overwritten; other original copies are kept.",
+            )
+            .color(MUTED),
+        );
+        ui.label(
+            RichText::new(
+                "Close launchers and games before continuing. Verified originals are replaced by links; hidden backups remain beside the original folders.",
+            )
+            .size(11.0)
+            .color(Color32::from_rgb(252, 211, 77)),
+        );
+
+        if state.migration.scanning {
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Scanning installed runners…");
+            });
+        }
+
+        if let Some(error) = &state.migration.error {
+            ui.add_space(8.0);
+            ui.label(RichText::new(error).color(Color32::LIGHT_RED));
+        }
+
+        if let Some(plan) = &state.migration.plan {
+            egui::ScrollArea::vertical()
+                .max_height(280.0)
+                .show(ui, |ui| {
+                    if plan.groups.is_empty() {
+                        ui.label(
+                            RichText::new(
+                                "No existing runners found. You can still install future runners into the shared folder.",
+                            )
+                            .color(MUTED),
+                        );
+                    }
+                    for group in &plan.groups {
+                        Frame::new()
+                            .fill(PANEL)
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.strong(&group.name);
+                                    ui.label(
+                                        RichText::new(&group.kind)
+                                            .size(10.0)
+                                            .color(MUTED),
+                                    );
+                                });
+                                let choice = state
+                                    .migration
+                                    .choices
+                                    .entry((group.kind.clone(), group.name.clone()))
+                                    .or_default();
+                                let selected_text = migration_choice_label(group, choice);
+                                egui::ComboBox::from_id_salt((&group.kind, &group.name))
+                                    .selected_text(selected_text)
+                                    .show_ui(ui, |ui| {
+                                        if group.shared_blocked {
+                                            ui.selectable_value(
+                                                choice,
+                                                "skip".to_string(),
+                                                "Skip — shared destination is occupied",
+                                            );
+                                        } else {
+                                            if !group.shared_exists
+                                                || !group.candidates.is_empty()
+                                            {
+                                                ui.selectable_value(
+                                                    choice,
+                                                    String::new(),
+                                                    "Choose an option…",
+                                                );
+                                            }
+                                            if group.shared_exists {
+                                                ui.selectable_value(
+                                                    choice,
+                                                    "shared".to_string(),
+                                                    "Use existing shared copy",
+                                                );
+                                            } else {
+                                                for (index, candidate) in
+                                                    group.candidates.iter().enumerate()
+                                                {
+                                                    ui.selectable_value(
+                                                        choice,
+                                                        format!("source:{index}"),
+                                                        format!(
+                                                            "{} — {}",
+                                                            candidate.label, candidate.path
+                                                        ),
+                                                    );
+                                                }
+                                            }
+                                            ui.selectable_value(
+                                                choice,
+                                                "skip".to_string(),
+                                                "Skip",
+                                            );
+                                        }
+                                    });
+                            });
+                        ui.add_space(5.0);
+                    }
+                });
+
+            if !plan.warnings.is_empty() {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(plan.warnings.join("\n"))
+                        .size(11.0)
+                        .color(Color32::from_rgb(252, 211, 77)),
+                );
+            }
+
+            ui.checkbox(
+                &mut state.migration.allow_flatpak,
+                "Grant detected Flatpak launchers persistent read-only access",
+            );
+            ui.label(
+                RichText::new(
+                    "Required before replacing a Flatpak original with a shared link. This changes per-user Flatpak permissions.",
+                )
+                .size(10.0)
+                .color(MUTED),
+            );
+        }
+
+        if state.migration.busy {
+            ui.add_space(8.0);
+            ui.label(RichText::new("Migrating runners… Keep the application open.").strong());
+            if let Some(progress) = &state.migration.progress {
+                let fraction = if progress.total == 0 {
+                    0.0
+                } else {
+                    (progress.completed as f32 / progress.total as f32).clamp(0.0, 0.99)
+                };
+                ui.add(egui::ProgressBar::new(fraction).show_percentage());
+                ui.label(
+                    RichText::new(format!(
+                        "{} of {} estimated file operations",
+                        progress.completed, progress.total
+                    ))
+                    .size(10.0)
+                    .color(MUTED),
+                );
+            }
+        }
+        if !state.migration.log.is_empty() {
+            egui::ScrollArea::vertical()
+                .max_height(120.0)
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    for line in &state.migration.log {
+                        ui.label(RichText::new(line).monospace().size(10.0));
+                    }
+                });
+        }
+
+        if let Some(result) = &state.migration.result {
+            ui.add_space(8.0);
+            ui.label(format!(
+                "Copied {}; created {} links.",
+                result.copied, result.linked
+            ));
+            if !result.errors.is_empty() {
+                ui.label(
+                    RichText::new(result.errors.join("\n")).color(Color32::LIGHT_RED),
+                );
+            }
+            if !result.warnings.is_empty() {
+                ui.label(
+                    RichText::new(result.warnings.join("\n"))
+                        .color(Color32::from_rgb(252, 211, 77)),
+                );
+            }
+        }
+
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if state.migration.plan.is_some()
+                && ui
+                    .add_enabled(
+                        !state.migration.busy && !state.migration.scanning,
+                        egui::Button::new("Migrate selected runners").fill(PURPLE),
+                    )
+                    .clicked()
+            {
+                state.migrate_selected(context);
+            }
+            if ui
+                .add_enabled(
+                    !state.migration.busy && !state.migration.scanning,
+                    egui::Button::new(if state.migration.plan.is_some() {
+                        "Rescan"
+                    } else {
+                        "Retry scan"
+                    }),
+                )
+                .clicked()
+            {
+                state.scan_migration(context);
+            }
+            if can_close && ui.button("Close").clicked() {
+                state.migration.open = false;
+            }
+        });
+    });
+    if can_close {
+        state.migration.open = is_open;
+    }
+}
+
+fn migration_choice_label(group: &crate::runner_migration::Group, choice: &str) -> String {
+    if choice == "skip" {
+        return if group.shared_blocked {
+            "Skip — shared destination is occupied".into()
+        } else {
+            "Skip".into()
+        };
+    }
+    if choice == "shared" && group.shared_exists {
+        return "Use existing shared copy".into();
+    }
+    if let Some(candidate) = choice
+        .strip_prefix("source:")
+        .and_then(|index| index.parse::<usize>().ok())
+        .and_then(|index| group.candidates.get(index))
+    {
+        return format!("{} — {}", candidate.label, candidate.path);
+    }
+    "Choose an option…".into()
+}
+
+fn matching_release<'a>(releases: &'a [Release], name: &str) -> Option<&'a Release> {
+    if let Some(release) = releases.iter().find(|release| release.tag == name) {
+        return Some(release);
+    }
+
+    let mut matching = releases
+        .iter()
+        .filter(|release| is_installed_name(name, &release.tag));
+    let release = matching.next()?;
+    matching.next().is_none().then_some(release)
+}
+
+fn is_installed_name(name: &str, tag: &str) -> bool {
+    for version in std::iter::once(tag).chain(tag.strip_prefix('v')) {
+        if version.is_empty() {
+            continue;
+        }
+        for (start, _) in name.match_indices(version) {
+            let end = start + version.len();
+            let boundary = |byte: Option<&u8>| {
+                byte.map_or(true, |byte| !byte.is_ascii_alphanumeric() && *byte != b'.')
+            };
+            let before = start
+                .checked_sub(1)
+                .and_then(|index| name.as_bytes().get(index));
+            let after = name.as_bytes().get(end);
+            if boundary(before) && boundary(after) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn format_size(bytes: u64) -> String {
+    if bytes >= 1 << 30 {
+        format!("{:.1} GB", bytes as f64 / (1 << 30) as f64)
+    } else {
+        format!("{} MB", (bytes / (1 << 20)).max(1))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_only_unambiguous_installed_release_names() {
+        let releases = vec![
+            Release {
+                tag: "GE-Proton10-10".into(),
+                url: String::new(),
+                size: 0,
+                published: String::new(),
+            },
+            Release {
+                tag: "GE-Proton10".into(),
+                url: String::new(),
+                size: 0,
+                published: String::new(),
+            },
+        ];
+
+        assert_eq!(
+            matching_release(&releases, "GE-Proton10-10").map(|release| release.tag.as_str()),
+            Some("GE-Proton10-10")
+        );
+        assert!(matching_release(&releases, "GE-Proton10-10-custom").is_none());
+        assert!(!is_installed_name("GE-Proton10-10-custom", "10-1"));
+    }
+}
