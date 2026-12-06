@@ -23,7 +23,7 @@ rusqlite = { version = "0.41.0", features = ["bundled"] }
 flate2 = "1"
 tar = "0.4"
 xz2 = { version = "0.1", features = ["static"] }
-zstd = "0.13"
+zstd = "0.14"
 serde_yaml = "0.9"
 futures-util = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
