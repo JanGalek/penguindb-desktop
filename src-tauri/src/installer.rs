@@ -123,7 +123,6 @@ fn plan(req: &InstallRequest) -> Result<InstallPlan, String> {
 }
 
 /// Runs the installer and waits until it exits.
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn run_installer(request: InstallRequest) -> Result<InstallOutcome, String> {
     tokio::task::spawn_blocking(move || {
         let installer = expand(request.installer.trim());
@@ -176,7 +175,6 @@ fn prefix_of(env: &[(String, String)]) -> Option<String> {
 }
 
 /// Runs winecfg, wineboot or winetricks verbs inside the prefix of a game's environment.
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn prefix_tool(
     env: Vec<(String, String)>,
     tool: String,

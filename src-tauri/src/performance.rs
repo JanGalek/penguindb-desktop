@@ -212,7 +212,6 @@ fn status() -> Result<PerformanceStatus, String> {
     })
 }
 
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn performance_status() -> Result<PerformanceStatus, String> {
     tokio::task::spawn_blocking(status)
         .await
@@ -261,7 +260,6 @@ fn install_args(
     Ok((binary, args))
 }
 
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub fn performance_plan(
     manager: Manager,
     action: Action,
@@ -281,7 +279,6 @@ impl Drop for InstallGuard {
     }
 }
 
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn install_performance_tools(
     manager: Manager,
     action: Action,
@@ -445,7 +442,6 @@ fn updates(manager: Manager, tools: &[Tool]) -> Result<Vec<ToolUpdate>, String> 
     Ok(result)
 }
 
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn check_performance_updates(
     manager: Manager,
     tools: Vec<Tool>,

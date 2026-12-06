@@ -7,7 +7,7 @@ Tento postup vytváří **zdrojový RPM (SRPM)** z konkrétního Git tagu a pos�
 ## 1. Co budeš potřebovat
 
 - Fedora Account a přístup do [Fedora COPR](https://copr.fedorainfracloud.org/).
-- Lokální klon tohoto repozitáře, Git, Rust/Cargo, Node.js/npm pro `make release`, `tar`, `gzip` a `rpmbuild`. Pro lokální kontrolu v čistém prostředí také `mock`.
+- Lokální klon tohoto repozitáře, Git, Rust/Cargo, `tar`, `gzip` a `rpmbuild`. Pro lokální kontrolu v čistém prostředí také `mock`.
 - Dostatek volného místa: vendoring Rust závislostí a sestavení Rustu mohou zabrat několik GB. Příprava SRPM stahuje závislosti z registrů, samotné sestavení z SRPM je používá offline.
 - Počítač s Linuxem x86_64; připravený balíček nyní cílí pouze na x86_64. Podpora ARM není nabízena.
 - Oprávnění uvolnit aplikaci a všechny její závislosti podle [pravidel COPR](https://docs.copr.fedorainfracloud.org/user_documentation.html#what-i-can-build-in-copr). Projekt aplikace uvádí MIT; hodnota `License` ve specu uvádí licence Rust závislostí, ale není automatickým právním auditem. Před publikací a při změnách závislostí ověř všechny licence včetně přibalených zdrojů a jejich podmínky, a případně hodnotu ve specu uprav.
@@ -15,10 +15,10 @@ Tento postup vytváří **zdrojový RPM (SRPM)** z konkrétního Git tagu a pos�
 Na Fedoře například:
 
 ```bash
-sudo dnf install git jq rust cargo nodejs npm rpm-build tar gzip cpio mock
+sudo dnf install git rust cargo rpm-build tar gzip cpio mock
 ```
 
-Node.js a npm jsou potřeba jen pro lokální skript, který aktualizuje verze a vytváří tag; samotné sestavení nativního balíčku je Rust-only. Zkontroluj `node --version`, `npm --version`, `rustc --version` a `cargo --version`. Rust v cílových chrootech musí být dost nový pro verze uvedené v `Cargo.lock`.
+Sestavení i příprava vydání používají pouze Rust a Cargo. Zkontroluj `rustc --version` a `cargo --version`. Rust v cílových chrootech musí být dost nový pro verze uvedené v `Cargo.lock`.
 
 ## 2. Registrace a vytvoření projektů
 

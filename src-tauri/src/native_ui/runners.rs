@@ -2,8 +2,10 @@ use super::{Color32, CornerRadius, Frame, Margin, NativeApp, RichText, MUTED, PA
 use crate::runner_usage::UsageResult;
 use crate::runners::{InstallResult, Progress, RunnerDir};
 use eframe::egui;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
@@ -96,6 +98,9 @@ struct InspectionConfirmation {
 #[derive(Default)]
 struct MigrationState {
     open: bool,
+    welcome: bool,
+    disable_confirmation: bool,
+    separating: bool,
     scanning: bool,
     plan: Option<crate::runner_migration::MigrationPlan>,
     choices: HashMap<(String, String), String>,
@@ -104,7 +109,15 @@ struct MigrationState {
     progress: Option<crate::runner_migration::MigrationProgress>,
     log: Vec<String>,
     result: Option<crate::runner_migration::MigrationResult>,
+    separation_result: Option<crate::runner_migration::MigrationResult>,
     error: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(default)]
+struct SharingPreferences {
+    decided: bool,
+    enabled: bool,
 }
 
 enum Task {
@@ -119,6 +132,7 @@ enum Task {
     MigrationLog(String),
     MigrationProgress(crate::runner_migration::MigrationProgress),
     Migration(Result<crate::runner_migration::MigrationResult, String>),
+    Separate(Result<crate::runner_migration::MigrationResult, String>),
 }
 
 pub(super) struct State {
@@ -136,6 +150,8 @@ pub(super) struct State {
     busy_message: String,
     progress: Option<Progress>,
     notice: Option<Result<String, String>>,
+    sharing: SharingPreferences,
+    pub(super) sharing_error: Option<String>,
     inspection_confirmation: Option<InspectionConfirmation>,
     remove_confirmation: Option<(String, String, bool, String)>,
     migration: MigrationState,
@@ -146,6 +162,16 @@ pub(super) struct State {
 impl Default for State {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
+        let (sharing, sharing_error) = match load_sharing_preferences() {
+            Ok(sharing) => (sharing, None),
+            Err(error) => (SharingPreferences::default(), Some(error)),
+        };
+        let welcome = !sharing.decided;
+        let migration = MigrationState {
+            open: welcome,
+            welcome,
+            ..MigrationState::default()
+        };
         Self {
             source: SOURCES[0].0.to_string(),
             selected_release: None,
@@ -161,9 +187,11 @@ impl Default for State {
             busy_message: String::new(),
             progress: None,
             notice: None,
+            sharing,
+            sharing_error,
             inspection_confirmation: None,
             remove_confirmation: None,
-            migration: MigrationState::default(),
+            migration,
             tx,
             rx,
         }
@@ -342,6 +370,8 @@ impl State {
 
     fn scan_migration(&mut self, context: &egui::Context) {
         self.migration.open = true;
+        self.migration.welcome = false;
+        self.migration.disable_confirmation = false;
         self.migration.scanning = true;
         self.migration.plan = None;
         self.migration.choices.clear();
@@ -359,6 +389,56 @@ impl State {
                     runtime.block_on(crate::runner_migration::scan_runner_migration())
                 });
             let _ = sender.send(Task::MigrationPlan(result));
+            context.request_repaint();
+        });
+    }
+
+    fn save_sharing(&mut self) {
+        self.sharing_error = save_sharing_preferences(self.sharing).err();
+    }
+
+    fn decide_later(&mut self) {
+        self.sharing.decided = true;
+        self.save_sharing();
+        self.migration.open = false;
+        self.migration.welcome = false;
+    }
+
+    fn open_sharing_settings(&mut self, context: &egui::Context) {
+        if self.sharing.enabled {
+            self.migration.open = true;
+            self.migration.welcome = false;
+            self.migration.disable_confirmation = true;
+            self.migration.separation_result = None;
+            self.migration.error = None;
+        } else {
+            self.scan_migration(context);
+        }
+    }
+
+    fn disable_sharing(&mut self, separate_links: bool, context: &egui::Context) {
+        if !separate_links {
+            self.sharing.enabled = false;
+            self.sharing.decided = true;
+            self.save_sharing();
+            self.migration.open = false;
+            return;
+        }
+
+        self.migration.separating = true;
+        self.migration.separation_result = None;
+        self.migration.error = None;
+        let sender = self.tx.clone();
+        let context = context.clone();
+        thread::spawn(move || {
+            let result = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())
+                .and_then(|runtime| {
+                    runtime.block_on(crate::runner_migration::separate_shared_runners())
+                });
+            let _ = sender.send(Task::Separate(result));
             context.request_repaint();
         });
     }
@@ -417,6 +497,9 @@ impl State {
             });
         }
 
+        self.sharing.enabled = true;
+        self.sharing.decided = true;
+        self.save_sharing();
         self.migration.busy = true;
         self.migration.error = None;
         self.migration.result = None;
@@ -453,7 +536,7 @@ impl State {
         });
     }
 
-    fn poll(&mut self) -> bool {
+    pub(super) fn poll(&mut self) -> bool {
         let mut runners_changed = false;
         while let Ok(task) = self.rx.try_recv() {
             match task {
@@ -573,6 +656,23 @@ impl State {
                         Err(error) => self.migration.error = Some(error),
                     }
                 }
+                Task::Separate(result) => {
+                    self.migration.separating = false;
+                    match result {
+                        Ok(result) if result.errors.is_empty() => {
+                            self.migration.separation_result = Some(result);
+                            self.sharing.enabled = false;
+                            self.sharing.decided = true;
+                            self.save_sharing();
+                            self.migration.open = false;
+                            self.dirs = None;
+                            self.usage = None;
+                            runners_changed = true;
+                        }
+                        Ok(result) => self.migration.separation_result = Some(result),
+                        Err(error) => self.migration.error = Some(error),
+                    }
+                }
             }
         }
         runners_changed
@@ -582,9 +682,6 @@ impl State {
 pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     let state = &mut app.runners;
     let context = ui.ctx().clone();
-    if state.poll() {
-        app.settings.sync_runners_after_change(&context);
-    }
     if state.dirs.is_none() && !state.loading_dirs && !state.busy {
         state.load_directories(&context);
     }
@@ -617,11 +714,15 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             if ui
                 .add_enabled(
                     !state.busy && !state.migration.busy && !state.migration.scanning,
-                    egui::Button::new("Set up shared runners"),
+                    egui::Button::new(if state.sharing.enabled {
+                        "Shared runner settings"
+                    } else {
+                        "Set up shared runners"
+                    }),
                 )
                 .clicked()
             {
-                state.scan_migration(&context);
+                state.open_sharing_settings(&context);
             }
             if ui
                 .add_enabled(
@@ -668,13 +769,16 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             ui.label(RichText::new(source.3).size(11.0).color(MUTED));
         }
     });
-
     match state.dirs.clone() {
         Some(Ok(dirs)) => {
             let kind = source_info(&state.source).map_or("", |source| source.2);
             let targets = dirs
                 .iter()
-                .filter(|dir| dir.installable && dir.kind == kind)
+                .filter(|dir| {
+                    dir.installable
+                        && dir.kind == kind
+                        && (state.sharing.enabled || dir.launcher != "shared")
+                })
                 .collect::<Vec<_>>();
             if targets.is_empty() {
                 ui.add_space(10.0);
@@ -690,7 +794,13 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                     .unwrap_or_else(|| {
                         targets
                             .iter()
-                            .find(|dir| dir.launcher != "shared")
+                            .find(|dir| {
+                                if state.sharing.enabled {
+                                    dir.launcher == "shared"
+                                } else {
+                                    dir.launcher != "shared"
+                                }
+                            })
                             .copied()
                             .unwrap_or(targets[0])
                     });
@@ -1017,10 +1127,6 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             });
         });
     }
-
-    if state.migration.open {
-        migration_dialog(state, &context);
-    }
 }
 
 fn source_info(
@@ -1057,8 +1163,9 @@ fn usage_label(usage: &Option<Result<UsageResult, String>>, path: &str) -> Strin
     }
 }
 
-fn migration_dialog(state: &mut State, context: &egui::Context) {
-    let can_close = !state.migration.scanning && !state.migration.busy;
+pub(super) fn migration_dialog(state: &mut State, context: &egui::Context) {
+    let can_close =
+        !state.migration.scanning && !state.migration.busy && !state.migration.separating;
     let mut is_open = state.migration.open;
     let mut window = egui::Window::new("Shared runners")
         .collapsible(false)
@@ -1068,6 +1175,79 @@ fn migration_dialog(state: &mut State, context: &egui::Context) {
         window = window.open(&mut is_open);
     }
     window.show(context, |ui| {
+        if state.migration.welcome {
+            ui.label(
+                RichText::new(
+                    "Use one shared folder for compatible launchers and import existing runners. Original copies are kept as backups.",
+                )
+                .color(MUTED),
+            );
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui.button("Set up shared runners").clicked() {
+                    state.scan_migration(context);
+                }
+                if ui.button("Decide later").clicked() {
+                    state.decide_later();
+                }
+            });
+            return;
+        }
+        if state.migration.disable_confirmation {
+            ui.label(
+                RichText::new(
+                    "Shared runner links can be kept, or replaced with verified independent copies. Shared originals are not deleted.",
+                )
+                .color(MUTED),
+            );
+            if state.migration.separating {
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Creating and verifying independent runner copies…");
+                });
+            }
+            if let Some(result) = &state.migration.separation_result {
+                ui.add_space(8.0);
+                ui.label(format!("Created {} independent copies.", result.copied));
+                if !result.errors.is_empty() {
+                    ui.label(RichText::new(result.errors.join("\n")).color(Color32::LIGHT_RED));
+                }
+                if !result.warnings.is_empty() {
+                    ui.label(
+                        RichText::new(result.warnings.join("\n"))
+                            .color(Color32::from_rgb(252, 211, 77)),
+                    );
+                }
+            }
+            if let Some(error) = &state.migration.error {
+                ui.add_space(8.0);
+                ui.label(RichText::new(error).color(Color32::LIGHT_RED));
+            }
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(!state.migration.separating, egui::Button::new("Keep existing links"))
+                    .clicked()
+                {
+                    state.disable_sharing(false, context);
+                }
+                if ui
+                    .add_enabled(
+                        !state.migration.separating,
+                        egui::Button::new("Replace links with independent copies"),
+                    )
+                    .clicked()
+                {
+                    state.disable_sharing(true, context);
+                }
+                if can_close && ui.button("Cancel").clicked() {
+                    state.migration.open = false;
+                }
+            });
+            return;
+        }
+
         ui.label(
             RichText::new(
                 "Choose a source for each runner. Existing shared copies are never overwritten; other original copies are kept.",
@@ -1256,7 +1436,7 @@ fn migration_dialog(state: &mut State, context: &egui::Context) {
                 && ui
                     .add_enabled(
                         !state.migration.busy && !state.migration.scanning,
-                        egui::Button::new("Migrate selected runners").fill(PURPLE),
+                        egui::Button::new("Enable and migrate").fill(PURPLE),
                     )
                     .clicked()
             {
@@ -1275,14 +1455,50 @@ fn migration_dialog(state: &mut State, context: &egui::Context) {
             {
                 state.scan_migration(context);
             }
-            if can_close && ui.button("Close").clicked() {
-                state.migration.open = false;
+            if can_close && ui.button("Decide later").clicked() {
+                state.decide_later();
             }
         });
     });
     if can_close {
-        state.migration.open = is_open;
+        state.migration.open = state.migration.open && is_open;
+        if !state.migration.open && !state.sharing.decided {
+            state.decide_later();
+        }
     }
+}
+
+fn sharing_preferences_path() -> PathBuf {
+    crate::launchers::config_home().join("penguindb-desktop/runner-sharing.json")
+}
+
+fn load_sharing_preferences() -> Result<SharingPreferences, String> {
+    load_sharing_preferences_at(&sharing_preferences_path())
+}
+
+fn load_sharing_preferences_at(path: &Path) -> Result<SharingPreferences, String> {
+    match fs::read_to_string(path) {
+        Ok(contents) => serde_json::from_str(&contents)
+            .map_err(|error| format!("Cannot read {}: {error}", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Ok(SharingPreferences::default())
+        }
+        Err(error) => Err(format!("Cannot read {}: {error}", path.display())),
+    }
+}
+
+fn save_sharing_preferences(preferences: SharingPreferences) -> Result<(), String> {
+    save_sharing_preferences_at(&sharing_preferences_path(), preferences)
+}
+
+fn save_sharing_preferences_at(path: &Path, preferences: SharingPreferences) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or("Invalid runner sharing preferences path")?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("Cannot create {}: {error}", parent.display()))?;
+    let contents = serde_json::to_vec_pretty(&preferences).map_err(|error| error.to_string())?;
+    fs::write(&path, contents).map_err(|error| format!("Cannot write {}: {error}", path.display()))
 }
 
 fn migration_choice_label(group: &crate::runner_migration::Group, choice: &str) -> String {
@@ -1351,6 +1567,38 @@ fn format_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runner_sharing_preferences_default_to_undecided_and_persist_choices() {
+        let directory =
+            crate::runner_migration::unique_dir(&std::env::temp_dir(), "runner-sharing-test")
+                .unwrap();
+        let path = directory.join("runner-sharing.json");
+
+        assert_eq!(
+            load_sharing_preferences_at(&path).unwrap(),
+            SharingPreferences::default()
+        );
+        let preferences = SharingPreferences {
+            decided: true,
+            enabled: true,
+        };
+        save_sharing_preferences_at(&path, preferences).unwrap();
+        assert_eq!(load_sharing_preferences_at(&path).unwrap(), preferences);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn invalid_runner_sharing_preferences_are_reported() {
+        let directory =
+            crate::runner_migration::unique_dir(&std::env::temp_dir(), "runner-sharing-invalid")
+                .unwrap();
+        let path = directory.join("runner-sharing.json");
+        fs::write(&path, "{").unwrap();
+
+        assert!(load_sharing_preferences_at(&path).is_err());
+        fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn matches_only_unambiguous_installed_release_names() {

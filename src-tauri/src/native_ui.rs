@@ -1465,6 +1465,9 @@ impl eframe::App for NativeApp {
         self.poll_launch();
         self.poll_profile_apply();
         self.poll_matches();
+        if self.runners.poll() {
+            self.settings.sync_runners_after_change(&context);
+        }
         ui.horizontal(|ui| {
             ui.allocate_ui_with_layout(
                 egui::vec2(232.0, ui.available_height()),
@@ -1508,6 +1511,18 @@ impl eframe::App for NativeApp {
         });
         self.launch_dialog(&context);
         self.matching_dialog(&context);
+        runners::migration_dialog(&mut self.runners, &context);
+        if let Some(error) = self.runners.sharing_error.clone() {
+            egui::Window::new("Runner sharing preferences")
+                .collapsible(false)
+                .resizable(false)
+                .show(&context, |ui| {
+                    ui.label(RichText::new(error).color(Color32::LIGHT_RED));
+                    if ui.button("Dismiss").clicked() {
+                        self.runners.sharing_error = None;
+                    }
+                });
+        }
     }
 }
 

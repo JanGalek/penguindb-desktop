@@ -5,9 +5,6 @@ use std::io::Write;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-#[cfg(feature = "tauri-app")]
-use tauri::{AppHandle, Emitter};
-
 const USER_AGENT: &str = concat!("PenguinDB-Desktop/", env!("CARGO_PKG_VERSION"));
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -359,7 +356,6 @@ fn shared_link(path: &Path) -> Result<bool, String> {
     Ok(shared_link_in(path, &shared_locations()?))
 }
 
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn list_runners() -> Result<Vec<RunnerDir>, String> {
     tokio::task::spawn_blocking(|| {
         all_locations()?
@@ -581,31 +577,6 @@ fn remove_shared_links(target: &Path, locations: &[Location]) -> Result<(), Stri
         }
     }
     Ok(())
-}
-
-#[cfg_attr(feature = "tauri-app", tauri::command)]
-#[cfg(feature = "tauri-app")]
-pub async fn install_runner(
-    app: AppHandle,
-    source: String,
-    tag: String,
-    url: String,
-    target: String,
-    share: bool,
-    allow_flatpak: bool,
-) -> Result<InstallResult, String> {
-    install_runner_with_progress(
-        source,
-        tag,
-        url,
-        target,
-        share,
-        allow_flatpak,
-        move |progress| {
-            let _ = app.emit("runner-progress", progress);
-        },
-    )
-    .await
 }
 
 pub(crate) async fn install_runner_with_progress(
@@ -844,25 +815,6 @@ fn check_or_replace_runner(
     })
 }
 
-#[cfg_attr(feature = "tauri-app", tauri::command)]
-#[cfg(feature = "tauri-app")]
-pub async fn inspect_runner(
-    app: AppHandle,
-    source: String,
-    tag: String,
-    url: String,
-    target: String,
-    name: String,
-    reinstall: bool,
-) -> Result<InspectionResult, String> {
-    inspect_runner_with_progress(source, tag, url, target, name, reinstall, move |progress| {
-        if let Err(error) = app.emit("runner-progress", progress) {
-            eprintln!("Cannot report runner progress: {error}");
-        }
-    })
-    .await
-}
-
 pub(crate) async fn inspect_runner_with_progress(
     source: String,
     tag: String,
@@ -977,7 +929,6 @@ pub(crate) async fn inspect_runner_with_progress(
     }
 }
 
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn remove_runner(path: String) -> Result<(), String> {
     let _guard = crate::runner_migration::begin_runner_operation()?;
     let path = PathBuf::from(path);

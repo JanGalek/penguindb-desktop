@@ -59,15 +59,15 @@ jobs:
           workspaces: src-tauri
 
       - name: Test native app
-        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --no-default-features --features native-ui --lib
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib
 
       - name: Build native app
-        run: cargo build --manifest-path src-tauri/Cargo.toml --locked --no-default-features --features native-ui --release --bin penguindb-desktop-native
+        run: cargo build --manifest-path src-tauri/Cargo.toml --locked --release --bin penguindb-desktop
 
       - name: Package AppImage and Debian package
         run: |
           version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' src-tauri/Cargo.toml | head -n 1)
-          bash scripts/package-linux.sh "$version" src-tauri/target/release/penguindb-desktop-native out
+          bash scripts/package-linux.sh "$version" src-tauri/target/release/penguindb-desktop out
 
       - name: Create the release
         env:
@@ -81,7 +81,7 @@ jobs:
         with:
           name: linux-binary
           if-no-files-found: error
-          path: src-tauri/target/release/penguindb-desktop-native
+          path: src-tauri/target/release/penguindb-desktop
 
       - uses: actions/upload-artifact@v7
         with:
@@ -103,7 +103,6 @@ jobs:
 
       - name: Prepare native binary
         run: |
-          mv flatpak/penguindb-desktop-native flatpak/penguindb-desktop
           chmod +x flatpak/penguindb-desktop
 
       - name: Install Flatpak Builder
@@ -148,14 +147,14 @@ jobs:
       - name: Install toolchain (Fedora)
         if: matrix.pm == 'dnf'
         run: |
-          dnf -y install git jq curl wget file gzip gcc gcc-c++ make rust cargo rpm-build pkgconf-pkg-config \
+          dnf -y install git curl wget file gzip gcc gcc-c++ make rust cargo rpm-build pkgconf-pkg-config \
             dbus-devel libglvnd-devel libX11-devel libXcursor-devel libXi-devel libXrandr-devel \
             libxkbcommon-devel mesa-libGL-devel wayland-devel
 
       - name: Install toolchain (openSUSE)
         if: matrix.pm == 'zypper'
         run: |
-          zypper --non-interactive install -y git jq curl wget file tar gzip gcc gcc-c++ make rust cargo rpm-build pkg-config \
+          zypper --non-interactive install -y git curl wget file tar gzip gcc gcc-c++ make rust cargo rpm-build pkg-config \
             dbus-1-devel libX11-devel libXcursor-devel libXi-devel libXrandr-devel \
             libxkbcommon-devel Mesa-libGL-devel wayland-devel
 
@@ -206,7 +205,7 @@ jobs:
       - name: Install toolchain
         run: |
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed base-devel git jq curl wget file rust pkgconf \
+          pacman -S --noconfirm --needed base-devel git curl wget file rust pkgconf \
             dbus libglvnd libx11 libxcursor libxi libxkbcommon libxrandr mesa wayland sudo
 
       - uses: actions/checkout@v7
@@ -224,13 +223,13 @@ jobs:
 
       - name: Build the binary
         run: |
-          cargo build --manifest-path src-tauri/Cargo.toml --locked --no-default-features --features native-ui --release --bin penguindb-desktop-native
+          cargo build --manifest-path src-tauri/Cargo.toml --locked --release --bin penguindb-desktop
 
       - name: Package with makepkg
         run: |
           version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' src-tauri/Cargo.toml | head -n 1)
           mkdir -p pkg
-          cp src-tauri/target/release/penguindb-desktop-native pkg/penguindb-desktop
+          cp src-tauri/target/release/penguindb-desktop pkg/penguindb-desktop
           cp src-tauri/icons/128x128.png pkg/penguindb-desktop.png
           cat > pkg/penguindb-desktop.desktop <<'EOF'
           [Desktop Entry]
@@ -315,7 +314,7 @@ jobs:
         if: steps.config.outputs.enabled == 'true'
         run: |
           dnf -y --setopt=install_weak_deps=False install \
-            git jq rust cargo rpm-build copr-cli tar gzip
+            git rust cargo rpm-build copr-cli tar gzip
 
       - uses: actions/checkout@v7
         if: steps.config.outputs.enabled == 'true'

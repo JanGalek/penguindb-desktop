@@ -7,13 +7,6 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-#[cfg(feature = "tauri-app")]
-const PREFIX_VARS: [&str; 3] = [
-    "WINEPREFIX",
-    "STEAM_COMPAT_DATA_PATH",
-    "STEAM_COMPAT_CLIENT_INSTALL_PATH",
-];
-
 pub const PREFIX: &str = "custom-";
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -222,26 +215,7 @@ pub fn apply_setup(kind: &str, id: &str, setup: &Setup) -> Result<(), String> {
     store(&list)
 }
 
-#[cfg(feature = "tauri-app")]
-pub fn launch(app: tauri::AppHandle, kind: &str, id: &str) -> Result<(), String> {
-    launch_inner(
-        kind,
-        id,
-        Some(Box::new(move || {
-            let _ = tauri::Emitter::emit(&app, "game-ended", ());
-        })),
-    )
-}
-
 pub fn launch_native(kind: &str, id: &str) -> Result<(), String> {
-    launch_inner(kind, id, None)
-}
-
-fn launch_inner(
-    kind: &str,
-    id: &str,
-    on_ended: Option<Box<dyn FnOnce() + Send + 'static>>,
-) -> Result<(), String> {
     let mut list = load();
     let g = game_of(&mut list, kind, id)?.clone();
     let mut line = String::from("exec ");
@@ -286,14 +260,10 @@ fn launch_inner(
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         add_played(&key, started.elapsed().as_secs(), now);
-        if let Some(on_ended) = on_ended {
-            on_ended();
-        }
     });
     Ok(())
 }
 
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn custom_list() -> Result<Vec<CustomLauncher>, String> {
     tokio::task::spawn_blocking(load)
         .await
@@ -301,7 +271,6 @@ pub async fn custom_list() -> Result<Vec<CustomLauncher>, String> {
 }
 
 /// Adds or replaces a launcher together with its games.
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn custom_save(launcher: CustomLauncher) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
         validate(&launcher)?;
@@ -345,40 +314,11 @@ fn merge_restored_launchers(
     Ok(launchers)
 }
 
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn custom_delete(id: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
         let mut list = load();
         list.retain(|l| l.id != id);
         store(&list)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// Saves a profile's variables, wrappers and arguments into a custom game.
-#[cfg_attr(feature = "tauri-app", tauri::command)]
-#[cfg(feature = "tauri-app")]
-pub async fn apply_custom(launcher: String, setup: Setup) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || {
-        let mut list = load();
-        let g = game_of(&mut list, &launcher, &setup.id)?;
-        let title = g.title.clone();
-        // The prefix variables make the game start at all, so a profile never drops them.
-        let mut env: Vec<(String, String)> = g
-            .env
-            .iter()
-            .filter(|(k, _)| {
-                PREFIX_VARS.contains(&k.as_str()) && !setup.env.iter().any(|(n, _)| n == k)
-            })
-            .cloned()
-            .collect();
-        env.extend(setup.env);
-        g.env = env;
-        g.wrappers = setup.wrappers;
-        g.args = setup.args;
-        store(&list)?;
-        Ok(title)
     })
     .await
     .map_err(|e| e.to_string())?

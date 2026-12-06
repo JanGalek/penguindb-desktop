@@ -21,12 +21,10 @@ git -C "$root" archive "refs/tags/$ref" | tar -x -C "$source_dir"
 
 cd "$source_dir"
 cargo_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' src-tauri/Cargo.toml | head -n 1)
-for package_version in "$(jq -r .version package.json)" "$(jq -r .version package-lock.json)" "$(jq -r .version src-tauri/tauri.conf.json)" "$cargo_version"; do
-  if [[ "$package_version" != "$version" ]]; then
-    echo "Tag version $version does not match package version $package_version" >&2
-    exit 1
-  fi
-done
+if [[ "$cargo_version" != "$version" ]]; then
+  echo "Tag version $version does not match Cargo package version $cargo_version" >&2
+  exit 1
+fi
 test -f src-tauri/Cargo.lock || { echo "The tag must contain src-tauri/Cargo.lock" >&2; exit 1; }
 
 echo "Vendoring locked Rust dependencies..."

@@ -57,10 +57,10 @@ if [ -d vendor ]; then
 fi
 export CARGO_BUILD_JOBS=1
 export RUSTFLAGS="${RUSTFLAGS:-} -C debuginfo=0 -C codegen-units=16"
-cargo build --release --locked --no-default-features --features native-ui --bin penguindb-desktop-native
+cargo build --release --locked --bin penguindb-desktop
 
 %install
-install -Dm755 src-tauri/target/release/penguindb-desktop-native %{buildroot}%{_bindir}/penguindb-desktop
+install -Dm755 src-tauri/target/release/penguindb-desktop %{buildroot}%{_bindir}/penguindb-desktop
 install -Dm644 flatpak/dev.jangalek.penguindb.desktop %{buildroot}%{_datadir}/applications/dev.jangalek.penguindb.desktop
 install -Dm644 src-tauri/icons/128x128.png %{buildroot}%{_datadir}/icons/hicolor/128x128/apps/dev.jangalek.penguindb.png
 install -Dm644 flatpak/dev.jangalek.penguindb.metainfo.xml %{buildroot}%{_datadir}/metainfo/dev.jangalek.penguindb.metainfo.xml

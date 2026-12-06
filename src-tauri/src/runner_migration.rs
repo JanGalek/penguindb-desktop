@@ -14,9 +14,6 @@ use std::os::unix::{
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-#[cfg(feature = "tauri-app")]
-use tauri::{AppHandle, Emitter};
-
 static MIGRATING: AtomicBool = AtomicBool::new(false);
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -108,7 +105,6 @@ fn scan(local: &[Location], shared: &[Location]) -> Result<MigrationPlan, String
     })
 }
 
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn scan_runner_migration() -> Result<MigrationPlan, String> {
     tokio::task::spawn_blocking(|| scan(&locations(), &shared_locations()?))
         .await
@@ -809,7 +805,6 @@ fn allow_access_to(location: &Location, root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub fn runner_storage_path() -> Result<String, String> {
     Ok(shared_root()?.display().to_string())
 }
@@ -962,7 +957,6 @@ fn move_storage(old: &Path, new: &Path, flatpaks: &[Location]) -> Result<PathBuf
     })
 }
 
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn change_runner_storage(
     path: String,
     move_contents: bool,
@@ -1129,7 +1123,6 @@ pub(crate) fn begin_runner_operation() -> Result<Guard, String> {
     Ok(Guard)
 }
 
-#[cfg(any(feature = "tauri-app", test))]
 fn separate_link(path: &Path) -> Result<(), String> {
     let target = fs::read_link(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
     let link_meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
@@ -1197,8 +1190,6 @@ fn separate_link(path: &Path) -> Result<(), String> {
     result
 }
 
-#[cfg_attr(feature = "tauri-app", tauri::command)]
-#[cfg(feature = "tauri-app")]
 pub async fn separate_shared_runners() -> Result<MigrationResult, String> {
     let guard = begin_runner_operation()?;
     tokio::task::spawn_blocking(move || {
@@ -1247,31 +1238,6 @@ pub async fn separate_shared_runners() -> Result<MigrationResult, String> {
     })
     .await
     .map_err(|e| format!("Cannot separate shared runners: {e}"))?
-}
-
-#[cfg_attr(feature = "tauri-app", tauri::command)]
-#[cfg(feature = "tauri-app")]
-pub async fn migrate_runners(
-    app: AppHandle,
-    selections: Vec<Selection>,
-    allow_flatpak: bool,
-) -> Result<MigrationResult, String> {
-    let progress_app = app.clone();
-    migrate_runners_with_progress(
-        selections,
-        allow_flatpak,
-        move |message| {
-            if let Err(error) = app.emit("runner-migration-progress", &message) {
-                eprintln!("Cannot report runner migration progress: {error}");
-            }
-        },
-        move |progress| {
-            if let Err(error) = progress_app.emit("runner-migration-file-progress", progress) {
-                eprintln!("Cannot report runner migration file progress: {error}");
-            }
-        },
-    )
-    .await
 }
 
 pub(crate) async fn migrate_runners_with_progress(

@@ -33,7 +33,6 @@ struct ApiCache {
     error: Option<String>,
 }
 
-#[cfg(feature = "native-ui")]
 pub(crate) struct CacheStats {
     pub entries: usize,
     pub bytes: usize,
@@ -154,7 +153,6 @@ impl ApiCache {
         result
     }
 
-    #[cfg(feature = "native-ui")]
     fn stats(&self) -> Result<CacheStats, String> {
         let bytes = serde_json::to_vec(&CacheFileRef {
             version: 1,
@@ -169,7 +167,6 @@ impl ApiCache {
         })
     }
 
-    #[cfg(feature = "native-ui")]
     fn clear(&mut self) -> Result<(), String> {
         let path = self
             .path
@@ -220,12 +217,10 @@ fn cached_value(key: &str, stale: bool) -> Result<Option<Value>, String> {
     Ok(cache_lock()?.get(key, now, stale))
 }
 
-#[cfg(feature = "native-ui")]
 pub(crate) fn cache_stats() -> Result<CacheStats, String> {
     cache_lock()?.stats()
 }
 
-#[cfg(feature = "native-ui")]
 pub(crate) fn clear_cache() -> Result<(), String> {
     cache_lock()?.clear()
 }
@@ -317,44 +312,6 @@ async fn request_uncached(
         return Err(format!("{message} ({})", status.as_u16()));
     }
     Ok(body)
-}
-
-#[cfg_attr(feature = "tauri-app", tauri::command)]
-#[cfg(feature = "tauri-app")]
-pub async fn api_get(base: String, path: String, token: Option<String>) -> Result<Value, String> {
-    request(reqwest::Method::GET, base, path, token, None).await
-}
-
-#[cfg_attr(feature = "tauri-app", tauri::command)]
-#[cfg(feature = "tauri-app")]
-pub async fn api_put(
-    base: String,
-    path: String,
-    token: Option<String>,
-    body: Option<Value>,
-) -> Result<Value, String> {
-    request(reqwest::Method::PUT, base, path, token, body).await
-}
-
-#[cfg_attr(feature = "tauri-app", tauri::command)]
-#[cfg(feature = "tauri-app")]
-pub async fn api_post(
-    base: String,
-    path: String,
-    token: Option<String>,
-    body: Option<Value>,
-) -> Result<Value, String> {
-    request(reqwest::Method::POST, base, path, token, body).await
-}
-
-#[cfg_attr(feature = "tauri-app", tauri::command)]
-#[cfg(feature = "tauri-app")]
-pub async fn api_delete(
-    base: String,
-    path: String,
-    token: Option<String>,
-) -> Result<Value, String> {
-    request(reqwest::Method::DELETE, base, path, token, None).await
 }
 
 #[cfg(test)]

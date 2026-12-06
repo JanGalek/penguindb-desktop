@@ -7,7 +7,6 @@ use std::io::ErrorKind;
 use std::process::Command;
 
 /// Opens a web page in the default browser; only http(s) links are accepted.
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub fn open_url(url: String) -> Result<(), String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err("Only web links can be opened".into());
@@ -536,7 +535,6 @@ fn driver() -> String {
         .unwrap_or_default()
 }
 
-#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn system_info() -> SystemInfo {
     tokio::task::spawn_blocking(|| {
         let cpuinfo = fs::read_to_string("/proc/cpuinfo").unwrap_or_default();

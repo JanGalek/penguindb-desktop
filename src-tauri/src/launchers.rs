@@ -569,14 +569,6 @@ fn scan_bottles() -> LauncherInfo {
     info
 }
 
-#[cfg_attr(feature = "tauri-app", tauri::command)]
-#[cfg(feature = "tauri-app")]
-pub async fn scan_launchers() -> Result<Vec<LauncherInfo>, String> {
-    tokio::task::spawn_blocking(scan_all)
-        .await
-        .map_err(|e| e.to_string())
-}
-
 pub(crate) fn scan_all() -> Vec<LauncherInfo> {
     let mut all = vec![scan_steam(), scan_lutris(), scan_heroic(), scan_bottles()];
     all.extend(crate::custom::scan());

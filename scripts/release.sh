@@ -18,10 +18,9 @@ if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
   exit 1
 fi
 
-npm version "$version" --no-git-tag-version >/dev/null
 sed -i "0,/^version = \".*\"/s//version = \"$version\"/" src-tauri/Cargo.toml
-sed -i "0,/\"version\": \".*\"/s//\"version\": \"$version\"/" src-tauri/tauri.conf.json
-cargo check --manifest-path src-tauri/Cargo.toml --quiet --locked --no-default-features --features native-ui --bin penguindb-desktop-native
+cargo check --manifest-path src-tauri/Cargo.toml --quiet
+cargo check --manifest-path src-tauri/Cargo.toml --quiet --locked --bin penguindb-desktop
 
 git add -A
 git commit -m "Release $version" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
