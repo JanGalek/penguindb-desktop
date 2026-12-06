@@ -155,8 +155,30 @@ struct LoadTask {
     result: Result<(GameDetail, Vec<Report>, Result<Extras, String>), String>,
 }
 
+#[derive(Clone)]
+struct RunnerTarget {
+    launcher: String,
+    id: String,
+    game_title: String,
+    runner_name: String,
+    runner_path: String,
+    runner_kind: String,
+}
+
+#[derive(Clone)]
+struct RunnerConfirm {
+    target: RunnerTarget,
+    close_manually: bool,
+}
+
+enum RunnerTask {
+    Directories(Result<Vec<crate::runners::RunnerDir>, String>),
+    Applied(RunnerTarget, Result<String, String>),
+}
+
 pub(super) struct State {
     slug: String,
+    back_page: super::Page,
     sequence: u64,
     loading: bool,
     data: Option<Result<(GameDetail, Vec<Report>, Result<Extras, String>), String>>,
@@ -166,13 +188,22 @@ pub(super) struct State {
     report: report::State,
     tx: Sender<LoadTask>,
     rx: Receiver<LoadTask>,
+    runner_tx: Sender<RunnerTask>,
+    runner_rx: Receiver<RunnerTask>,
+    runner_dirs: Option<Result<Vec<crate::runners::RunnerDir>, String>>,
+    runner_loading: bool,
+    runner_busy: Option<String>,
+    runner_notice: Option<(String, bool)>,
+    runner_confirm: Option<RunnerConfirm>,
 }
 
 impl Default for State {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
+        let (runner_tx, runner_rx) = mpsc::channel();
         Self {
             slug: String::new(),
+            back_page: super::Page::Games,
             sequence: 0,
             loading: false,
             data: None,
@@ -182,6 +213,13 @@ impl Default for State {
             report: report::State::default(),
             tx,
             rx,
+            runner_tx,
+            runner_rx,
+            runner_dirs: None,
+            runner_loading: false,
+            runner_busy: None,
+            runner_notice: None,
+            runner_confirm: None,
         }
     }
 }
@@ -194,6 +232,8 @@ impl State {
         self.data = None;
         self.link_error = None;
         self.report_notice = None;
+        self.runner_notice = None;
+        self.runner_confirm = None;
         let sequence = self.sequence;
         let sender = self.tx.clone();
         let context = context.clone();
@@ -213,9 +253,120 @@ impl State {
             if task.sequence != self.sequence {
                 continue;
             }
+
             self.loading = false;
             self.data = Some(task.result);
         }
+        while let Ok(task) = self.runner_rx.try_recv() {
+            match task {
+                RunnerTask::Directories(result) => {
+                    self.runner_loading = false;
+                    self.runner_dirs = Some(result);
+                }
+                RunnerTask::Applied(target, Ok(_)) => {
+                    self.runner_busy = None;
+                    self.runner_notice = Some((
+                        format!("Set {} to {}.", target.game_title, target.runner_name),
+                        true,
+                    ));
+                }
+                RunnerTask::Applied(target, Err(error)) if error == "steam_running" => {
+                    self.runner_busy = None;
+                    self.runner_confirm = Some(RunnerConfirm {
+                        target,
+                        close_manually: false,
+                    });
+                }
+                RunnerTask::Applied(target, Err(error)) if error == "steam_closed_required" => {
+                    self.runner_busy = None;
+                    self.runner_confirm = Some(RunnerConfirm {
+                        target,
+                        close_manually: true,
+                    });
+                }
+                RunnerTask::Applied(_, Err(error)) => {
+                    self.runner_busy = None;
+                    self.runner_notice = Some((error, false));
+                }
+            }
+        }
+    }
+
+    pub(super) fn set_back_page(&mut self, page: super::Page) {
+        self.back_page = page;
+    }
+
+    fn load_runners(&mut self, context: &egui::Context) {
+        if self.runner_dirs.is_some() || self.runner_loading {
+            return;
+        }
+        self.runner_loading = true;
+        let sender = self.runner_tx.clone();
+        let context = context.clone();
+        thread::spawn(move || {
+            let result = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())
+                .and_then(|runtime| runtime.block_on(crate::runners::list_runners()));
+            let _ = sender.send(RunnerTask::Directories(result));
+            context.request_repaint();
+        });
+    }
+
+    fn apply_runner(
+        &mut self,
+        target: RunnerTarget,
+        restart_steam: bool,
+        steam_closed: bool,
+        context: &egui::Context,
+    ) {
+        self.runner_busy = Some(target.game_title.clone());
+        self.runner_notice = None;
+        let sender = self.runner_tx.clone();
+        let context = context.clone();
+        thread::spawn(move || {
+            let result = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())
+                .and_then(|runtime| {
+                    runtime.block_on(async {
+                        match target.launcher.as_str() {
+                            "steam" => {
+                                crate::apply::apply_steam(
+                                    vec![crate::apply::SteamChange {
+                                        appid: target.id.clone(),
+                                        options: None,
+                                        tool: Some(target.runner_name.clone()),
+                                    }],
+                                    restart_steam,
+                                    steam_closed,
+                                )
+                                .await
+                            }
+                            "lutris" => {
+                                crate::apply::set_lutris_runner(
+                                    target.id.clone(),
+                                    target.runner_name.clone(),
+                                )
+                                .await
+                            }
+                            "heroic" => {
+                                crate::apply::set_heroic_runner(
+                                    target.id.clone(),
+                                    target.runner_path.clone(),
+                                    target.runner_kind == "proton",
+                                )
+                                .await
+                            }
+                            _ => Err("Runner selection is not supported for this launcher.".into()),
+                        }
+                    })
+                });
+            let _ = sender.send(RunnerTask::Applied(target, result));
+            context.request_repaint();
+        });
     }
 }
 
@@ -263,14 +414,20 @@ async fn load_game(
 }
 
 pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
+    let context = ui.ctx().clone();
     let state = &mut app.game_detail;
     state.poll();
-    let context = ui.ctx().clone();
+    state.load_runners(&context);
     let mut open_game = None;
+    let mut runner_request = None;
     let mut link_error = state.link_error.clone();
     ui.add_space(16.0);
-    if ui.button("‹ Back to Games").clicked() {
-        app.page = super::Page::Games;
+    let back_label = match state.back_page {
+        super::Page::Launchers => "‹ Back to Launchers",
+        _ => "‹ Back to Games",
+    };
+    if ui.button(back_label).clicked() {
+        app.page = state.back_page;
         return;
     }
 
@@ -280,6 +437,11 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     }
     match state.data.clone() {
         Some(Ok((game, reports, extras))) => {
+            let runner_dirs = state.runner_dirs.clone();
+            let local_launchers = app
+                .home
+                .as_ref()
+                .and_then(|home| home.launchers.as_ref().ok());
             ui.add_space(12.0);
             ui.heading(
                 RichText::new(&game.title)
@@ -413,6 +575,13 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             if reports.is_empty() {
                 ui.label(RichText::new("No reports yet.").color(MUTED));
             }
+            if let Some(Err(error)) = &runner_dirs {
+                ui.label(
+                    RichText::new(format!("Could not scan installed runners: {error}"))
+                        .size(11.0)
+                        .color(Color32::LIGHT_RED),
+                );
+            }
             for report in reports {
                 section(ui, &report.rating, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -424,9 +593,9 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                         }
                     });
                     let system = [
-                        report.distro,
-                        report.gpu.map(|value| value_text(&value)),
-                        report.driver.map(|value| value_text(&value)),
+                        report.distro.clone(),
+                        report.gpu.as_ref().map(value_text),
+                        report.driver.as_ref().map(value_text),
                     ]
                     .into_iter()
                     .flatten()
@@ -445,6 +614,41 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                     if let Some(notes) = &report.notes {
                         ui.label(RichText::new(notes).color(Color32::from_rgb(209, 213, 219)));
                     }
+                    if let Some(runner_name) = &report.runner {
+                        if let Some(target) = runner_target(
+                            &game,
+                            &report,
+                            local_launchers,
+                            runner_dirs.as_ref().and_then(|result| result.as_ref().ok()),
+                        ) {
+                            if ui
+                                .add_enabled(
+                                    state.runner_busy.is_none(),
+                                    egui::Button::new(format!("Use this runner: {runner_name}")),
+                                )
+                                .clicked()
+                            {
+                                runner_request = Some(target);
+                            }
+                        } else if state.runner_loading {
+                            ui.label(
+                                RichText::new("Checking installed runners…")
+                                    .size(10.0)
+                                    .color(MUTED),
+                            );
+                        } else if matches!(
+                            report.launcher.as_deref().and_then(supported_launcher),
+                            Some("steam" | "lutris" | "heroic")
+                        ) {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Runner {runner_name} is not installed for a matching local game."
+                                ))
+                                .size(10.0)
+                                .color(MUTED),
+                            );
+                        }
+                    }
                 });
             }
         }
@@ -462,6 +666,65 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
         state.open(slug, &ui.ctx().clone());
     } else {
         state.link_error = link_error;
+    }
+    if let Some(target) = runner_request {
+        state.apply_runner(target, false, false, &context);
+    }
+    if let Some((notice, success)) = &state.runner_notice {
+        ui.colored_label(
+            if *success {
+                Color32::from_rgb(110, 231, 183)
+            } else {
+                Color32::LIGHT_RED
+            },
+            notice,
+        );
+    }
+    if let Some(confirm) = state.runner_confirm.clone() {
+        let mut open = true;
+        let mut apply = false;
+        let mut cancel = false;
+        egui::Window::new(if confirm.close_manually {
+            "Close Steam before applying"
+        } else {
+            "Restart Steam to apply runner"
+        })
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .show(&context, |ui| {
+            if confirm.close_manually {
+                ui.label("Close Flatpak Steam manually, then continue to update its compatibility tool.");
+            } else {
+                ui.label("Steam is running. PenguinDB can close Steam, update the compatibility tool, and restart it.");
+            }
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(state.runner_busy.is_none(), egui::Button::new(if confirm.close_manually {
+                        "I closed Steam; apply"
+                    } else {
+                        "Close, apply & restart"
+                    }))
+                    .clicked()
+                {
+                    apply = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if apply {
+            state.runner_confirm = None;
+            state.apply_runner(
+                confirm.target,
+                !confirm.close_manually,
+                confirm.close_manually,
+                &context,
+            );
+        } else if cancel || !open {
+            state.runner_confirm = None;
+        }
     }
     state.report.render(&context);
     if state.report.take_submitted() {
@@ -487,6 +750,88 @@ fn section(ui: &mut egui::Ui, title: &str, content: impl FnOnce(&mut egui::Ui)) 
             ui.add_space(6.0);
             content(ui);
         });
+}
+
+fn supported_launcher(value: &str) -> Option<&'static str> {
+    let value = value.to_ascii_lowercase();
+    if value.contains("steam") {
+        Some("steam")
+    } else if value.contains("lutris") {
+        Some("lutris")
+    } else if value.contains("heroic") {
+        Some("heroic")
+    } else {
+        None
+    }
+}
+
+fn runner_key(value: &str) -> String {
+    value
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn runner_kind_supported(launcher: &str, kind: &str) -> bool {
+    match launcher {
+        "steam" => kind == "proton",
+        "lutris" => kind == "wine",
+        "heroic" => matches!(kind, "proton" | "wine"),
+        _ => false,
+    }
+}
+
+fn find_installed_runner<'a>(
+    dirs: &'a [crate::runners::RunnerDir],
+    launcher: &str,
+    requested: &str,
+) -> Option<(&'a crate::runners::RunnerDir, &'a crate::runners::Runner)> {
+    let requested = runner_key(requested);
+    dirs.iter()
+        .filter(|dir| dir.launcher == launcher && runner_kind_supported(launcher, dir.kind))
+        .find_map(|dir| {
+            dir.runners
+                .iter()
+                .find(|runner| runner_key(&runner.name) == requested)
+                .map(|runner| (dir, runner))
+        })
+}
+
+fn runner_target(
+    game: &GameDetail,
+    report: &Report,
+    local_launchers: Option<&Vec<crate::launchers::LauncherInfo>>,
+    runner_dirs: Option<&Vec<crate::runners::RunnerDir>>,
+) -> Option<RunnerTarget> {
+    let launcher = supported_launcher(report.launcher.as_deref()?)?;
+    let runner_name = report.runner.as_deref()?;
+    let local_launchers = local_launchers?;
+    let app_id = game
+        .launchers
+        .iter()
+        .filter(|entry| supported_launcher(&entry.kind) == Some(launcher))
+        .find(|entry| {
+            local_launchers.iter().any(|local| {
+                local.kind == launcher
+                    && local
+                        .games
+                        .iter()
+                        .any(|installed| installed.id == entry.app_id && installed.installed)
+            })
+        })?
+        .app_id
+        .clone();
+    let dirs = runner_dirs?;
+    let (dir, runner) = find_installed_runner(dirs, launcher, runner_name)?;
+    Some(RunnerTarget {
+        launcher: launcher.into(),
+        id: app_id,
+        game_title: game.title.clone(),
+        runner_name: runner.name.clone(),
+        runner_path: runner.path.clone(),
+        runner_kind: dir.kind.into(),
+    })
 }
 
 fn fact(ui: &mut egui::Ui, label: &str, value: Option<String>) {
@@ -661,6 +1006,46 @@ mod tests {
             reports.reports[0].launch_args.as_deref(),
             Some("gamemoderun %command%")
         );
+    }
+
+    #[test]
+    fn report_runner_matches_installed_runner_and_launcher_kind() {
+        let dirs = vec![
+            crate::runners::RunnerDir {
+                launcher: "steam",
+                label: "Steam",
+                path: "/steam/compatibilitytools.d".into(),
+                flatpak: false,
+                installable: true,
+                kind: "proton",
+                runners: vec![crate::runners::Runner {
+                    name: "GE-Proton10-1".into(),
+                    path: "/steam/compatibilitytools.d/GE-Proton10-1".into(),
+                    size: 0,
+                    shared_link: false,
+                }],
+            },
+            crate::runners::RunnerDir {
+                launcher: "steam",
+                label: "Steam Wine",
+                path: "/steam/wine".into(),
+                flatpak: false,
+                installable: true,
+                kind: "wine",
+                runners: vec![crate::runners::Runner {
+                    name: "GE-Proton10-1".into(),
+                    path: "/steam/wine/GE-Proton10-1".into(),
+                    size: 0,
+                    shared_link: false,
+                }],
+            },
+        ];
+
+        let (dir, runner) = find_installed_runner(&dirs, "steam", "ge proton 10.1").unwrap();
+        assert_eq!(dir.kind, "proton");
+        assert_eq!(runner.name, "GE-Proton10-1");
+        assert!(find_installed_runner(&dirs, "lutris", "GE-Proton10-1").is_none());
+        assert!(find_installed_runner(&dirs, "steam", "GE-Proton10").is_none());
     }
 
     #[test]

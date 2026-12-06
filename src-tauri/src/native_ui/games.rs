@@ -207,6 +207,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             });
             if let Some(slug) = open_slug {
                 app.game_detail.open(slug, &context);
+                app.game_detail.set_back_page(super::Page::Games);
                 app.page = super::Page::GameDetail;
             }
         }

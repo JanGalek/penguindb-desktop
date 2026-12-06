@@ -1150,6 +1150,7 @@ impl NativeApp {
         let mut automatic_match_request = None;
         let mut manual_match_request = None;
         let mut unlink_match_request = None;
+        let mut open_matched_game = None;
         let mut profiles_changed = false;
         if games.is_empty() {
             ui.add_space(12.0);
@@ -1317,6 +1318,9 @@ impl NativeApp {
                                             .size(11.0)
                                             .color(PURPLE),
                                         );
+                                        if ui.small_button("Reports").clicked() {
+                                            open_matched_game = Some(matched.slug.clone());
+                                        }
                                     }
                                     Some(MatchState::Ready(None)) => {
                                         ui.label(
@@ -1432,6 +1436,11 @@ impl NativeApp {
         }
         if let Some((kind, id, title, profile)) = profile_apply_request {
             self.request_profile_apply(kind, id, title, profile, &context);
+        }
+        if let Some(slug) = open_matched_game {
+            self.game_detail.open(slug, &context);
+            self.game_detail.set_back_page(Page::Launchers);
+            self.page = Page::GameDetail;
         }
     }
 }
