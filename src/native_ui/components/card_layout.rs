@@ -18,6 +18,9 @@ pub(in crate::native_ui) fn card_grid<T>(
             .max(1)
             .min(items.len().max(1));
         let width = ((available - 18.0 * (columns - 1) as f32) / columns as f32).min(max_width);
+        let pixels_per_point = ui.ctx().pixels_per_point();
+        // Frame rounding must not accumulate beyond the available row width.
+        let width = (width * pixels_per_point).floor() / pixels_per_point;
         let mut occurrences = std::collections::HashMap::new();
         for row in items.chunks(columns) {
             ui.horizontal_top(|ui| {

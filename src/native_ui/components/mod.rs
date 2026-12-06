@@ -1,32 +1,41 @@
 mod card_layout;
 mod custom_game_fields;
+mod dashboard;
 mod dialog;
 mod form_field;
 mod game_card;
 mod library_card;
 mod library_filters;
 mod page_heading;
+mod profile_editor;
 mod profile_picker;
 mod runner_usage;
 mod status;
 
 pub(super) use card_layout::{card_body, card_cover, card_grid, content_column, selection_card};
 pub(super) use custom_game_fields::custom_game_fields;
+pub(super) use dashboard::{dashboard_hero, dashboard_metrics, dashboard_shortcuts};
 pub(super) use dialog::{confirmation_actions, dialog, result_dialog, ConfirmationAction};
 pub(super) use form_field::form_field;
 pub(super) use game_card::GameCard;
 pub(super) use library_card::LibraryCard;
 pub(super) use library_filters::{library_filters, SteamFilter};
 pub(super) use page_heading::{page_header, page_heading};
+pub(super) use profile_editor::profile_editor;
 pub(super) use profile_picker::profile_picker;
 pub(super) use runner_usage::{runner_usage, runner_usage_label, steam_default_summary};
 pub(super) use status::{loading_message, status_message, StatusKind};
 
-use super::{Color32, CornerRadius, Frame, Margin, RichText, Stroke, BORDER, PURPLE, SURFACE};
+use super::{
+    Color32, CornerRadius, Frame, Margin, RichText, Stroke, ACCENT_SURFACE, BACKGROUND, BORDER,
+    PURPLE, SURFACE,
+};
 use eframe::egui;
 
 pub(super) fn primary_button(label: &str) -> egui::Button<'_> {
-    egui::Button::new(label).fill(PURPLE)
+    egui::Button::new(RichText::new(label).strong().color(BACKGROUND))
+        .fill(PURPLE)
+        .stroke(Stroke::NONE)
 }
 
 pub(super) fn destructive_button(label: &str) -> egui::Button<'_> {
@@ -37,8 +46,20 @@ pub(super) fn panel() -> Frame {
     Frame::new()
         .fill(SURFACE)
         .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(14))
+        .corner_radius(CornerRadius::same(14))
+        .inner_margin(Margin::same(18))
+}
+
+pub(super) fn column_panel<R>(
+    ui: &mut egui::Ui,
+    frame: Frame,
+    width: f32,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<R> {
+    frame.show(ui, |ui| {
+        ui.set_width((width - frame.total_margin().sum().x).max(1.0));
+        ui.vertical(contents).inner
+    })
 }
 
 pub(super) fn tab_group<R>(
@@ -46,7 +67,7 @@ pub(super) fn tab_group<R>(
     add_tabs: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::InnerResponse<R> {
     Frame::new()
-        .fill(Color32::from_rgb(25, 28, 37))
+        .fill(BACKGROUND)
         .stroke(Stroke::new(1.0, BORDER))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::same(3))
@@ -55,7 +76,7 @@ pub(super) fn tab_group<R>(
 
 pub(super) fn tab(selected: bool, label: &str) -> egui::Button<'_> {
     egui::Button::selectable(selected, label).fill(if selected {
-        Color32::from_rgb(60, 46, 91)
+        ACCENT_SURFACE
     } else {
         Color32::TRANSPARENT
     })

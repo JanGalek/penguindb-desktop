@@ -1,4 +1,4 @@
-use super::{Color32, NativeApp, RichText, MUTED, PURPLE};
+use super::{Color32, NativeApp, RichText, MUTED};
 use crate::performance::{Action, Manager, PerformanceStatus, Tool, ToolUpdate};
 use eframe::egui;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -636,7 +636,7 @@ fn render_content(state: &mut State, ui: &mut egui::Ui) {
                     if ui
                         .add_enabled(
                             !state.selected.is_empty() && !state.busy,
-                            egui::Button::new("Review selected tools").fill(PURPLE),
+                            super::components::primary_button("Review selected tools"),
                         )
                         .clicked()
                     {

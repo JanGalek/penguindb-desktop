@@ -1,4 +1,4 @@
-use super::{Color32, CornerRadius, Frame, Margin, NativeApp, RichText, MUTED, PANEL, PURPLE};
+use super::{Color32, NativeApp, RichText, MUTED, PURPLE};
 use eframe::egui;
 use serde::Deserialize;
 use serde_json::Value;
@@ -472,42 +472,55 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             app.cover_art
                 .request_many(&context, game.cover.clone().into_iter().collect::<Vec<_>>());
             ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                app.cover_art
-                    .show(ui, game.cover.as_deref(), egui::vec2(96.0, 128.0));
-                ui.vertical(|ui| {
-                    ui.heading(
-                        RichText::new(&game.title)
-                            .size(28.0)
-                            .strong()
-                            .color(Color32::WHITE),
-                    );
-                    ui.horizontal_wrapped(|ui| {
-                        if let Some(rating) = &game.rating {
-                            ui.label(RichText::new(rating).strong().color(PURPLE));
-                        }
-                        ui.label(
-                            RichText::new(format!("{} reports", game.report_count))
-                                .size(12.0)
-                                .color(MUTED),
+            super::components::panel().show(ui, |ui| {
+                ui.horizontal_top(|ui| {
+                    app.cover_art
+                        .show(ui, game.cover.as_deref(), egui::vec2(144.0, 192.0));
+                    ui.vertical(|ui| {
+                        ui.set_width(ui.available_width());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&game.title)
+                                    .heading()
+                                    .size(30.0)
+                                    .strong()
+                                    .color(Color32::WHITE),
+                            )
+                            .wrap(),
                         );
-                        if let Some(anticheat) = &game.anticheat {
+                        ui.horizontal_wrapped(|ui| {
+                            if let Some(rating) = &game.rating {
+                                super::components::rating_badge(ui, rating);
+                            }
                             ui.label(
-                                RichText::new(format!("Anti-cheat: {anticheat}"))
-                                    .size(11.0)
-                                    .color(Color32::LIGHT_RED),
+                                RichText::new(format!("{} reports", game.report_count))
+                                    .size(12.0)
+                                    .color(MUTED),
+                            );
+                            if let Some(anticheat) = &game.anticheat {
+                                ui.label(
+                                    RichText::new(format!("Anti-cheat: {anticheat}"))
+                                        .size(11.0)
+                                        .color(Color32::LIGHT_RED),
+                                );
+                            }
+                        });
+                        ui.add_space(12.0);
+                        if ui
+                            .add(super::components::primary_button(
+                                "Add compatibility report",
+                            ))
+                            .clicked()
+                        {
+                            state.report.open(
+                                state.slug.clone(),
+                                game.title.clone(),
+                                game.platforms.clone(),
+                                &context,
                             );
                         }
                     });
-                    if ui.button("Add compatibility report").clicked() {
-                        state.report.open(
-                            state.slug.clone(),
-                            game.title.clone(),
-                            game.platforms.clone(),
-                            &context,
-                        );
-                    }
-                });
+                })
             });
 
             section(ui, "About", |ui| {
@@ -861,15 +874,16 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
 
 fn section(ui: &mut egui::Ui, title: &str, content: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(10.0);
-    Frame::new()
-        .fill(PANEL)
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::same(14))
-        .show(ui, |ui| {
-            ui.label(RichText::new(title).strong().color(Color32::WHITE));
-            ui.add_space(6.0);
-            content(ui);
-        });
+    super::components::panel().show(ui, |ui| {
+        ui.label(
+            RichText::new(title)
+                .size(16.0)
+                .strong()
+                .color(Color32::WHITE),
+        );
+        ui.add_space(6.0);
+        content(ui);
+    });
 }
 
 fn supported_launcher(value: &str) -> Option<&'static str> {

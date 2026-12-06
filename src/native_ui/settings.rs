@@ -1,7 +1,4 @@
-use super::{
-    Color32, CornerRadius, Frame, Margin, NativeApp, RichText, Stroke, BORDER, MUTED, PURPLE,
-    SURFACE,
-};
+use super::{Color32, NativeApp, RichText, MUTED};
 use crate::runner_migration::StorageChange;
 use eframe::egui;
 use serde::{Deserialize, Serialize};
@@ -1180,14 +1177,10 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     super::components::page_heading(
         ui,
         "Settings",
-        "Configure where PenguinDB stores shared runners.",
+        "Manage your account, backups, storage and desktop preferences.",
     );
     ui.add_space(14.0);
-    Frame::new()
-        .fill(SURFACE)
-        .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(16))
+    super::components::panel()
         .show(ui, |ui| {
             ui.label(RichText::new("PenguinDB account").strong().color(Color32::WHITE));
             ui.label(
@@ -1326,7 +1319,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                 if ui
                     .add_enabled(
                         !state.account.busy && !state.account.email.trim().is_empty(),
-                        egui::Button::new("Sign in").fill(PURPLE),
+                        super::components::primary_button("Sign in"),
                     )
                     .clicked()
                 {
@@ -1345,11 +1338,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
 
     if state.account.token.is_some() {
         ui.add_space(10.0);
-        Frame::new()
-            .fill(SURFACE)
-            .stroke(Stroke::new(1.0, BORDER))
-            .corner_radius(CornerRadius::same(12))
-            .inner_margin(Margin::same(16))
+        super::components::panel()
             .show(ui, |ui| {
                 ui.label(RichText::new("Backup to your account").strong().color(Color32::WHITE));
                 ui.label(
@@ -1383,7 +1372,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                     if ui
                         .add_enabled(
                             !state.account.backup_busy,
-                            egui::Button::new("Back up now").fill(PURPLE),
+                            super::components::primary_button("Back up now"),
                         )
                         .clicked()
                     {
@@ -1448,11 +1437,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
         }
 
         ui.add_space(10.0);
-        Frame::new()
-            .fill(SURFACE)
-            .stroke(Stroke::new(1.0, BORDER))
-            .corner_radius(CornerRadius::same(12))
-            .inner_margin(Margin::same(16))
+        super::components::panel()
             .show(ui, |ui| {
                 ui.label(RichText::new("Report a problem").strong().color(Color32::WHITE));
                 ui.label(
@@ -1498,7 +1483,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                         !state.account.feedback_busy
                             && !state.account.busy
                             && !state.account.feedback_message.trim().is_empty(),
-                        egui::Button::new("Send report").fill(PURPLE),
+                        super::components::primary_button("Send report"),
                     )
                     .clicked()
                 {
@@ -1509,11 +1494,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
 
     ui.add_space(10.0);
     let cache_stats = crate::api::cache_stats();
-    Frame::new()
-        .fill(SURFACE)
-        .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(16))
+    super::components::panel()
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.label(RichText::new("API cache").strong().color(Color32::WHITE));
@@ -1555,11 +1536,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
         });
 
     ui.add_space(10.0);
-    Frame::new()
-        .fill(SURFACE)
-        .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(16))
+    super::components::panel()
         .show(ui, |ui| {
             ui.label(RichText::new("Shared runner folder").strong().color(Color32::WHITE));
             ui.label(
@@ -1606,7 +1583,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                         !state.path.trim().is_empty()
                             && !state.loading
                             && !state.busy,
-                        egui::Button::new("Change folder").fill(PURPLE),
+                        super::components::primary_button("Change folder"),
                     )
                     .clicked()
                 {

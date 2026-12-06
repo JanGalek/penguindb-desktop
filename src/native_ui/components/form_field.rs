@@ -5,6 +5,10 @@ pub(in crate::native_ui) fn form_field(
     label: impl Into<egui::WidgetText>,
     editor: egui::TextEdit<'_>,
 ) -> egui::Response {
-    ui.label(label);
-    ui.add(editor)
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.label(label);
+        ui.add(editor)
+    })
+    .inner
 }

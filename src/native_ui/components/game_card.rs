@@ -19,10 +19,18 @@ impl GameCard<'_> {
         id: egui::IdSalt,
         width: f32,
     ) -> egui::Response {
+        let widget_id = ui.scope_id().with_salt(id);
+        let hovered = ui
+            .ctx()
+            .read_response(widget_id)
+            .is_some_and(|r| r.hovered());
         let card = Frame::new()
             .fill(SURFACE)
-            .stroke(Stroke::new(1.0, BORDER))
-            .corner_radius(CornerRadius::same(15))
+            .stroke(Stroke::new(
+                1.0,
+                if hovered { super::PURPLE } else { BORDER },
+            ))
+            .corner_radius(CornerRadius::same(14))
             .show(ui, |ui| {
                 let content_width = (width - 2.0).max(1.0);
                 ui.set_min_width(content_width);
@@ -34,7 +42,10 @@ impl GameCard<'_> {
                         ui.add_sized(
                             egui::vec2(ui.available_width(), 20.0),
                             egui::Label::new(
-                                RichText::new(self.title).strong().color(Color32::WHITE),
+                                RichText::new(self.title)
+                                    .size(15.0)
+                                    .strong()
+                                    .color(Color32::WHITE),
                             )
                             .truncate(),
                         )
@@ -53,13 +64,9 @@ impl GameCard<'_> {
                     });
                 });
             });
-        ui.interact(
-            card.response.rect,
-            ui.scope_id().with_salt(id),
-            egui::Sense::click(),
-        )
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(format!("Open {}", self.title))
+        ui.interact(card.response.rect, widget_id, egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(format!("Open {}", self.title))
     }
 }
 

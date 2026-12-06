@@ -1,6 +1,56 @@
 use super::*;
 
 #[test]
+fn runner_welcome_is_compact_without_shrinking_the_migration_workspace() {
+    let context = egui::Context::default();
+    super::super::configure_style(&context);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 800.0));
+    let mut state = State::default();
+    state.migration.open = true;
+    for welcome in [true, false] {
+        state.migration.welcome = welcome;
+        let mut bounds = egui::Rect::NOTHING;
+        for frame in 0..3 {
+            let output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(if welcome {
+                        frame as f64
+                    } else {
+                        3.0 + frame as f64
+                    }),
+                    ..Default::default()
+                },
+                |_| migration_dialog(&mut state, &context),
+            );
+            output.drop_without_applying_deltas();
+            let layers = context.memory(|memory| memory.areas().visible_layer_ids());
+            bounds = layers
+                .into_iter()
+                .filter(|layer| layer.order == egui::Order::Middle)
+                .filter_map(|layer| egui::AreaState::load(&context, layer.id))
+                .map(|area| area.rect())
+                .filter(|rect| rect.width() >= 500.0)
+                .max_by(|a, b| a.area().total_cmp(&b.area()))
+                .unwrap_or(egui::Rect::NOTHING);
+        }
+        assert!(bounds.is_positive());
+        assert!(bounds.center().distance(screen.center()) < 2.0);
+        if welcome {
+            assert!(
+                bounds.height() < 360.0,
+                "welcome should not contain a large empty workspace: {bounds:?}"
+            );
+        } else {
+            assert!(
+                bounds.height() >= 600.0,
+                "the migration workspace must not inherit welcome sizing: {bounds:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn latest_results_use_a_dismissible_dialog_instead_of_inline_notices() {
     fn text_rect(shape: &egui::Shape, text: &str) -> Option<egui::Rect> {
         match shape {
@@ -648,7 +698,7 @@ fn release_rows_fit_wide_and_narrow_panels() {
                         text.galley.rect.translate(text.pos.to_vec2()),
                     ));
                 }
-                egui::Shape::Rect(rect) if rect.fill == Color32::from_rgb(35, 29, 57) => {
+                egui::Shape::Rect(rect) if rect.fill == super::super::ACCENT_SURFACE => {
                     latest_cards.push(rect.rect);
                 }
                 egui::Shape::Vec(shapes) => {

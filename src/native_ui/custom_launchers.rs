@@ -1,6 +1,6 @@
-use super::{MUTED, PANEL, PURPLE};
+use super::MUTED;
 use crate::custom::{CustomGame, CustomLauncher};
-use eframe::egui::{self, Color32, CornerRadius, Frame, Margin, RichText, Stroke};
+use eframe::egui::{self, Color32, RichText};
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
@@ -188,7 +188,10 @@ pub(super) fn page(state: &mut State, ui: &mut egui::Ui) -> bool {
                 state.refresh();
             }
             if ui
-                .add_enabled(!state.busy, egui::Button::new("Add launcher").fill(PURPLE))
+                .add_enabled(
+                    !state.busy,
+                    super::components::primary_button("Add launcher"),
+                )
                 .clicked()
             {
                 state.editor = Some(LauncherEditor {
@@ -240,134 +243,114 @@ pub(super) fn page(state: &mut State, ui: &mut egui::Ui) -> bool {
         Some(Ok(launchers)) => {
             ui.add_space(16.0);
             for launcher in &launchers {
-                Frame::new()
-                    .fill(PANEL)
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(38, 48, 65)))
-                    .corner_radius(CornerRadius::same(12))
-                    .inner_margin(Margin::same(14))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.label(
-                                    RichText::new(&launcher.name).strong().color(Color32::WHITE),
-                                );
-                                ui.label(
-                                    RichText::new(format!("{} games", launcher.games.len()))
-                                        .size(11.0)
-                                        .color(MUTED),
-                                );
-                            });
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui
-                                        .add_enabled(!state.busy, egui::Button::new("Delete"))
-                                        .clicked()
-                                    {
-                                        state.pending_delete = Some(launcher.id.clone());
-                                    }
-                                    if ui
-                                        .add_enabled(!state.busy, egui::Button::new("Edit"))
-                                        .clicked()
-                                    {
-                                        state.editor = Some(LauncherEditor {
-                                            launcher: launcher.clone(),
-                                            game: None,
-                                            error: None,
-                                        });
-                                    }
-                                },
+                super::components::panel().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(&launcher.name).strong().color(Color32::WHITE));
+                            ui.label(
+                                RichText::new(format!("{} games", launcher.games.len()))
+                                    .size(11.0)
+                                    .color(MUTED),
                             );
                         });
-                        ui.collapsing("Games and Wine prefix tools", |ui| {
-                            if launcher.games.is_empty() {
-                                ui.label(RichText::new("No games added.").size(11.0).color(MUTED));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add_enabled(!state.busy, egui::Button::new("Delete"))
+                                .clicked()
+                            {
+                                state.pending_delete = Some(launcher.id.clone());
                             }
-                            for game in &launcher.games {
-                                let key = format!("{}/{}", launcher.id, game.id);
-                                let prefix = game
-                                    .env
-                                    .iter()
-                                    .find(|(name, _)| {
-                                        name == "WINEPREFIX" || name == "STEAM_COMPAT_DATA_PATH"
-                                    })
-                                    .map(|(_, value)| value.clone());
-                                ui.separator();
-                                ui.label(
-                                    RichText::new(format!("{} · {}", game.title, game.id))
-                                        .color(Color32::WHITE),
-                                );
-                                if let Some(prefix) = prefix {
-                                    ui.label(
-                                        RichText::new(format!("Prefix: {prefix}"))
-                                            .size(10.0)
-                                            .color(MUTED),
-                                    );
-                                    ui.horizontal_wrapped(|ui| {
-                                        let enabled = state.prefix_busy.is_none();
-                                        if ui
-                                            .add_enabled(enabled, egui::Button::new("winecfg"))
-                                            .clicked()
-                                        {
-                                            prefix_request = Some((
-                                                key.clone(),
-                                                game.env.clone(),
-                                                "winecfg".into(),
-                                                Vec::new(),
-                                            ));
-                                        }
-                                        if ui
-                                            .add_enabled(
-                                                enabled,
-                                                egui::Button::new("Restart prefix"),
-                                            )
-                                            .clicked()
-                                        {
-                                            prefix_request = Some((
-                                                key.clone(),
-                                                game.env.clone(),
-                                                "wineboot".into(),
-                                                Vec::new(),
-                                            ));
-                                        }
-                                        let verbs =
-                                            state.winetricks_verbs.entry(key.clone()).or_default();
-                                        ui.add(
-                                            egui::TextEdit::singleline(verbs)
-                                                .hint_text("winetricks verbs")
-                                                .desired_width(180.0),
-                                        );
-                                        if ui
-                                            .add_enabled(
-                                                enabled,
-                                                egui::Button::new("Install verbs"),
-                                            )
-                                            .clicked()
-                                        {
-                                            let verbs = verbs
-                                                .split_whitespace()
-                                                .map(str::to_owned)
-                                                .collect();
-                                            prefix_request = Some((
-                                                key.clone(),
-                                                game.env.clone(),
-                                                "winetricks".into(),
-                                                verbs,
-                                            ));
-                                        }
-                                    });
-                                } else {
-                                    ui.label(
-                                        RichText::new(
-                                            "No Wine prefix is configured for this game.",
-                                        )
-                                        .size(11.0)
-                                        .color(MUTED),
-                                    );
-                                }
+                            if ui
+                                .add_enabled(!state.busy, egui::Button::new("Edit"))
+                                .clicked()
+                            {
+                                state.editor = Some(LauncherEditor {
+                                    launcher: launcher.clone(),
+                                    game: None,
+                                    error: None,
+                                });
                             }
                         });
                     });
+                    ui.collapsing("Games and Wine prefix tools", |ui| {
+                        if launcher.games.is_empty() {
+                            ui.label(RichText::new("No games added.").size(11.0).color(MUTED));
+                        }
+                        for game in &launcher.games {
+                            let key = format!("{}/{}", launcher.id, game.id);
+                            let prefix = game
+                                .env
+                                .iter()
+                                .find(|(name, _)| {
+                                    name == "WINEPREFIX" || name == "STEAM_COMPAT_DATA_PATH"
+                                })
+                                .map(|(_, value)| value.clone());
+                            ui.separator();
+                            ui.label(
+                                RichText::new(format!("{} · {}", game.title, game.id))
+                                    .color(Color32::WHITE),
+                            );
+                            if let Some(prefix) = prefix {
+                                ui.label(
+                                    RichText::new(format!("Prefix: {prefix}"))
+                                        .size(10.0)
+                                        .color(MUTED),
+                                );
+                                ui.horizontal_wrapped(|ui| {
+                                    let enabled = state.prefix_busy.is_none();
+                                    if ui
+                                        .add_enabled(enabled, egui::Button::new("winecfg"))
+                                        .clicked()
+                                    {
+                                        prefix_request = Some((
+                                            key.clone(),
+                                            game.env.clone(),
+                                            "winecfg".into(),
+                                            Vec::new(),
+                                        ));
+                                    }
+                                    if ui
+                                        .add_enabled(enabled, egui::Button::new("Restart prefix"))
+                                        .clicked()
+                                    {
+                                        prefix_request = Some((
+                                            key.clone(),
+                                            game.env.clone(),
+                                            "wineboot".into(),
+                                            Vec::new(),
+                                        ));
+                                    }
+                                    let verbs =
+                                        state.winetricks_verbs.entry(key.clone()).or_default();
+                                    ui.add(
+                                        egui::TextEdit::singleline(verbs)
+                                            .hint_text("winetricks verbs")
+                                            .desired_width(180.0),
+                                    );
+                                    if ui
+                                        .add_enabled(enabled, egui::Button::new("Install verbs"))
+                                        .clicked()
+                                    {
+                                        let verbs =
+                                            verbs.split_whitespace().map(str::to_owned).collect();
+                                        prefix_request = Some((
+                                            key.clone(),
+                                            game.env.clone(),
+                                            "winetricks".into(),
+                                            verbs,
+                                        ));
+                                    }
+                                });
+                            } else {
+                                ui.label(
+                                    RichText::new("No Wine prefix is configured for this game.")
+                                        .size(11.0)
+                                        .color(MUTED),
+                                );
+                            }
+                        }
+                    });
+                });
                 ui.add_space(8.0);
             }
         }
@@ -441,7 +424,7 @@ pub(super) fn page(state: &mut State, ui: &mut egui::Ui) -> bool {
                 ui.add_space(12.0);
                 match super::components::confirmation_actions(
                     ui,
-                    egui::Button::new("Save launcher").fill(PURPLE),
+                    super::components::primary_button("Save launcher"),
                     !state.busy,
                 ) {
                     Some(super::components::ConfirmationAction::Confirm) => {

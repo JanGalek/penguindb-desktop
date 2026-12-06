@@ -110,35 +110,39 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     ui.add_space(14.0);
 
     let mut submit = false;
-    ui.horizontal_wrapped(|ui| {
-        let response = ui.add(
-            egui::TextEdit::singleline(&mut state.query)
-                .hint_text("Search games…")
-                .desired_width(300.0),
-        );
-        submit |= response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-        if ui
-            .add_enabled(!state.loading, egui::Button::new("Search"))
-            .clicked()
-        {
-            submit = true;
-        }
-        let old_sort = state.sort.clone();
-        egui::ComboBox::from_id_salt("native-games-sort")
-            .selected_text(
-                SORTS
-                    .iter()
-                    .find(|(value, _)| *value == state.sort)
-                    .map_or("Best match", |(_, label)| *label),
-            )
-            .show_ui(ui, |ui| {
-                for (value, label) in SORTS {
-                    ui.selectable_value(&mut state.sort, value.to_string(), label);
-                }
-            });
-        if old_sort != state.sort {
-            submit = true;
-        }
+    components::panel().show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.horizontal_wrapped(|ui| {
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut state.query)
+                    .hint_text("Search games…")
+                    .desired_width(ui.available_width().min(340.0)),
+            );
+            submit |=
+                response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            if ui
+                .add_enabled(!state.loading, components::primary_button("Search"))
+                .clicked()
+            {
+                submit = true;
+            }
+            let old_sort = state.sort.clone();
+            egui::ComboBox::from_id_salt("native-games-sort")
+                .selected_text(
+                    SORTS
+                        .iter()
+                        .find(|(value, _)| *value == state.sort)
+                        .map_or("Best match", |(_, label)| *label),
+                )
+                .show_ui(ui, |ui| {
+                    for (value, label) in SORTS {
+                        ui.selectable_value(&mut state.sort, value.to_string(), label);
+                    }
+                });
+            if old_sort != state.sort {
+                submit = true;
+            }
+        });
     });
     if submit {
         state.page = 1;

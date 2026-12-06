@@ -8,7 +8,7 @@ pub(in crate::native_ui) fn page_heading(
 ) -> egui::Response {
     let heading = ui.heading(
         RichText::new(title)
-            .size(28.0)
+            .size(30.0)
             .strong()
             .color(Color32::WHITE),
     );

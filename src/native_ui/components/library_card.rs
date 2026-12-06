@@ -21,7 +21,7 @@ impl LibraryCard<'_> {
         egui::Frame::new()
             .fill(SURFACE)
             .stroke(egui::Stroke::new(1.0, BORDER))
-            .corner_radius(egui::CornerRadius::same(15))
+            .corner_radius(egui::CornerRadius::same(14))
             .show(ui, |ui| {
                 let content_width = (width - 2.0).max(1.0);
                 ui.set_width(content_width);
@@ -39,6 +39,7 @@ impl LibraryCard<'_> {
                         ui.add(
                             egui::Label::new(
                                 egui::RichText::new(self.title)
+                                    .size(15.0)
                                     .strong()
                                     .color(egui::Color32::WHITE),
                             )

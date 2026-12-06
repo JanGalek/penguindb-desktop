@@ -1,4 +1,4 @@
-use super::{components, Color32, CornerRadius, Frame, Margin, NativeApp, RichText, MUTED, PANEL};
+use super::{components, Color32, NativeApp, RichText, MUTED};
 use crate::installer::{InstallOutcome, InstallPlan};
 use crate::profiles::EnvironmentProfile;
 use eframe::egui;
@@ -303,125 +303,113 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
         "Run a Windows installer in its own Wine or Proton prefix.",
     );
     ui.add_space(12.0);
-    Frame::new()
-        .fill(PANEL)
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(15))
-        .show(ui, |ui| {
-            components::form_field(
-                ui,
-                RichText::new("Installer file")
-                    .strong()
-                    .color(Color32::WHITE),
-                egui::TextEdit::singleline(&mut state.installer_path)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("~/Downloads/setup.exe"),
-            );
-            components::form_field(
-                ui,
-                RichText::new("Game name").strong().color(Color32::WHITE),
-                egui::TextEdit::singleline(&mut state.title)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("Game name"),
-            );
-            components::form_field(
-                ui,
-                RichText::new("Games folder").strong().color(Color32::WHITE),
-                egui::TextEdit::singleline(&mut state.games_root)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("~/Games"),
-            );
-            let folder = format!(
-                "{}/{}",
-                state.games_root.trim().trim_end_matches('/'),
-                folder_name(&state.title)
-            );
-            ui.label(
-                RichText::new(format!("Prefix and game folder: {folder}"))
-                    .size(10.0)
-                    .color(MUTED),
-            );
+    components::panel().show(ui, |ui| {
+        components::form_field(
+            ui,
+            RichText::new("Installer file")
+                .strong()
+                .color(Color32::WHITE),
+            egui::TextEdit::singleline(&mut state.installer_path)
+                .desired_width(f32::INFINITY)
+                .hint_text("~/Downloads/setup.exe"),
+        );
+        components::form_field(
+            ui,
+            RichText::new("Game name").strong().color(Color32::WHITE),
+            egui::TextEdit::singleline(&mut state.title)
+                .desired_width(f32::INFINITY)
+                .hint_text("Game name"),
+        );
+        components::form_field(
+            ui,
+            RichText::new("Games folder").strong().color(Color32::WHITE),
+            egui::TextEdit::singleline(&mut state.games_root)
+                .desired_width(f32::INFINITY)
+                .hint_text("~/Games"),
+        );
+        let folder = format!(
+            "{}/{}",
+            state.games_root.trim().trim_end_matches('/'),
+            folder_name(&state.title)
+        );
+        ui.label(
+            RichText::new(format!("Prefix and game folder: {folder}"))
+                .size(10.0)
+                .color(MUTED),
+        );
 
-            ui.add_space(5.0);
-            ui.label(RichText::new("Runner").strong().color(Color32::WHITE));
-            match &state.runners {
-                Some(Ok(runners)) => {
-                    let selected = runners
-                        .iter()
-                        .find(|runner| runner.path == state.runner_path);
-                    egui::ComboBox::from_id_salt("native-installer-runner")
-                        .selected_text(
-                            selected.map_or("System Wine", |runner| runner.name.as_str()),
-                        )
-                        .show_ui(ui, |ui| {
+        ui.add_space(5.0);
+        ui.label(RichText::new("Runner").strong().color(Color32::WHITE));
+        match &state.runners {
+            Some(Ok(runners)) => {
+                let selected = runners
+                    .iter()
+                    .find(|runner| runner.path == state.runner_path);
+                egui::ComboBox::from_id_salt("native-installer-runner")
+                    .selected_text(selected.map_or("System Wine", |runner| runner.name.as_str()))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut state.runner_path, String::new(), "System Wine");
+                        for runner in runners {
                             ui.selectable_value(
                                 &mut state.runner_path,
-                                String::new(),
-                                "System Wine",
+                                runner.path.clone(),
+                                format!("{} · {}", runner.name, runner.launcher),
                             );
-                            for runner in runners {
-                                ui.selectable_value(
-                                    &mut state.runner_path,
-                                    runner.path.clone(),
-                                    format!("{} · {}", runner.name, runner.launcher),
-                                );
-                            }
-                        });
-                }
-                Some(Err(error)) => {
-                    ui.label(RichText::new(error).color(Color32::LIGHT_RED));
-                }
-                None => {
-                    components::loading_message(ui, "Loading installed runners…");
-                }
+                        }
+                    });
             }
-
-            ui.add_space(5.0);
-            ui.label(
-                RichText::new("Environment profile")
-                    .strong()
-                    .color(Color32::WHITE),
-            );
-            let mut profile_id = (!state.profile_id.is_empty()).then(|| state.profile_id.clone());
-            components::profile_picker(
-                ui,
-                egui::IdSalt::new("native-installer-profile"),
-                &mut profile_id,
-                &app.profiles.profiles,
-                "None",
-            );
-            state.profile_id = profile_id.unwrap_or_default();
-
-            if state.loading_runners {
-                components::loading_message(ui, "Scanning runners…");
-            }
-            if let Some(Err(error)) = &state.runners {
+            Some(Err(error)) => {
                 ui.label(RichText::new(error).color(Color32::LIGHT_RED));
             }
-            ui.add_space(8.0);
-            if ui
-                .add_enabled(
-                    !state.running
-                        && !state.loading_runners
-                        && !state.installer_path.trim().is_empty()
-                        && !state.title.trim().is_empty()
-                        && !state.games_root.trim().is_empty(),
-                    components::primary_button("Run installer"),
-                )
-                .clicked()
-            {
-                let profile = app.profiles.profile(&state.profile_id).cloned();
-                state.run_installer(profile, &context);
+            None => {
+                components::loading_message(ui, "Loading installed runners…");
             }
-            if state.running {
-                ui.label(
-                    RichText::new(
-                        "The installer is running. Complete its window, then return here.",
-                    )
+        }
+
+        ui.add_space(5.0);
+        ui.label(
+            RichText::new("Environment profile")
+                .strong()
+                .color(Color32::WHITE),
+        );
+        let mut profile_id = (!state.profile_id.is_empty()).then(|| state.profile_id.clone());
+        components::profile_picker(
+            ui,
+            egui::IdSalt::new("native-installer-profile"),
+            &mut profile_id,
+            &app.profiles.profiles,
+            "None",
+        );
+        state.profile_id = profile_id.unwrap_or_default();
+
+        if state.loading_runners {
+            components::loading_message(ui, "Scanning runners…");
+        }
+        if let Some(Err(error)) = &state.runners {
+            ui.label(RichText::new(error).color(Color32::LIGHT_RED));
+        }
+        ui.add_space(8.0);
+        if ui
+            .add_enabled(
+                !state.running
+                    && !state.loading_runners
+                    && !state.installer_path.trim().is_empty()
+                    && !state.title.trim().is_empty()
+                    && !state.games_root.trim().is_empty(),
+                components::primary_button("Run installer"),
+            )
+            .clicked()
+        {
+            let profile = app.profiles.profile(&state.profile_id).cloned();
+            state.run_installer(profile, &context);
+        }
+        if state.running {
+            ui.label(
+                RichText::new("The installer is running. Complete its window, then return here.")
                     .color(MUTED),
-                );
-            }
-        });
+            );
+        }
+    });
 
     if let Some(result) = &state.notice {
         ui.add_space(8.0);
@@ -433,41 +421,37 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
 
     if let Some(plan) = state.install_plan.clone() {
         ui.add_space(12.0);
-        Frame::new()
-            .fill(PANEL)
-            .corner_radius(CornerRadius::same(12))
-            .inner_margin(Margin::same(15))
-            .show(ui, |ui| {
-                ui.label(
-                    RichText::new("Add the installed game")
-                        .strong()
-                        .color(Color32::WHITE),
-                );
-                ui.label(
-                    RichText::new(format!("Prefix C: drive: {}", plan.drive_c))
-                        .size(10.0)
-                        .color(MUTED),
-                );
-                components::form_field(
-                    ui,
-                    RichText::new("Game program (usually an .exe file)").color(MUTED),
-                    egui::TextEdit::singleline(&mut state.program_path)
-                        .desired_width(f32::INFINITY)
-                        .hint_text("~/Games/Game/drive_c/Program Files/Game/game.exe"),
-                );
-                if ui
-                    .add_enabled(
-                        !state.adding && !state.program_path.trim().is_empty(),
-                        components::primary_button("Add to launchers"),
-                    )
-                    .clicked()
-                {
-                    state.add_game(&context);
-                }
-                if state.adding {
-                    ui.label(RichText::new("Adding game to launchers…").color(MUTED));
-                }
-            });
+        components::panel().show(ui, |ui| {
+            ui.label(
+                RichText::new("Add the installed game")
+                    .strong()
+                    .color(Color32::WHITE),
+            );
+            ui.label(
+                RichText::new(format!("Prefix C: drive: {}", plan.drive_c))
+                    .size(10.0)
+                    .color(MUTED),
+            );
+            components::form_field(
+                ui,
+                RichText::new("Game program (usually an .exe file)").color(MUTED),
+                egui::TextEdit::singleline(&mut state.program_path)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("~/Games/Game/drive_c/Program Files/Game/game.exe"),
+            );
+            if ui
+                .add_enabled(
+                    !state.adding && !state.program_path.trim().is_empty(),
+                    components::primary_button("Add to launchers"),
+                )
+                .clicked()
+            {
+                state.add_game(&context);
+            }
+            if state.adding {
+                ui.label(RichText::new("Adding game to launchers…").color(MUTED));
+            }
+        });
     }
 }
 

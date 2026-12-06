@@ -761,111 +761,101 @@ fn render_create(
     context: &egui::Context,
 ) {
     ui.add_space(16.0);
-    Frame::new()
-        .fill(SURFACE)
-        .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(16))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.label(
-                RichText::new("Create from this device")
-                    .strong()
-                    .color(Color32::WHITE),
-            );
-            ui.add_space(8.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut state.create_name)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("System name")
-                    .char_limit(60),
-            );
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                kind_combo(ui, "create-system-kind", &mut state.create_kind);
-                if ui
-                    .add_enabled(
-                        !state.mutating,
-                        egui::Button::new("Save system").fill(PURPLE),
-                    )
-                    .clicked()
-                {
-                    state.create_system(info, context);
-                }
-            });
-            if state.systems_loading {
-                super::components::loading_message(ui, "Loading your saved systems…");
-            } else if matches!(state.systems.as_ref(), Some(Ok(None))) {
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new("Sign in from Settings to save systems to your account.")
-                        .color(MUTED),
-                );
+    super::components::panel().show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.label(
+            RichText::new("Create from this device")
+                .strong()
+                .color(Color32::WHITE),
+        );
+        ui.add_space(8.0);
+        ui.add(
+            egui::TextEdit::singleline(&mut state.create_name)
+                .desired_width(f32::INFINITY)
+                .hint_text("System name")
+                .char_limit(60),
+        );
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            kind_combo(ui, "create-system-kind", &mut state.create_kind);
+            if ui
+                .add_enabled(
+                    !state.mutating,
+                    super::components::primary_button("Save system"),
+                )
+                .clicked()
+            {
+                state.create_system(info, context);
             }
         });
+        if state.systems_loading {
+            super::components::loading_message(ui, "Loading your saved systems…");
+        } else if matches!(state.systems.as_ref(), Some(Ok(None))) {
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new("Sign in from Settings to save systems to your account.")
+                    .color(MUTED),
+            );
+        }
+    });
 }
 
 fn render_detected(ui: &mut egui::Ui, info: &crate::system::SystemInfo) {
     ui.add_space(16.0);
-    Frame::new()
-        .fill(SURFACE)
-        .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(14))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.label(
-                RichText::new("Detected hardware")
-                    .strong()
-                    .color(Color32::WHITE),
+    super::components::panel().show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.label(
+            RichText::new("Detected hardware")
+                .strong()
+                .color(Color32::WHITE),
+        );
+        ui.columns(2, |columns| {
+            field_card(&mut columns[0], "Operating system", &info.distro);
+            field_card(&mut columns[1], "Kernel", &info.kernel);
+            field_card(
+                &mut columns[0],
+                "Processor",
+                &join_nonempty(&[&info.cpu_vendor, &info.cpu]),
             );
-            ui.columns(2, |columns| {
-                field_card(&mut columns[0], "Operating system", &info.distro);
-                field_card(&mut columns[1], "Kernel", &info.kernel);
-                field_card(
-                    &mut columns[0],
-                    "Processor",
-                    &join_nonempty(&[&info.cpu_vendor, &info.cpu]),
-                );
-                field_card(
-                    &mut columns[1],
-                    "Graphics",
-                    &join_nonempty(&[&info.gpu_vendor, &info.gpu_model]),
-                );
-                field_card(&mut columns[0], "Graphics driver", &info.driver_version);
-                field_card(&mut columns[1], "Desktop", &info.desktop);
-                field_card(&mut columns[0], "Display server", &info.display_server);
-                field_card(&mut columns[1], "Architecture", &info.architecture);
-                field_card(
-                    &mut columns[0],
-                    "Memory",
-                    &if info.ram_gb > 0 {
-                        format!("{} GB", info.ram_gb)
-                    } else {
-                        String::new()
-                    },
-                );
-            });
-            if !info.gear.is_empty() {
-                ui.add_space(10.0);
-                ui.label(
-                    RichText::new("Connected equipment")
-                        .size(11.0)
-                        .strong()
-                        .color(MUTED),
-                );
-                for (key, value) in &info.gear {
-                    ui.label(format!("{}: {value}", equipment_name(key)));
-                }
-            }
-            if ui.link("Open My system on PenguinDB").clicked() {
-                if let Err(error) =
-                    crate::system::open_url(format!("{}/profile/system", super::API_BASE))
-                {
-                    ui.colored_label(Color32::LIGHT_RED, error);
-                }
-            }
+            field_card(
+                &mut columns[1],
+                "Graphics",
+                &join_nonempty(&[&info.gpu_vendor, &info.gpu_model]),
+            );
+            field_card(&mut columns[0], "Graphics driver", &info.driver_version);
+            field_card(&mut columns[1], "Desktop", &info.desktop);
+            field_card(&mut columns[0], "Display server", &info.display_server);
+            field_card(&mut columns[1], "Architecture", &info.architecture);
+            field_card(
+                &mut columns[0],
+                "Memory",
+                &if info.ram_gb > 0 {
+                    format!("{} GB", info.ram_gb)
+                } else {
+                    String::new()
+                },
+            );
         });
+        if !info.gear.is_empty() {
+            ui.add_space(10.0);
+            ui.label(
+                RichText::new("Connected equipment")
+                    .size(11.0)
+                    .strong()
+                    .color(MUTED),
+            );
+            for (key, value) in &info.gear {
+                ui.label(format!("{}: {value}", equipment_name(key)));
+            }
+        }
+        if ui.link("Open My system on PenguinDB").clicked() {
+            if let Err(error) =
+                crate::system::open_url(format!("{}/profile/system", super::API_BASE))
+            {
+                ui.colored_label(Color32::LIGHT_RED, error);
+            }
+        }
+    });
 }
 
 fn saved_card(
@@ -876,95 +866,90 @@ fn saved_card(
     context: &egui::Context,
 ) {
     ui.add_space(8.0);
-    Frame::new()
-        .fill(SURFACE)
-        .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(14))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(&saved.name).strong().color(Color32::WHITE));
-                ui.label(
-                    RichText::new(kind_label(&saved.kind))
-                        .size(11.0)
-                        .color(MUTED),
-                );
-                if saved.is_default {
-                    ui.label(RichText::new("Default").size(11.0).color(PURPLE));
-                }
-            });
-            let summary = [
-                json_string(&saved.specs, "cpu"),
-                json_string(&saved.specs, "gpuModel"),
-                json_string(&saved.specs, "ramGb").map(|ram| format!("{ram} GB")),
-                json_string(&saved.specs, "distro"),
-            ]
-            .into_iter()
-            .flatten()
-            .filter(|value| !value.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ");
+    super::components::panel().show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(&saved.name).strong().color(Color32::WHITE));
             ui.label(
-                RichText::new(if summary.is_empty() {
-                    "No hardware details"
-                } else {
-                    &summary
-                })
-                .size(11.0)
-                .color(MUTED),
+                RichText::new(kind_label(&saved.kind))
+                    .size(11.0)
+                    .color(MUTED),
             );
-            ui.horizontal_wrapped(|ui| {
-                if state.sync_system_id.as_deref() == Some(&saved.id) {
-                    ui.label(
-                        RichText::new("Synced with this PC")
-                            .size(11.0)
-                            .color(PURPLE),
-                    );
-                }
-                if ui
-                    .add_enabled(!state.mutating, egui::Button::new("Edit"))
-                    .clicked()
-                {
-                    state.start_edit(saved);
-                }
-                if detected.is_some() {
-                    if ui
-                        .add_enabled(!state.mutating, egui::Button::new("Update from this PC"))
-                        .clicked()
-                    {
-                        state.confirmation = Some(Confirmation::UpdateFromThisPc(saved.clone()));
-                    }
-                }
-                let syncing = state.sync_system_id.as_deref() == Some(&saved.id);
-                if ui
-                    .add_enabled(
-                        !state.mutating && !state.sync_busy,
-                        egui::Button::new(if syncing {
-                            "Stop syncing"
-                        } else {
-                            "Keep in sync"
-                        }),
-                    )
-                    .clicked()
-                {
-                    state.toggle_sync(saved, detected, context);
-                }
-                if !saved.is_default
-                    && ui
-                        .add_enabled(!state.mutating, egui::Button::new("Make default"))
-                        .clicked()
-                {
-                    state.make_default(saved, context);
-                }
-                if ui
-                    .add_enabled(!state.mutating, egui::Button::new("Delete"))
-                    .clicked()
-                {
-                    state.confirmation = Some(Confirmation::Delete(saved.clone()));
-                }
-            });
+            if saved.is_default {
+                ui.label(RichText::new("Default").size(11.0).color(PURPLE));
+            }
         });
+        let summary = [
+            json_string(&saved.specs, "cpu"),
+            json_string(&saved.specs, "gpuModel"),
+            json_string(&saved.specs, "ramGb").map(|ram| format!("{ram} GB")),
+            json_string(&saved.specs, "distro"),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|value| !value.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+        ui.label(
+            RichText::new(if summary.is_empty() {
+                "No hardware details"
+            } else {
+                &summary
+            })
+            .size(11.0)
+            .color(MUTED),
+        );
+        ui.horizontal_wrapped(|ui| {
+            if state.sync_system_id.as_deref() == Some(&saved.id) {
+                ui.label(
+                    RichText::new("Synced with this PC")
+                        .size(11.0)
+                        .color(PURPLE),
+                );
+            }
+            if ui
+                .add_enabled(!state.mutating, egui::Button::new("Edit"))
+                .clicked()
+            {
+                state.start_edit(saved);
+            }
+            if detected.is_some() {
+                if ui
+                    .add_enabled(!state.mutating, egui::Button::new("Update from this PC"))
+                    .clicked()
+                {
+                    state.confirmation = Some(Confirmation::UpdateFromThisPc(saved.clone()));
+                }
+            }
+            let syncing = state.sync_system_id.as_deref() == Some(&saved.id);
+            if ui
+                .add_enabled(
+                    !state.mutating && !state.sync_busy,
+                    egui::Button::new(if syncing {
+                        "Stop syncing"
+                    } else {
+                        "Keep in sync"
+                    }),
+                )
+                .clicked()
+            {
+                state.toggle_sync(saved, detected, context);
+            }
+            if !saved.is_default
+                && ui
+                    .add_enabled(!state.mutating, egui::Button::new("Make default"))
+                    .clicked()
+            {
+                state.make_default(saved, context);
+            }
+            if ui
+                .add_enabled(!state.mutating, egui::Button::new("Delete"))
+                .clicked()
+            {
+                state.confirmation = Some(Confirmation::Delete(saved.clone()));
+            }
+        });
+    });
 }
 
 fn render_editor(ui: &mut egui::Ui, state: &mut State, context: &egui::Context) {
@@ -1021,7 +1006,7 @@ fn render_editor(ui: &mut egui::Ui, state: &mut State, context: &egui::Context) 
                 if ui
                     .add_enabled(
                         !state.mutating,
-                        egui::Button::new("Save changes").fill(PURPLE),
+                        super::components::primary_button("Save changes"),
                     )
                     .clicked()
                 {
@@ -1140,11 +1125,12 @@ fn json_string(value: &Value, key: &str) -> Option<String> {
 
 fn field_card(ui: &mut egui::Ui, label: &str, value: &str) {
     Frame::new()
-        .fill(Color32::from_rgb(12, 17, 28))
+        .fill(super::PANEL)
         .stroke(Stroke::new(1.0, BORDER))
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(12))
         .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
             ui.label(RichText::new(label).size(11.0).color(MUTED));
             ui.label(
                 RichText::new(if value.is_empty() {

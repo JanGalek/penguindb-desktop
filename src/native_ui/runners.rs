@@ -803,11 +803,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     }
 
     ui.add_space(14.0);
-    Frame::new()
-        .fill(Color32::from_rgb(15, 18, 26))
-        .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(CornerRadius::same(15))
-        .inner_margin(Margin::same(20))
+    components::panel()
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             for (group, label) in [
@@ -976,101 +972,93 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                                 None
                             };
                             ui.add_space(8.0);
-                            Frame::new()
-                                .fill(PANEL)
-                                .stroke(Stroke::new(1.0, BORDER))
-                                .corner_radius(CornerRadius::same(10))
-                                .inner_margin(Margin::same(10))
-                                .show(ui, |ui| {
-                                    ui.set_min_width(ui.available_width());
-                                    ui.horizontal_wrapped(|ui| {
-                                        ui.vertical(|ui| {
-                                            ui.horizontal_wrapped(|ui| {
-                                                ui.label(RichText::new(&runner.name).strong());
-                                                if runner.shared_link {
-                                                    ui.label(
-                                                        RichText::new("SHARED LINK")
-                                                            .size(9.0)
-                                                            .strong()
-                                                            .color(MUTED),
-                                                    );
-                                                }
-                                            });
-                                            ui.horizontal_wrapped(|ui| {
+                            components::panel().fill(PANEL).show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.label(RichText::new(&runner.name).strong());
+                                            if runner.shared_link {
                                                 ui.label(
-                                                    RichText::new(usage_label(
-                                                        &state.usage,
-                                                        &runner.path,
-                                                    ))
-                                                    .size(10.0)
-                                                    .color(MUTED),
+                                                    RichText::new("SHARED LINK")
+                                                        .size(9.0)
+                                                        .strong()
+                                                        .color(MUTED),
                                                 );
-                                                ui.label(
-                                                    RichText::new(if runner.shared_link {
-                                                        "Managed by shared folder".to_string()
-                                                    } else {
-                                                        format_size(runner.size)
-                                                    })
-                                                    .size(10.0)
-                                                    .color(MUTED),
-                                                );
-                                            });
+                                            }
                                         });
-                                        ui.add_space(8.0);
-                                        if let Some(release) = inspection_release {
-                                            if ui
-                                                .add_enabled(
-                                                    !state.busy,
-                                                    egui::Button::new("Verify"),
-                                                )
-                                                .clicked()
-                                            {
-                                                state.remove_confirmation = None;
-                                                state.inspection_confirmation =
-                                                    Some(InspectionConfirmation {
-                                                        release: release.clone(),
-                                                        source: state.source.clone(),
-                                                        target: dir.path.clone(),
-                                                        name: runner.name.clone(),
-                                                        reinstall: false,
-                                                    });
-                                            }
-                                            if ui
-                                                .add_enabled(
-                                                    !state.busy,
-                                                    egui::Button::new("Reinstall"),
-                                                )
-                                                .clicked()
-                                            {
-                                                state.remove_confirmation = None;
-                                                state.inspection_confirmation =
-                                                    Some(InspectionConfirmation {
-                                                        release,
-                                                        source: state.source.clone(),
-                                                        target: dir.path.clone(),
-                                                        name: runner.name.clone(),
-                                                        reinstall: true,
-                                                    });
-                                            }
-                                        }
-                                        if dir.installable
-                                            && ui
-                                                .add_enabled(
-                                                    !state.busy,
-                                                    egui::Button::new("Remove")
-                                                        .fill(Color32::from_rgb(153, 27, 27)),
-                                                )
-                                                .clicked()
-                                        {
-                                            state.remove_confirmation = Some((
-                                                runner.path.clone(),
-                                                runner.name.clone(),
-                                                dir.launcher == "shared",
-                                                usage_label(&state.usage, &runner.path),
-                                            ));
-                                        }
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.label(
+                                                RichText::new(usage_label(
+                                                    &state.usage,
+                                                    &runner.path,
+                                                ))
+                                                .size(10.0)
+                                                .color(MUTED),
+                                            );
+                                            ui.label(
+                                                RichText::new(if runner.shared_link {
+                                                    "Managed by shared folder".to_string()
+                                                } else {
+                                                    format_size(runner.size)
+                                                })
+                                                .size(10.0)
+                                                .color(MUTED),
+                                            );
+                                        });
                                     });
+                                    ui.add_space(8.0);
+                                    if let Some(release) = inspection_release {
+                                        if ui
+                                            .add_enabled(!state.busy, egui::Button::new("Verify"))
+                                            .clicked()
+                                        {
+                                            state.remove_confirmation = None;
+                                            state.inspection_confirmation =
+                                                Some(InspectionConfirmation {
+                                                    release: release.clone(),
+                                                    source: state.source.clone(),
+                                                    target: dir.path.clone(),
+                                                    name: runner.name.clone(),
+                                                    reinstall: false,
+                                                });
+                                        }
+                                        if ui
+                                            .add_enabled(
+                                                !state.busy,
+                                                egui::Button::new("Reinstall"),
+                                            )
+                                            .clicked()
+                                        {
+                                            state.remove_confirmation = None;
+                                            state.inspection_confirmation =
+                                                Some(InspectionConfirmation {
+                                                    release,
+                                                    source: state.source.clone(),
+                                                    target: dir.path.clone(),
+                                                    name: runner.name.clone(),
+                                                    reinstall: true,
+                                                });
+                                        }
+                                    }
+                                    if dir.installable
+                                        && ui
+                                            .add_enabled(
+                                                !state.busy,
+                                                egui::Button::new("Remove")
+                                                    .fill(Color32::from_rgb(153, 27, 27)),
+                                            )
+                                            .clicked()
+                                    {
+                                        state.remove_confirmation = Some((
+                                            runner.path.clone(),
+                                            runner.name.clone(),
+                                            dir.launcher == "shared",
+                                            usage_label(&state.usage, &runner.path),
+                                        ));
+                                    }
                                 });
+                            });
                         }
                     });
                     ui.add_space(6.0);
@@ -1292,29 +1280,21 @@ fn release_list(
             break;
         }
         visible += 1;
-        ui.add_space(if index == 0 { 10.0 } else { 0.0 });
+        ui.add_space(10.0);
         let latest = index == 0;
-        if !latest {
-            ui.separator();
-        }
         Frame::new()
             .fill(if latest {
-                Color32::from_rgb(35, 29, 57)
+                super::ACCENT_SURFACE
             } else {
-                Color32::TRANSPARENT
+                super::SURFACE
             })
             .stroke(if latest {
-                Stroke::new(1.0, Color32::from_rgb(93, 67, 144))
+                Stroke::new(1.0, super::PURPLE)
             } else {
-                Stroke::NONE
+                Stroke::new(1.0, BORDER)
             })
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(Margin {
-                left: 12,
-                right: 12,
-                top: 12,
-                bottom: 12,
-            })
+            .corner_radius(CornerRadius::same(14))
+            .inner_margin(Margin::same(16))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 let wide = ui.available_width() >= 760.0;
@@ -1612,12 +1592,23 @@ pub(super) fn migration_dialog(state: &mut State, context: &egui::Context) {
     let can_close =
         !state.migration.scanning && !state.migration.busy && !state.migration.separating;
     let mut is_open = state.migration.open;
-    let mut window = components::dialog(context, "Shared runners")
-        .collapsible(false)
-        .resizable(true)
-        .vscroll(true)
-        .default_width(620.0)
-        .default_height(680.0);
+    let mut window = components::dialog(
+        context,
+        if state.migration.welcome {
+            "Runner setup"
+        } else {
+            "Shared runners"
+        },
+    )
+    .collapsible(false)
+    .resizable(true)
+    .vscroll(true)
+    .default_width(620.0)
+    .default_height(if state.migration.welcome {
+        160.0
+    } else {
+        680.0
+    });
     if can_close {
         window = window.open(&mut is_open);
     }
@@ -1631,7 +1622,7 @@ pub(super) fn migration_dialog(state: &mut State, context: &egui::Context) {
             );
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                if ui.button("Set up shared runners").clicked() {
+                if ui.add(components::primary_button("Set up shared runners")).clicked() {
                     state.scan_migration(context);
                 }
                 if ui.button("Decide later").clicked() {
