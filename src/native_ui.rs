@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
+mod cover_art;
 mod custom_launchers;
 mod game_detail;
 mod games;
@@ -68,6 +69,7 @@ struct CatalogGame {
     #[serde(default, rename = "reportCount")]
     report_count: u32,
     rating: Option<String>,
+    cover: Option<String>,
 }
 
 struct HomeSnapshot {
@@ -125,6 +127,7 @@ pub struct NativeApp {
     match_tx: Sender<MatchTask>,
     match_rx: Receiver<MatchTask>,
     match_dialog: Option<MatchDialog>,
+    cover_art: cover_art::CoverArt,
     games: games::State,
     game_detail: game_detail::State,
     install: install::State,
@@ -182,6 +185,7 @@ impl NativeApp {
             match_tx,
             match_rx,
             match_dialog: None,
+            cover_art: cover_art::CoverArt::default(),
             games: games::State::default(),
             game_detail: game_detail::State::default(),
             install: install::State::default(),
@@ -989,45 +993,100 @@ impl NativeApp {
         self.catalogue(ui);
     }
 
-    fn catalogue(&self, ui: &mut egui::Ui) {
+    fn catalogue(&mut self, ui: &mut egui::Ui) {
+        let cover_urls: Vec<String> = self
+            .home
+            .as_ref()
+            .and_then(|home| home.catalog.as_ref().ok())
+            .map(|catalog| {
+                catalog
+                    .games
+                    .iter()
+                    .filter_map(|game| game.cover.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.cover_art.request_many(ui.ctx(), cover_urls);
+        let mut open_slug = None;
         match self
             .home
             .as_ref()
             .and_then(|home| home.catalog.as_ref().ok())
         {
             Some(catalog) if !catalog.games.is_empty() => {
-                for game in &catalog.games {
-                    Frame::new()
-                        .fill(SURFACE)
-                        .stroke(Stroke::new(1.0, BORDER))
-                        .corner_radius(CornerRadius::same(12))
-                        .inner_margin(Margin::same(14))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.vertical(|ui| {
-                                    ui.label(
-                                        RichText::new(&game.title).strong().color(Color32::WHITE),
-                                    );
-                                    ui.label(RichText::new(&game.slug).size(11.0).color(MUTED));
-                                });
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        ui.label(
-                                            RichText::new(format!("{} reports", game.report_count))
-                                                .size(12.0)
-                                                .color(MUTED),
+                let width = ui.available_width();
+                let columns = if width >= 850.0 {
+                    3
+                } else if width >= 560.0 {
+                    2
+                } else {
+                    1
+                };
+                let gap = ui.spacing().item_spacing.x;
+                let card_width = (width - gap * (columns - 1) as f32) / columns as f32;
+                let content_width = card_width - 24.0;
+
+                for row in catalog.games.chunks(columns) {
+                    ui.horizontal(|ui| {
+                        for game in row {
+                            let card = Frame::new()
+                                .fill(SURFACE)
+                                .stroke(Stroke::new(1.0, BORDER))
+                                .corner_radius(CornerRadius::same(12))
+                                .inner_margin(Margin::same(12))
+                                .show(ui, |ui| {
+                                    ui.set_min_width(content_width);
+                                    ui.set_max_width(content_width);
+                                    ui.set_min_height(92.0);
+                                    ui.horizontal(|ui| {
+                                        self.cover_art.show(
+                                            ui,
+                                            game.cover.as_deref(),
+                                            egui::vec2(66.0, 86.0),
                                         );
-                                        if let Some(rating) = &game.rating {
+                                        ui.vertical(|ui| {
                                             ui.label(
-                                                RichText::new(rating).size(12.0).color(PURPLE),
+                                                RichText::new(&game.title)
+                                                    .strong()
+                                                    .color(Color32::WHITE),
                                             );
-                                        }
-                                    },
-                                );
-                            });
-                        });
-                    ui.add_space(6.0);
+                                            ui.add_space(4.0);
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "{} reports{}",
+                                                    game.report_count,
+                                                    game.rating
+                                                        .as_deref()
+                                                        .map(|rating| format!(" · {rating}"))
+                                                        .unwrap_or_default()
+                                                ))
+                                                .size(11.0)
+                                                .color(MUTED),
+                                            );
+                                            ui.add_space(6.0);
+                                            if ui.small_button("View details").clicked() {
+                                                open_slug = Some(game.slug.clone());
+                                            }
+                                        });
+                                    });
+                                });
+                            let response = ui.interact(
+                                card.response.rect,
+                                ui.make_persistent_id(("home-catalogue", &game.slug)),
+                                egui::Sense::click(),
+                            );
+                            if response.clicked() {
+                                open_slug = Some(game.slug.clone());
+                            }
+                            response.on_hover_cursor(egui::CursorIcon::PointingHand);
+                        }
+                    });
+                    ui.add_space(8.0);
+                }
+                if let Some(slug) = open_slug.take() {
+                    self.game_detail.open(slug, ui.ctx());
+                    self.game_detail.set_back_page(Page::Home);
+                    self.page = Page::GameDetail;
                 }
             }
             Some(_) => {
@@ -1560,6 +1619,7 @@ impl eframe::App for NativeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let context = ui.ctx().clone();
         self.poll_home(&context);
+        self.cover_art.poll(&context);
         self.poll_launch();
         self.poll_profile_apply();
         self.poll_matches();

@@ -1,4 +1,7 @@
-use super::{Color32, CornerRadius, Frame, Margin, NativeApp, RichText, MUTED, PANEL, PURPLE};
+use super::{
+    Color32, CornerRadius, Frame, Margin, NativeApp, RichText, Stroke, BORDER, MUTED, PURPLE,
+    SURFACE,
+};
 use crate::runner_migration::StorageChange;
 use eframe::egui;
 use serde::{Deserialize, Serialize};
@@ -1187,7 +1190,8 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     );
     ui.add_space(14.0);
     Frame::new()
-        .fill(PANEL)
+        .fill(SURFACE)
+        .stroke(Stroke::new(1.0, BORDER))
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(16))
         .show(ui, |ui| {
@@ -1348,7 +1352,8 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     if state.account.token.is_some() {
         ui.add_space(10.0);
         Frame::new()
-            .fill(PANEL)
+            .fill(SURFACE)
+            .stroke(Stroke::new(1.0, BORDER))
             .corner_radius(CornerRadius::same(12))
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
@@ -1449,7 +1454,8 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
 
         ui.add_space(10.0);
         Frame::new()
-            .fill(PANEL)
+            .fill(SURFACE)
+            .stroke(Stroke::new(1.0, BORDER))
             .corner_radius(CornerRadius::same(12))
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
@@ -1509,10 +1515,12 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     ui.add_space(10.0);
     let cache_stats = crate::api::cache_stats();
     Frame::new()
-        .fill(PANEL)
+        .fill(SURFACE)
+        .stroke(Stroke::new(1.0, BORDER))
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(16))
         .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
             ui.label(RichText::new("API cache").strong().color(Color32::WHITE));
             ui.label(
                 RichText::new("Public game, report and runner data is cached for one hour. Expired entries can be used when the API is offline; signed-in account requests are not cached.")
@@ -1553,7 +1561,8 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
 
     ui.add_space(10.0);
     Frame::new()
-        .fill(PANEL)
+        .fill(SURFACE)
+        .stroke(Stroke::new(1.0, BORDER))
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(16))
         .show(ui, |ui| {

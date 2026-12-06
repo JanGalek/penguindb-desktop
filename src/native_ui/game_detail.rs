@@ -12,6 +12,7 @@ use super::report;
 #[serde(rename_all = "camelCase")]
 struct GameDetail {
     title: String,
+    cover: Option<String>,
     rating: Option<String>,
     report_count: u32,
     anticheat: Option<String>,
@@ -465,38 +466,46 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                 .home
                 .as_ref()
                 .and_then(|home| home.launchers.as_ref().ok());
+            app.cover_art
+                .request_many(&context, game.cover.clone().into_iter().collect::<Vec<_>>());
             ui.add_space(12.0);
-            ui.heading(
-                RichText::new(&game.title)
-                    .size(28.0)
-                    .strong()
-                    .color(Color32::WHITE),
-            );
-            ui.horizontal_wrapped(|ui| {
-                if let Some(rating) = &game.rating {
-                    ui.label(RichText::new(rating).strong().color(PURPLE));
-                }
-                ui.label(
-                    RichText::new(format!("{} reports", game.report_count))
-                        .size(12.0)
-                        .color(MUTED),
-                );
-                if let Some(anticheat) = &game.anticheat {
-                    ui.label(
-                        RichText::new(format!("Anti-cheat: {anticheat}"))
-                            .size(11.0)
-                            .color(Color32::LIGHT_RED),
+            ui.horizontal(|ui| {
+                app.cover_art
+                    .show(ui, game.cover.as_deref(), egui::vec2(96.0, 128.0));
+                ui.vertical(|ui| {
+                    ui.heading(
+                        RichText::new(&game.title)
+                            .size(28.0)
+                            .strong()
+                            .color(Color32::WHITE),
                     );
-                }
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(rating) = &game.rating {
+                            ui.label(RichText::new(rating).strong().color(PURPLE));
+                        }
+                        ui.label(
+                            RichText::new(format!("{} reports", game.report_count))
+                                .size(12.0)
+                                .color(MUTED),
+                        );
+                        if let Some(anticheat) = &game.anticheat {
+                            ui.label(
+                                RichText::new(format!("Anti-cheat: {anticheat}"))
+                                    .size(11.0)
+                                    .color(Color32::LIGHT_RED),
+                            );
+                        }
+                    });
+                    if ui.button("Add compatibility report").clicked() {
+                        state.report.open(
+                            state.slug.clone(),
+                            game.title.clone(),
+                            game.platforms.clone(),
+                            &context,
+                        );
+                    }
+                });
             });
-            if ui.button("Add compatibility report").clicked() {
-                state.report.open(
-                    state.slug.clone(),
-                    game.title.clone(),
-                    game.platforms.clone(),
-                    &context,
-                );
-            }
 
             section(ui, "About", |ui| {
                 if let Some(summary) = &game.summary {
@@ -1098,6 +1107,7 @@ mod tests {
     fn decodes_game_and_report_api_shapes() {
         let game: GameDetail = serde_json::from_value(serde_json::json!({
             "title": "Example",
+            "cover": "https://images.igdb.com/igdb/image/upload/t_cover_small_2x/co1.webp",
             "rating": "gold",
             "reportCount": 2,
             "launchers": [{"type": "steam", "appId": "123"}],
@@ -1112,6 +1122,10 @@ mod tests {
             "url": "https://penguindb.jangalek.dev/en/game/example"
         }))
         .unwrap();
+        assert_eq!(
+            game.cover.as_deref(),
+            Some("https://images.igdb.com/igdb/image/upload/t_cover_small_2x/co1.webp")
+        );
         assert_eq!(game.launchers[0].kind, "steam");
         assert_eq!(game.launchers[0].app_id, "123");
         assert_eq!(game.report_count, 2);

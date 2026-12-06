@@ -161,6 +161,14 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     }
 
     if let Some(results) = state.results.clone() {
+        app.cover_art.request_many(
+            &context,
+            results
+                .games
+                .iter()
+                .filter_map(|game| game.cover.clone())
+                .collect::<Vec<_>>(),
+        );
         ui.add_space(10.0);
         ui.label(
             RichText::new(format!("{} games", results.total))
@@ -195,27 +203,36 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                             .show(ui, |ui| {
                                 ui.set_min_width(content_width);
                                 ui.set_max_width(content_width);
-                                ui.vertical(|ui| {
-                                    ui.label(
-                                        RichText::new(&game.title).strong().color(Color32::WHITE),
+                                ui.horizontal(|ui| {
+                                    app.cover_art.show(
+                                        ui,
+                                        game.cover.as_deref(),
+                                        egui::vec2(72.0, 96.0),
                                     );
-                                    ui.add_space(8.0);
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "{} reports{}",
-                                            game.report_count,
-                                            game.rating
-                                                .as_deref()
-                                                .map(|rating| format!(" · {rating}"))
-                                                .unwrap_or_default()
-                                        ))
-                                        .size(11.0)
-                                        .color(PURPLE),
-                                    );
-                                    ui.add_space(8.0);
-                                    if ui.button("View details").clicked() {
-                                        open_slug = Some(game.slug.clone());
-                                    }
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            RichText::new(&game.title)
+                                                .strong()
+                                                .color(Color32::WHITE),
+                                        );
+                                        ui.add_space(8.0);
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{} reports{}",
+                                                game.report_count,
+                                                game.rating
+                                                    .as_deref()
+                                                    .map(|rating| format!(" · {rating}"))
+                                                    .unwrap_or_default()
+                                            ))
+                                            .size(11.0)
+                                            .color(PURPLE),
+                                        );
+                                        ui.add_space(8.0);
+                                        if ui.button("View details").clicked() {
+                                            open_slug = Some(game.slug.clone());
+                                        }
+                                    });
                                 });
                             });
                     }
