@@ -33,7 +33,7 @@ modules:
       - type: file
         path: dev.jangalek.penguindb.desktop
       - type: file
-        path: ../src-tauri/icons/128x128.png
+        path: ../icons/128x128.png
         dest-filename: penguindb.png
       - type: file
         path: dev.jangalek.penguindb.metainfo.xml

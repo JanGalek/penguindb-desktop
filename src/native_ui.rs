@@ -17,6 +17,9 @@ mod system;
 const API_BASE: &str = "https://penguindb.jangalek.dev";
 const BACKGROUND: Color32 = Color32::from_rgb(7, 10, 18);
 const PANEL: Color32 = Color32::from_rgb(17, 24, 39);
+const SURFACE: Color32 = Color32::from_rgb(20, 28, 44);
+const BORDER: Color32 = Color32::from_rgb(38, 48, 65);
+const SIDEBAR: Color32 = Color32::from_rgb(12, 16, 27);
 const PURPLE: Color32 = Color32::from_rgb(139, 92, 246);
 const MUTED: Color32 = Color32::from_rgb(156, 163, 175);
 
@@ -710,12 +713,20 @@ impl NativeApp {
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
         Frame::new()
-            .fill(Color32::from_rgb(12, 16, 27))
+            .fill(SIDEBAR)
+            .stroke(Stroke::new(1.0, BORDER))
             .inner_margin(16.0)
             .show(ui, |ui| {
+                ui.set_min_height(ui.max_rect().height());
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("🐧").size(30.0));
+                    Frame::new()
+                        .fill(Color32::from_rgb(61, 43, 96))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(6.0)
+                        .show(ui, |ui| {
+                            ui.label(RichText::new("P").size(22.0).strong().color(Color32::WHITE));
+                        });
                     ui.vertical(|ui| {
                         ui.label(
                             RichText::new("PenguinDB")
@@ -752,37 +763,111 @@ impl NativeApp {
                 }
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    ui.label(RichText::new("Native Rust preview").size(11.0).color(MUTED));
+                    ui.label(
+                        RichText::new("NATIVE LINUX CLIENT")
+                            .size(10.0)
+                            .strong()
+                            .color(MUTED),
+                    );
                 });
             });
     }
 
     fn home_page(&mut self, ui: &mut egui::Ui) {
         ui.add_space(16.0);
+        let wide_hero = ui.available_width() >= 760.0;
         Frame::new()
             .fill(Color32::from_rgb(35, 25, 59))
             .stroke(Stroke::new(1.0, Color32::from_rgb(55, 42, 78)))
             .corner_radius(CornerRadius::same(24))
             .inner_margin(Margin::same(28))
             .show(ui, |ui| {
-                ui.label(RichText::new("PENGUINDB DESKTOP").size(11.0).strong().color(Color32::from_rgb(196, 181, 253)));
-                ui.add_space(9.0);
-                ui.heading(RichText::new("Linux gaming, set up right").size(30.0).strong().color(Color32::WHITE));
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new("Pick settings that worked for other players, configure your launchers, manage runners and share your results.")
-                        .size(14.0)
-                        .color(Color32::from_rgb(209, 213, 219)),
-                );
-                ui.add_space(18.0);
-                ui.horizontal(|ui| {
-                    if ui.button(RichText::new("Open my library").strong()).clicked() {
-                        self.page = Page::Launchers;
-                    }
-                    if ui.button("Browse the catalogue").clicked() {
-                        self.page = Page::Games;
-                    }
-                });
+                ui.set_min_width(ui.available_width());
+                if wide_hero {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.set_min_width(ui.available_width() - 220.0);
+                            ui.label(
+                                RichText::new("PENGUINDB DESKTOP")
+                                    .size(11.0)
+                                    .strong()
+                                    .color(Color32::from_rgb(196, 181, 253)),
+                            );
+                            ui.add_space(9.0);
+                            ui.heading(
+                                RichText::new("Linux gaming, set up right")
+                                    .size(30.0)
+                                    .strong()
+                                    .color(Color32::WHITE),
+                            );
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new("Pick settings that worked for other players, configure your launchers, manage runners and share your results.")
+                                    .size(14.0)
+                                    .color(Color32::from_rgb(209, 213, 219)),
+                            );
+                        });
+                        ui.add_space(16.0);
+                        ui.vertical(|ui| {
+                            ui.label(
+                                RichText::new("QUICK ACCESS")
+                                    .size(10.0)
+                                    .strong()
+                                    .color(Color32::from_rgb(196, 181, 253)),
+                            );
+                            ui.add_space(8.0);
+                            if ui
+                                .add_sized(
+                                    [ui.available_width(), 40.0],
+                                    egui::Button::new(
+                                        RichText::new("Open my library").strong(),
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                self.page = Page::Launchers;
+                            }
+                            if ui
+                                .add_sized(
+                                    [ui.available_width(), 40.0],
+                                    egui::Button::new("Browse the catalogue"),
+                                )
+                                .clicked()
+                            {
+                                self.page = Page::Games;
+                            }
+                        });
+                    });
+                } else {
+                    ui.label(
+                        RichText::new("PENGUINDB DESKTOP")
+                            .size(11.0)
+                            .strong()
+                            .color(Color32::from_rgb(196, 181, 253)),
+                    );
+                    ui.add_space(9.0);
+                    ui.heading(
+                        RichText::new("Linux gaming, set up right")
+                            .size(30.0)
+                            .strong()
+                            .color(Color32::WHITE),
+                    );
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("Pick settings that worked for other players, configure your launchers, manage runners and share your results.")
+                            .size(14.0)
+                            .color(Color32::from_rgb(209, 213, 219)),
+                    );
+                    ui.add_space(18.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(RichText::new("Open my library").strong()).clicked() {
+                            self.page = Page::Launchers;
+                        }
+                        if ui.button("Browse the catalogue").clicked() {
+                            self.page = Page::Games;
+                        }
+                    });
+                }
             });
 
         ui.add_space(22.0);
@@ -838,54 +923,67 @@ impl NativeApp {
         }
 
         ui.add_space(24.0);
-        ui.label(
-            RichText::new("GET STARTED")
-                .size(11.0)
+        ui.heading(
+            RichText::new("Get started")
+                .size(18.0)
                 .strong()
-                .color(MUTED),
+                .color(Color32::WHITE),
         );
         ui.add_space(10.0);
-        ui.horizontal_wrapped(|ui| {
-            for (title, description, symbol) in [
-                (
-                    "Launchers",
-                    "Apply a profile to a game, inspect its setup and start it.",
-                    "↗",
-                ),
-                ("Runners", "Install GE-Proton, DXVK and VKD3D-Proton.", "▶"),
-                (
-                    "Environment",
-                    "Build environment profiles and toggle performance features.",
-                    "⚙",
-                ),
-                (
-                    "Compatibility reports",
-                    "Read community reports and share your own.",
-                    "▤",
-                ),
-            ] {
-                let page = match title {
-                    "Launchers" => Page::Launchers,
-                    "Runners" => Page::Runners,
-                    "Environment" => Page::Environment,
-                    _ => Page::Games,
-                };
-                let text = format!("{symbol}  {title}\n{description}");
-                if ui
-                    .add_sized([230.0, 76.0], egui::Button::new(text).fill(PANEL))
-                    .clicked()
-                {
-                    self.page = page;
+        let shortcuts = [
+            (
+                "Launchers",
+                "Apply a profile to a game, inspect its setup and start it.",
+                Page::Launchers,
+            ),
+            (
+                "Runners",
+                "Install GE-Proton, DXVK and VKD3D-Proton.",
+                Page::Runners,
+            ),
+            (
+                "Environment",
+                "Build environment profiles and toggle performance features.",
+                Page::Environment,
+            ),
+            (
+                "Compatibility reports",
+                "Read community reports and share your own.",
+                Page::Games,
+            ),
+        ];
+        let width = ui.available_width();
+        let columns = if width >= 900.0 {
+            4
+        } else if width >= 520.0 {
+            2
+        } else {
+            1
+        };
+        let gap = ui.spacing().item_spacing.x;
+        let card_width = (width - gap * (columns - 1) as f32) / columns as f32;
+        for row in shortcuts.chunks(columns) {
+            ui.horizontal(|ui| {
+                for (title, description, page) in row {
+                    let button = egui::Button::new(format!("{title}\n{description}"))
+                        .wrap()
+                        .fill(SURFACE)
+                        .stroke(Stroke::new(1.0, BORDER))
+                        .corner_radius(CornerRadius::same(12));
+                    if ui.add_sized([card_width, 84.0], button).clicked() {
+                        self.page = *page;
+                    }
                 }
-            }
-        });
+            });
+            ui.add_space(8.0);
+        }
 
         ui.add_space(24.0);
-        ui.label(
-            RichText::new("MOST REPORTED GAMES")
-                .size(11.0)
+        ui.heading(
+            RichText::new("Most reported games")
+                .size(18.0)
                 .strong()
-                .color(MUTED),
+                .color(Color32::WHITE),
         );
         ui.add_space(10.0);
         self.catalogue(ui);
@@ -900,8 +998,8 @@ impl NativeApp {
             Some(catalog) if !catalog.games.is_empty() => {
                 for game in &catalog.games {
                     Frame::new()
-                        .fill(PANEL)
-                        .stroke(Stroke::new(1.0, Color32::from_rgb(38, 48, 65)))
+                        .fill(SURFACE)
+                        .stroke(Stroke::new(1.0, BORDER))
                         .corner_radius(CornerRadius::same(12))
                         .inner_margin(Margin::same(14))
                         .show(ui, |ui| {
@@ -1078,7 +1176,7 @@ impl NativeApp {
         ui.add_space(16.0);
         Frame::new()
             .fill(PANEL)
-            .stroke(Stroke::new(1.0, Color32::from_rgb(38, 48, 65)))
+            .stroke(Stroke::new(1.0, BORDER))
             .corner_radius(CornerRadius::same(14))
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
@@ -1171,8 +1269,8 @@ impl NativeApp {
                     game.title.clone()
                 };
                 Frame::new()
-                    .fill(Color32::from_rgb(16, 21, 34))
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(38, 48, 65)))
+                    .fill(SURFACE)
+                    .stroke(Stroke::new(1.0, BORDER))
                     .corner_radius(CornerRadius::same(12))
                     .inner_margin(Margin::same(13))
                     .show(ui, |ui| {
@@ -1468,47 +1566,59 @@ impl eframe::App for NativeApp {
         if self.runners.poll() {
             self.settings.sync_runners_after_change(&context);
         }
-        ui.horizontal(|ui| {
-            ui.allocate_ui_with_layout(
-                egui::vec2(232.0, ui.available_height()),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| self.sidebar(ui),
-            );
-            ui.add_space(16.0);
-            ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width(), ui.available_height()),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        Frame::new()
-                            .fill(BACKGROUND)
-                            .inner_margin(Margin {
-                                left: 28,
-                                right: 28,
-                                top: 16,
-                                bottom: 24,
-                            })
-                            .show(ui, |ui| match self.page {
-                                Page::Home => self.home_page(ui),
-                                Page::Games => games::page(self, ui),
-                                Page::GameDetail => game_detail::page(self, ui),
-                                Page::Launchers => self.launchers_page(ui),
-                                Page::CustomLaunchers => {
-                                    if custom_launchers::page(&mut self.custom_launchers, ui) {
-                                        self.reload_home();
-                                    }
-                                }
-                                Page::Install => install::page(self, ui),
-                                Page::Runners => runners::page(self, ui),
-                                Page::Environment => self.environment_page(ui),
-                                Page::GamingTools => performance::page(self, ui),
-                                Page::MySystem => system::page(self, ui),
-                                Page::Settings => settings::page(self, ui),
-                            });
-                    });
-                },
-            );
-        });
+        egui::CentralPanel::default()
+            .frame(Frame::new().fill(BACKGROUND))
+            .show(ui, |ui| {
+                let area = ui.available_size();
+                ui.allocate_ui_with_layout(
+                    area,
+                    egui::Layout::left_to_right(egui::Align::Min),
+                    |ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(232.0, ui.available_height()),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| self.sidebar(ui),
+                        );
+                        ui.add_space(16.0);
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(ui.available_width(), ui.available_height()),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                egui::ScrollArea::vertical().show(ui, |ui| {
+                                    Frame::new()
+                                        .fill(BACKGROUND)
+                                        .inner_margin(Margin {
+                                            left: 28,
+                                            right: 28,
+                                            top: 16,
+                                            bottom: 24,
+                                        })
+                                        .show(ui, |ui| match self.page {
+                                            Page::Home => self.home_page(ui),
+                                            Page::Games => games::page(self, ui),
+                                            Page::GameDetail => game_detail::page(self, ui),
+                                            Page::Launchers => self.launchers_page(ui),
+                                            Page::CustomLaunchers => {
+                                                if custom_launchers::page(
+                                                    &mut self.custom_launchers,
+                                                    ui,
+                                                ) {
+                                                    self.reload_home();
+                                                }
+                                            }
+                                            Page::Install => install::page(self, ui),
+                                            Page::Runners => runners::page(self, ui),
+                                            Page::Environment => self.environment_page(ui),
+                                            Page::GamingTools => performance::page(self, ui),
+                                            Page::MySystem => system::page(self, ui),
+                                            Page::Settings => settings::page(self, ui),
+                                        });
+                                });
+                            },
+                        );
+                    },
+                );
+            });
         self.launch_dialog(&context);
         self.matching_dialog(&context);
         runners::migration_dialog(&mut self.runners, &context);
@@ -1528,18 +1638,40 @@ impl eframe::App for NativeApp {
 
 fn configure_style(context: &egui::Context) {
     let mut visuals = egui::Visuals::dark();
-    visuals.window_fill = PANEL;
-    visuals.panel_fill = BACKGROUND;
+    visuals.widgets.noninteractive.bg_fill = BACKGROUND;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
+    visuals.widgets.inactive.bg_fill = SURFACE;
+    visuals.widgets.inactive.weak_bg_fill = SURFACE;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
+    visuals.widgets.hovered.bg_fill = Color32::from_rgb(52, 39, 78);
+    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(52, 39, 78);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(167, 139, 250));
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
     visuals.widgets.active.bg_fill = PURPLE;
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(124, 58, 237);
+    visuals.widgets.active.weak_bg_fill = PURPLE;
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0, Color32::from_rgb(196, 181, 253));
+    visuals.widgets.active.corner_radius = CornerRadius::same(8);
+    visuals.window_fill = PANEL;
+    visuals.window_stroke = Stroke::new(1.0, BORDER);
+    visuals.window_corner_radius = CornerRadius::same(14);
+    visuals.panel_fill = BACKGROUND;
+    visuals.hyperlink_color = Color32::from_rgb(167, 139, 250);
+    visuals.extreme_bg_color = Color32::from_rgb(9, 13, 22);
     visuals.selection.bg_fill = PURPLE;
     context.set_visuals(visuals);
+    context.style_mut_of(egui::Theme::Dark, |style| {
+        style.spacing.item_spacing = egui::vec2(10.0, 5.0);
+        style.spacing.button_padding = egui::vec2(12.0, 8.0);
+        style.spacing.interact_size.y = 36.0;
+        style.spacing.window_margin = Margin::same(18);
+    });
 }
 
 fn stat_card(ui: &mut egui::Ui, value: &str, label: &str) {
     Frame::new()
-        .fill(PANEL)
-        .stroke(Stroke::new(1.0, Color32::from_rgb(38, 48, 65)))
+        .fill(SURFACE)
+        .stroke(Stroke::new(1.0, BORDER))
         .corner_radius(CornerRadius::same(14))
         .inner_margin(Margin::same(16))
         .show(ui, |ui| {

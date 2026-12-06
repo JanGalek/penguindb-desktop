@@ -26,7 +26,7 @@ trap 'rm -rf -- "$work"' EXIT
 appdir="$work/AppDir"
 mkdir -p "$appdir/usr/share/metainfo"
 cp -- "$binary" "$work/penguindb-desktop"
-cp -- "$root/src-tauri/icons/128x128.png" "$work/dev.jangalek.penguindb.png"
+cp -- "$root/icons/128x128.png" "$work/dev.jangalek.penguindb.png"
 cp -- "$root/flatpak/dev.jangalek.penguindb.metainfo.xml" "$appdir/usr/share/metainfo/dev.jangalek.penguindb.appdata.xml"
 
 curl --fail --location --retry 3 \
@@ -51,7 +51,7 @@ deb="$work/deb"
 mkdir -p "$deb/DEBIAN" "$deb/usr/bin" "$deb/usr/share/applications" "$deb/usr/share/icons/hicolor/128x128/apps" "$deb/usr/share/metainfo"
 cp -- "$binary" "$deb/usr/bin/penguindb-desktop"
 cp -- "$root/flatpak/dev.jangalek.penguindb.desktop" "$deb/usr/share/applications/"
-cp -- "$root/src-tauri/icons/128x128.png" "$deb/usr/share/icons/hicolor/128x128/apps/dev.jangalek.penguindb.png"
+cp -- "$root/icons/128x128.png" "$deb/usr/share/icons/hicolor/128x128/apps/dev.jangalek.penguindb.png"
 cp -- "$root/flatpak/dev.jangalek.penguindb.metainfo.xml" "$deb/usr/share/metainfo/"
 cat > "$deb/DEBIAN/control" <<EOF
 Package: penguin-db

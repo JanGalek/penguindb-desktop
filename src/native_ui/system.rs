@@ -1,5 +1,6 @@
 use super::{
-    Color32, CornerRadius, Frame, Margin, NativeApp, RichText, Stroke, MUTED, PANEL, PURPLE,
+    Color32, CornerRadius, Frame, Margin, NativeApp, RichText, Stroke, BORDER, MUTED, PURPLE,
+    SURFACE,
 };
 use eframe::egui;
 use serde::Deserialize;
@@ -692,10 +693,12 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     if let Some(info) = detected.as_ref() {
         ui.add_space(12.0);
         Frame::new()
-            .fill(PANEL)
+            .fill(SURFACE)
+            .stroke(Stroke::new(1.0, BORDER))
             .corner_radius(CornerRadius::same(12))
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
                 ui.label(
                     RichText::new("Create from this device")
                         .strong()
@@ -796,8 +799,8 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
 fn render_detected(ui: &mut egui::Ui, info: &crate::system::SystemInfo) {
     ui.add_space(16.0);
     Frame::new()
-        .fill(PANEL)
-        .stroke(Stroke::new(1.0, Color32::from_rgb(38, 48, 65)))
+        .fill(SURFACE)
+        .stroke(Stroke::new(1.0, BORDER))
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(14))
         .show(ui, |ui| {
@@ -845,7 +848,7 @@ fn render_detected(ui: &mut egui::Ui, info: &crate::system::SystemInfo) {
                     ui.label(format!("{}: {value}", equipment_name(key)));
                 }
             }
-            if ui.link("Open My system on PenguinDB ↗").clicked() {
+            if ui.link("Open My system on PenguinDB").clicked() {
                 if let Err(error) =
                     crate::system::open_url(format!("{}/profile/system", super::API_BASE))
                 {
@@ -864,10 +867,12 @@ fn saved_card(
 ) {
     ui.add_space(8.0);
     Frame::new()
-        .fill(PANEL)
+        .fill(SURFACE)
+        .stroke(Stroke::new(1.0, BORDER))
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(14))
         .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(&saved.name).strong().color(Color32::WHITE));
                 ui.label(
@@ -959,7 +964,8 @@ fn render_editor(ui: &mut egui::Ui, state: &mut State, context: &egui::Context) 
     let mut save = false;
     let mut cancel = false;
     Frame::new()
-        .fill(PANEL)
+        .fill(SURFACE)
+        .stroke(Stroke::new(1.0, BORDER))
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(16))
         .show(ui, |ui| {
@@ -1121,7 +1127,7 @@ fn json_string(value: &Value, key: &str) -> Option<String> {
 fn field_card(ui: &mut egui::Ui, label: &str, value: &str) {
     Frame::new()
         .fill(Color32::from_rgb(12, 17, 28))
-        .stroke(Stroke::new(1.0, Color32::from_rgb(38, 48, 65)))
+        .stroke(Stroke::new(1.0, BORDER))
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(12))
         .show(ui, |ui| {

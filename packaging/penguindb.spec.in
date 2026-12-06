@@ -48,10 +48,9 @@ manage launchers, runners and environment profiles.
 
 %build
 mkdir -p licenses/rust
-if [ -d src-tauri/vendor ]; then
-    find src-tauri/vendor -maxdepth 2 -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'unlicense*' \) -exec cp --parents -t licenses/rust {} +
+if [ -d vendor ]; then
+    find vendor -maxdepth 2 -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'unlicense*' \) -exec cp --parents -t licenses/rust {} +
 fi
-cd src-tauri
 if [ -d vendor ]; then
     export CARGO_NET_OFFLINE=true
 fi
@@ -60,9 +59,9 @@ export RUSTFLAGS="${RUSTFLAGS:-} -C debuginfo=0 -C codegen-units=16"
 cargo build --release --locked --bin penguindb-desktop
 
 %install
-install -Dm755 src-tauri/target/release/penguindb-desktop %{buildroot}%{_bindir}/penguindb-desktop
+install -Dm755 target/release/penguindb-desktop %{buildroot}%{_bindir}/penguindb-desktop
 install -Dm644 flatpak/dev.jangalek.penguindb.desktop %{buildroot}%{_datadir}/applications/dev.jangalek.penguindb.desktop
-install -Dm644 src-tauri/icons/128x128.png %{buildroot}%{_datadir}/icons/hicolor/128x128/apps/dev.jangalek.penguindb.png
+install -Dm644 icons/128x128.png %{buildroot}%{_datadir}/icons/hicolor/128x128/apps/dev.jangalek.penguindb.png
 install -Dm644 flatpak/dev.jangalek.penguindb.metainfo.xml %{buildroot}%{_datadir}/metainfo/dev.jangalek.penguindb.metainfo.xml
 
 %files

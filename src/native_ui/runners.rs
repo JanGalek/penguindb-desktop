@@ -1,4 +1,7 @@
-use super::{Color32, CornerRadius, Frame, Margin, NativeApp, RichText, MUTED, PANEL, PURPLE};
+use super::{
+    Color32, CornerRadius, Frame, Margin, NativeApp, RichText, Stroke, BORDER, MUTED, PANEL,
+    PURPLE, SURFACE,
+};
 use crate::runner_usage::UsageResult;
 use crate::runners::{InstallResult, Progress, RunnerDir};
 use eframe::egui;
@@ -940,9 +943,28 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     );
     match &state.usage {
         Some(Ok(usage)) if !usage.warnings.is_empty() => {
-            ui.label(
-                RichText::new(usage.warnings.join("\n")).color(Color32::from_rgb(252, 211, 77)),
-            );
+            Frame::new()
+                .fill(Color32::from_rgb(35, 29, 18))
+                .stroke(Stroke::new(1.0, Color32::from_rgb(92, 72, 34)))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(10))
+                .show(ui, |ui| {
+                    egui::CollapsingHeader::new(
+                        RichText::new(format!("Runner scan warnings · {}", usage.warnings.len()))
+                            .strong()
+                            .color(Color32::from_rgb(252, 211, 77)),
+                    )
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        for warning in &usage.warnings {
+                            ui.label(
+                                RichText::new(warning)
+                                    .size(11.0)
+                                    .color(Color32::from_rgb(252, 211, 77)),
+                            );
+                        }
+                    });
+                });
         }
         Some(Err(error)) => {
             ui.label(
@@ -957,9 +979,10 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     if let Some(Ok(dirs)) = state.dirs.clone() {
         for dir in dirs.iter().filter(|dir| !dir.runners.is_empty()) {
             Frame::new()
-                .fill(PANEL)
-                .corner_radius(CornerRadius::same(10))
-                .inner_margin(Margin::same(12))
+                .fill(SURFACE)
+                .stroke(Stroke::new(1.0, BORDER))
+                .corner_radius(CornerRadius::same(12))
+                .inner_margin(Margin::same(14))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.strong(dir.label);

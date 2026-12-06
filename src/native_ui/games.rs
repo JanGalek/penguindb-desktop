@@ -1,5 +1,6 @@
 use super::{
-    Color32, CornerRadius, Frame, Margin, NativeApp, RichText, Stroke, MUTED, PANEL, PURPLE,
+    Color32, CornerRadius, Frame, Margin, NativeApp, RichText, Stroke, BORDER, MUTED, PURPLE,
+    SURFACE,
 };
 use eframe::egui;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -172,39 +173,54 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
         } else {
             ui.add_space(8.0);
             let mut open_slug = None;
-            ui.horizontal_wrapped(|ui| {
-                for game in &results.games {
-                    Frame::new()
-                        .fill(PANEL)
-                        .stroke(Stroke::new(1.0, Color32::from_rgb(38, 48, 65)))
-                        .corner_radius(CornerRadius::same(12))
-                        .inner_margin(Margin::same(14))
-                        .show(ui, |ui| {
-                            ui.set_min_width(210.0);
-                            ui.set_max_width(260.0);
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(&game.title).strong().color(Color32::WHITE));
-                                ui.add_space(8.0);
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{} reports{}",
-                                        game.report_count,
-                                        game.rating
-                                            .as_deref()
-                                            .map(|rating| format!(" · {rating}"))
-                                            .unwrap_or_default()
-                                    ))
-                                    .size(11.0)
-                                    .color(PURPLE),
-                                );
-                                ui.add_space(8.0);
-                                if ui.button("View details").clicked() {
-                                    open_slug = Some(game.slug.clone());
-                                }
+            let available_width = ui.available_width();
+            let columns = if available_width >= 820.0 {
+                3
+            } else if available_width >= 500.0 {
+                2
+            } else {
+                1
+            };
+            let gap = ui.spacing().item_spacing.x;
+            let card_width = (available_width - gap * (columns - 1) as f32) / columns as f32;
+            let content_width = card_width - 28.0;
+            for row in results.games.chunks(columns) {
+                ui.horizontal(|ui| {
+                    for game in row {
+                        Frame::new()
+                            .fill(SURFACE)
+                            .stroke(Stroke::new(1.0, BORDER))
+                            .corner_radius(CornerRadius::same(12))
+                            .inner_margin(Margin::same(14))
+                            .show(ui, |ui| {
+                                ui.set_min_width(content_width);
+                                ui.set_max_width(content_width);
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        RichText::new(&game.title).strong().color(Color32::WHITE),
+                                    );
+                                    ui.add_space(8.0);
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{} reports{}",
+                                            game.report_count,
+                                            game.rating
+                                                .as_deref()
+                                                .map(|rating| format!(" · {rating}"))
+                                                .unwrap_or_default()
+                                        ))
+                                        .size(11.0)
+                                        .color(PURPLE),
+                                    );
+                                    ui.add_space(8.0);
+                                    if ui.button("View details").clicked() {
+                                        open_slug = Some(game.slug.clone());
+                                    }
+                                });
                             });
-                        });
-                }
-            });
+                    }
+                });
+            }
             if let Some(slug) = open_slug {
                 app.game_detail.open(slug, &context);
                 app.game_detail.set_back_page(super::Page::Games);
@@ -218,7 +234,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                 if ui
                     .add_enabled(
                         state.page > 1 && !state.loading,
-                        egui::Button::new("‹ Previous"),
+                        egui::Button::new("Previous"),
                     )
                     .clicked()
                 {
@@ -233,7 +249,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                 if ui
                     .add_enabled(
                         state.page < results.pages && !state.loading,
-                        egui::Button::new("Next ›"),
+                        egui::Button::new("Next"),
                     )
                     .clicked()
                 {

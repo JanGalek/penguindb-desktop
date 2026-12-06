@@ -8,7 +8,7 @@ make build     # build the native binary
 make check     # format-check, test and check the native app
 ```
 
-Native Linux builds need Rust plus development packages for DBus, OpenGL, Wayland and X11. The server address is set in Settings (default `https://penguindb.jangalek.dev`); API calls go through the shared Rust client (`src-tauri/src/api.rs`).
+Native Linux builds need Rust plus development packages for DBus, OpenGL, Wayland and X11. The server address is set in Settings (default `https://penguindb.jangalek.dev`); API calls go through the shared Rust client (`src/api.rs`).
 
 ## Native Rust UI
 

@@ -33,7 +33,7 @@ Podrobnosti a obrázky: [COPR tutorial](https://docs.copr.fedorainfracloud.org/s
 
 ## 3. Připrav vydání aplikace
 
-1. Prohlédni změny v repozitáři, včetně tohoto návodu, spec šablony a `src-tauri/Cargo.lock`, a commitni je. Lockfile musí být součástí tagu. Zkontroluj také, že v tagu nejsou soukromé či citlivé soubory: `git ls-tree -r --name-only HEAD`. SRPM obsahuje soubory z Git archivu tagu, nikoli necommitované úpravy.
+1. Prohlédni změny v repozitáři, včetně tohoto návodu, spec šablony a `Cargo.lock`, a commitni je. Lockfile musí být součástí tagu. Zkontroluj také, že v tagu nejsou soukromé či citlivé soubory: `git ls-tree -r --name-only HEAD`. SRPM obsahuje soubory z Git archivu tagu, nikoli necommitované úpravy.
    Před zveřejněním repozitáře a každým releasem proveď také kontrolu historie podle části 10.
 2. Zvol novou verzi. Při standardním release v čistém stromu spusť například:
 
@@ -72,12 +72,12 @@ tar -tzf penguindb-0.2.2.tar.gz | less
 tar -xzf penguindb-0.2.2.tar.gz
 ```
 
-Zkontroluj veškerý obsah včetně `penguindb-0.2.2/src-tauri/vendor`, licence jednotlivých závislostí a případné citlivé informace. SRPM je kompletní veřejný zdrojový balíček, nikoli jen aplikací vytvořené binární RPM. Po kontrole se vrať do klonu desktopového repozitáře.
+Zkontroluj veškerý obsah včetně `penguindb-0.2.2/vendor`, licence jednotlivých závislostí a případné citlivé informace. SRPM je kompletní veřejný zdrojový balíček, nikoli jen aplikací vytvořené binární RPM. Po kontrole se vrať do klonu desktopového repozitáře.
 
 Pro výchozí přehled deklarací Rust závislostí můžeš v rozbaleném archivu použít:
 
 ```bash
-cd "$HOME/penguindb-copr-inspect/penguindb-0.2.2/src-tauri"
+cd "$HOME/penguindb-copr-inspect/penguindb-0.2.2"
 cargo metadata --locked --offline --format-version 1 |
   python3 -c 'import json,sys; p=json.load(sys.stdin)["packages"]; print("\n".join(sorted("%s %s: %s" % (x["name"], x["version"], x.get("license")) for x in p)))'
 ```

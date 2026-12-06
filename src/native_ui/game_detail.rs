@@ -440,8 +440,8 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     let mut link_error = state.link_error.clone();
     ui.add_space(16.0);
     let back_label = match state.back_page {
-        super::Page::Launchers => "‹ Back to Launchers",
-        _ => "‹ Back to Games",
+        super::Page::Launchers => "Back to Launchers",
+        _ => "Back to Games",
     };
     if ui.button(back_label).clicked() {
         app.page = state.back_page;
@@ -536,13 +536,13 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                     );
                 }
                 if let Some(url) = &game.website {
-                    if ui.link("Official website ↗").clicked() {
+                    if ui.link("Official website").clicked() {
                         if let Err(error) = crate::system::open_url(url.clone()) {
                             ui.label(RichText::new(error).color(Color32::LIGHT_RED));
                         }
                     }
                 }
-                if ui.link("Open on PenguinDB ↗").clicked() {
+                if ui.link("Open on PenguinDB").clicked() {
                     if let Err(error) = crate::system::open_url(game.url.clone()) {
                         ui.label(RichText::new(error).color(Color32::LIGHT_RED));
                     }
@@ -1044,7 +1044,7 @@ fn render_extras(
             ExtrasTab::Videos => {
                 for video in &extras.videos {
                     let title = video.title.as_deref().unwrap_or("Video");
-                    if ui.link(format!("▶ {title} ↗")).clicked() {
+                    if ui.link(format!("Video: {title}")).clicked() {
                         open_external(&video.url, link_error);
                     }
                 }
@@ -1052,14 +1052,14 @@ fn render_extras(
             ExtrasTab::Screenshots => {
                 for screenshot in &extras.screenshots {
                     let title = screenshot.title.as_deref().unwrap_or("View screenshot");
-                    if ui.link(format!("▧ {title} ↗")).clicked() {
+                    if ui.link(format!("Screenshot: {title}")).clicked() {
                         open_external(&screenshot.url, link_error);
                     }
                 }
             }
             ExtrasTab::Guides => {
                 for guide in &extras.guides {
-                    if ui.link(format!("{} ↗", guide.title)).clicked() {
+                    if ui.link(&guide.title).clicked() {
                         open_external(&guide.url, link_error);
                     }
                     ui.label(
@@ -1074,7 +1074,7 @@ fn render_extras(
             }
             ExtrasTab::Articles => {
                 for article in &extras.articles {
-                    if ui.link(format!("{} ↗", article.title)).clicked() {
+                    if ui.link(&article.title).clicked() {
                         open_external(&article.url, link_error);
                     }
                     if let Some(excerpt) = &article.excerpt {

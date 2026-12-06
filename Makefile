@@ -11,24 +11,24 @@ help:
 	@echo "make clean     - remove Rust build output"
 
 dev:
-	cargo run --manifest-path src-tauri/Cargo.toml
+	cargo run
 
 build:
-	cargo build --manifest-path src-tauri/Cargo.toml --release
+	cargo build --release
 
 test:
-	cargo test --manifest-path src-tauri/Cargo.toml --locked
+	cargo test --locked
 
 check:
-	cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-	cargo test --manifest-path src-tauri/Cargo.toml --locked
-	cargo check --manifest-path src-tauri/Cargo.toml --locked
+	cargo fmt -- --check
+	cargo test --locked
+	cargo check --locked
 
 lint:
-	cargo clippy --manifest-path src-tauri/Cargo.toml --locked -- -D warnings
+	cargo clippy --locked -- -D warnings
 
 clean:
-	cargo clean --manifest-path src-tauri/Cargo.toml
+	cargo clean
 
 release:
 	@test -n "$(V)" || { echo "Usage: make release V=x.y.z"; exit 1; }
@@ -36,8 +36,8 @@ release:
 
 desktop-entry:
 	@mkdir -p $(HOME)/.local/share/applications $(HOME)/.local/share/icons/hicolor/256x256/apps
-	cp src-tauri/icons/128x128@2x.png $(HOME)/.local/share/icons/hicolor/256x256/apps/penguindb.png
-	printf '[Desktop Entry]\nType=Application\nName=PenguinDB\nExec=%s/src-tauri/target/debug/penguindb-desktop\nIcon=penguindb\nStartupWMClass=penguindb-desktop\nCategories=Game;\n' "$(CURDIR)" > $(HOME)/.local/share/applications/penguindb-desktop.desktop
+	cp icons/128x128@2x.png $(HOME)/.local/share/icons/hicolor/256x256/apps/penguindb.png
+	printf '[Desktop Entry]\nType=Application\nName=PenguinDB\nExec=%s/target/debug/penguindb-desktop\nIcon=penguindb\nStartupWMClass=penguindb-desktop\nCategories=Game;\n' "$(CURDIR)" > $(HOME)/.local/share/applications/penguindb-desktop.desktop
 	-update-desktop-database $(HOME)/.local/share/applications
 	-gtk-update-icon-cache -f $(HOME)/.local/share/icons/hicolor
 	@echo "Done - restart the app."

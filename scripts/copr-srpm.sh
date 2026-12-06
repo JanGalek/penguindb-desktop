@@ -20,16 +20,16 @@ mkdir -p "$source_dir" "$work/sources" "$work/srpms"
 git -C "$root" archive "refs/tags/$ref" | tar -x -C "$source_dir"
 
 cd "$source_dir"
-cargo_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' src-tauri/Cargo.toml | head -n 1)
+cargo_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
 if [[ "$cargo_version" != "$version" ]]; then
   echo "Tag version $version does not match Cargo package version $cargo_version" >&2
   exit 1
 fi
-test -f src-tauri/Cargo.lock || { echo "The tag must contain src-tauri/Cargo.lock" >&2; exit 1; }
+test -f Cargo.lock || { echo "The tag must contain Cargo.lock" >&2; exit 1; }
 
 echo "Vendoring locked Rust dependencies..."
-mkdir -p src-tauri/.cargo
-(cd src-tauri && cargo vendor --locked --versioned-dirs vendor > .cargo/config.toml)
+mkdir -p .cargo
+cargo vendor --locked --versioned-dirs vendor > .cargo/config.toml
 
 tar -C "$work" -czf "$work/sources/penguindb-$version.tar.gz" "penguindb-$version"
 sed "s/@VERSION@/$version/g" packaging/penguindb.spec.in > "$work/penguindb.spec"

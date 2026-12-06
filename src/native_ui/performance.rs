@@ -563,7 +563,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                                             }
                                             if let Some(url) = info.url {
                                                 if ui
-                                                    .link("Installation and setup instructions ↗")
+                                                    .link("Installation and setup instructions")
                                                     .clicked()
                                                 {
                                                     if let Err(error) =

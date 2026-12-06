@@ -1354,7 +1354,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             .show(ui, |ui| {
                 ui.label(RichText::new("Backup to your account").strong().color(Color32::WHITE));
                 ui.label(
-                    RichText::new("Backs up native environment profiles, including their variables and wrappers, game assignments, manual matches and custom launchers. Updated webview backups also import web profiles and multiple manual matches; first use Settings → Back up now in the webview app. Session tokens and playtime are not included.")
+                    RichText::new("Backs up native environment profiles, including their variables and wrappers, game assignments, manual matches and custom launchers. Updated webview backups also import web profiles and multiple manual matches; first use Settings > Back up now in the webview app. Session tokens and playtime are not included.")
                         .size(11.0)
                         .color(MUTED),
                 );
