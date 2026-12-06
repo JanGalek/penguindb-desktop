@@ -1151,16 +1151,16 @@ impl NativeApp {
     fn launchers_page(&mut self, ui: &mut egui::Ui) {
         let context = ui.ctx().clone();
         ui.add_space(16.0);
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                components::page_heading(ui, "Launchers", "Game libraries found on this computer.");
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        components::page_header(
+            ui,
+            "Launchers",
+            "Game libraries found on this computer.",
+            |ui| {
                 if ui.button("Rescan").clicked() {
                     self.reload_home();
                 }
-            });
-        });
+            },
+        );
         if let Some(title) = &self.launch_busy {
             ui.label(
                 RichText::new(format!("Closing Flatpak Steam before starting {title}…"))

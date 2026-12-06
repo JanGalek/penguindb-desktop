@@ -758,15 +758,11 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     }
 
     ui.add_space(16.0);
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            components::page_heading(
-                ui,
-                "Runners",
-                "Install and manage Proton, Wine, DXVK and VKD3D builds.",
-            );
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    components::page_header(
+        ui,
+        "Runners",
+        "Install and manage Proton, Wine, DXVK and VKD3D builds.",
+        |ui| {
             if ui
                 .add_enabled(
                     !state.busy && !state.loading_dirs,
@@ -795,8 +791,8 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             {
                 state.open_sharing_settings(&context);
             }
-        });
-    });
+        },
+    );
 
     if let Some(result) = &state.notice {
         ui.add_space(8.0);

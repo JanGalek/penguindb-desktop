@@ -12,7 +12,7 @@ pub(super) use custom_game_fields::custom_game_fields;
 pub(super) use dialog::{confirmation_actions, dialog, result_dialog, ConfirmationAction};
 pub(super) use form_field::form_field;
 pub(super) use game_card::GameCard;
-pub(super) use page_heading::page_heading;
+pub(super) use page_heading::{page_header, page_heading};
 pub(super) use runner_usage::{runner_usage, runner_usage_label, steam_default_summary};
 pub(super) use status::{loading_message, status_message, StatusKind};
 

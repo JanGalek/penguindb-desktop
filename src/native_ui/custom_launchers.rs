@@ -176,15 +176,11 @@ pub(super) fn page(state: &mut State, ui: &mut egui::Ui) -> bool {
     let changed = state.poll(&context);
 
     ui.add_space(16.0);
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            super::components::page_heading(
-                ui,
-                "Custom launchers",
-                "Create launchers and add games with custom commands.",
-            );
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    super::components::page_header(
+        ui,
+        "Custom launchers",
+        "Create launchers and add games with custom commands.",
+        |ui| {
             if ui
                 .add_enabled(!state.busy, egui::Button::new("Refresh"))
                 .clicked()
@@ -204,8 +200,8 @@ pub(super) fn page(state: &mut State, ui: &mut egui::Ui) -> bool {
                     error: None,
                 });
             }
-        });
-    });
+        },
+    );
 
     if state.busy {
         ui.add_space(12.0);

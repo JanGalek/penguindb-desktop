@@ -650,23 +650,19 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
         .cloned();
 
     ui.add_space(16.0);
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            super::components::page_heading(
-                ui,
-                "My system",
-                "Detected hardware and systems saved to your account.",
-            );
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    super::components::page_header(
+        ui,
+        "My system",
+        "Detected hardware and systems saved to your account.",
+        |ui| {
             if ui
                 .add_enabled(!state.loading, egui::Button::new("Refresh hardware"))
                 .clicked()
             {
                 state.load_detected(&context);
             }
-        });
-    });
+        },
+    );
     if state.loading {
         ui.add_space(14.0);
         ui.label(RichText::new("Detecting system…").color(MUTED));

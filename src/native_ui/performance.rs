@@ -331,15 +331,11 @@ fn render(state: &mut State, ui: &mut egui::Ui) {
     }
 
     ui.add_space(16.0);
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            super::components::page_heading(
-                ui,
-                "Gaming tools",
-                "Install, reinstall and check updates for optional gaming tools.",
-            );
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    super::components::page_header(
+        ui,
+        "Gaming tools",
+        "Install, reinstall and check updates for optional gaming tools.",
+        |ui| {
             if ui
                 .add_enabled(!state.loading && !state.busy, egui::Button::new("Refresh"))
                 .clicked()
@@ -348,8 +344,8 @@ fn render(state: &mut State, ui: &mut egui::Ui) {
                 state.updates = None;
                 state.load(&context);
             }
-        });
-    });
+        },
+    );
 
     if state.loading || state.checking_updates || state.busy {
         ui.add_space(10.0);
