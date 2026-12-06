@@ -569,9 +569,10 @@ fn scan_bottles() -> LauncherInfo {
     info
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
+#[cfg(feature = "tauri-app")]
 pub async fn scan_launchers() -> Result<Vec<LauncherInfo>, String> {
-    tauri::async_runtime::spawn_blocking(scan_all)
+    tokio::task::spawn_blocking(scan_all)
         .await
         .map_err(|e| e.to_string())
 }

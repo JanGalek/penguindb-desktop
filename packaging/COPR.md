@@ -7,18 +7,18 @@ Tento postup vytváří **zdrojový RPM (SRPM)** z konkrétního Git tagu a pos�
 ## 1. Co budeš potřebovat
 
 - Fedora Account a přístup do [Fedora COPR](https://copr.fedorainfracloud.org/).
-- Lokální klon tohoto repozitáře, Git, Rust/Cargo, Node.js, npm, `tar`, `gzip` a `rpmbuild`. Pro lokální kontrolu v čistém prostředí také `mock`.
-- Dostatek volného místa: vendoring Rust závislostí, npm cache a sestavení Rustu mohou zabrat několik GB. Příprava SRPM stahuje závislosti z registrů, samotné sestavení z SRPM je používá offline.
-- Počítač s Linuxem x86_64; připravený balíček nyní cílí pouze na x86_64. Nepoužívej přípravu npm cache na jiné architektuře a nepředpokládej podporu ARM.
-- Oprávnění uvolnit aplikaci a všechny její závislosti podle [pravidel COPR](https://docs.copr.fedorainfracloud.org/user_documentation.html#what-i-can-build-in-copr). Projekt aplikace uvádí MIT; souhrnná hodnota `License` ve specu zahrnuje i další deklarované licence závislostí a fontů, ale není automatickým právním auditem. Před publikací a při změnách závislostí ověř všechny licence včetně přibalených zdrojů a jejich podmínky, a případně hodnotu ve specu uprav.
+- Lokální klon tohoto repozitáře, Git, Rust/Cargo, Node.js/npm pro `make release`, `tar`, `gzip` a `rpmbuild`. Pro lokální kontrolu v čistém prostředí také `mock`.
+- Dostatek volného místa: vendoring Rust závislostí a sestavení Rustu mohou zabrat několik GB. Příprava SRPM stahuje závislosti z registrů, samotné sestavení z SRPM je používá offline.
+- Počítač s Linuxem x86_64; připravený balíček nyní cílí pouze na x86_64. Podpora ARM není nabízena.
+- Oprávnění uvolnit aplikaci a všechny její závislosti podle [pravidel COPR](https://docs.copr.fedorainfracloud.org/user_documentation.html#what-i-can-build-in-copr). Projekt aplikace uvádí MIT; hodnota `License` ve specu uvádí licence Rust závislostí, ale není automatickým právním auditem. Před publikací a při změnách závislostí ověř všechny licence včetně přibalených zdrojů a jejich podmínky, a případně hodnotu ve specu uprav.
 
 Na Fedoře například:
 
 ```bash
-sudo dnf install git rust cargo nodejs npm rpm-build tar gzip cpio mock
+sudo dnf install git jq rust cargo nodejs npm rpm-build tar gzip cpio mock
 ```
 
-Zkontroluj `node --version`, `npm --version`, `rustc --version` a `cargo --version`. Node 22 odpovídá současnému GitHub release workflow; Rust v cílových chrootech musí být dost nový pro verze uvedené v `Cargo.lock`.
+Node.js a npm jsou potřeba jen pro lokální skript, který aktualizuje verze a vytváří tag; samotné sestavení nativního balíčku je Rust-only. Zkontroluj `node --version`, `npm --version`, `rustc --version` a `cargo --version`. Rust v cílových chrootech musí být dost nový pro verze uvedené v `Cargo.lock`.
 
 ## 2. Registrace a vytvoření projektů
 
@@ -58,7 +58,7 @@ rpm -qip "$HOME/penguindb-copr/penguin-db-0.2.2-1.src.rpm"
 rpm -qlp "$HOME/penguindb-copr/penguin-db-0.2.2-1.src.rpm"
 ```
 
-Skript ověří shodu tagu a verzí, ze **zadaného tagu** vytvoří archiv zdrojů, stáhne npm závislosti do nové cache, přibalí zamčené Cargo závislosti pomocí `cargo vendor --locked` a sestaví SRPM. Nepřepisuje již existující výstupní soubor. Při opakování zvol jinou výstupní složku nebo po kontrole konkrétní starý výstup přesuň. Selhání stahování nebo neúplný lockfile je nutné opravit, neignorovat.
+Skript ověří shodu tagu a verzí, ze **zadaného tagu** vytvoří archiv zdrojů, přibalí zamčené Cargo závislosti pomocí `cargo vendor --locked` a sestaví SRPM. Nepřepisuje již existující výstupní soubor. Při opakování zvol jinou výstupní složku nebo po kontrole konkrétní starý výstup přesuň. Selhání stahování nebo neúplný lockfile je nutné opravit, neignorovat.
 
 RPM build používá jednu Cargo úlohu a kvůli paměťové náročnosti vypíná Rust debuginfo; samostatné debug RPM se nevytváří. První sestavení může být dlouhé, i když se zdánlivě zastaví na jedné knihovně.
 
@@ -72,7 +72,7 @@ tar -tzf penguindb-0.2.2.tar.gz | less
 tar -xzf penguindb-0.2.2.tar.gz
 ```
 
-Zkontroluj veškerý obsah včetně `penguindb-0.2.2/.npm-cache` a `penguindb-0.2.2/src-tauri/vendor`, licence jednotlivých závislostí a případné citlivé informace. SRPM je kompletní veřejný zdrojový balíček, nikoli jen aplikací vytvořené binární RPM. Po kontrole se vrať do klonu desktopového repozitáře.
+Zkontroluj veškerý obsah včetně `penguindb-0.2.2/src-tauri/vendor`, licence jednotlivých závislostí a případné citlivé informace. SRPM je kompletní veřejný zdrojový balíček, nikoli jen aplikací vytvořené binární RPM. Po kontrole se vrať do klonu desktopového repozitáře.
 
 Pro výchozí přehled deklarací Rust závislostí můžeš v rozbaleném archivu použít:
 
@@ -82,7 +82,7 @@ cargo metadata --locked --offline --format-version 1 |
   python3 -c 'import json,sys; p=json.load(sys.stdin)["packages"]; print("\n".join(sorted("%s %s: %s" % (x["name"], x["version"], x.get("license")) for x in p)))'
 ```
 
-Tento seznam je pouze pomůcka: deklarace nenahrazují přečtení licenčních souborů ani kontrolu přibalených C zdrojů, npm balíčků, fontů a obsahu samotné aplikace. Npm balíčky lze v rozbaleném archivu obnovit bez sítě pomocí `npm ci --offline --cache "$PWD/.npm-cache"` z jeho kořene a jejich licence prohlédnout v `node_modules`. Než vydáš RPM, ověř, že hodnota `License` ve specu odpovídá výslednému balíčku. Vyžaduje-li kontrola úpravy zdrojů nebo specu, vytvoř nový commit, tag a SRPM.
+Tento seznam je pouze pomůcka: deklarace nenahrazují přečtení licenčních souborů ani kontrolu přibalených zdrojů a obsahu samotné aplikace. Než vydáš RPM, ověř, že hodnota `License` ve specu odpovídá výslednému balíčku. Vyžaduje-li kontrola úpravy zdrojů nebo specu, vytvoř nový commit, tag a SRPM.
 
 ## 5. Lokální kontrola před uploadem
 
@@ -130,7 +130,7 @@ rpm -qi penguin-db
 penguindb-desktop
 ```
 
-Při potvrzení importu klíče zkontroluj jeho fingerprint proti stránce projektu COPR. V aplikaci ověř zobrazenou verzi, spuštění, integraci launcherů a že u verze vidíš **DNF updates**, nikoli instalaci aktualizace přímo v aplikaci. Vydáním další verze otestuj `sudo dnf upgrade penguin-db`; následně otestuj `sudo dnf remove penguin-db`. Před použitím produkčního repozitáře testovací vypni: `sudo dnf copr disable FEDORA_USERNAME/penguindb-testing`.
+Při potvrzení importu klíče zkontroluj jeho fingerprint proti stránce projektu COPR. V aplikaci ověř zobrazenou verzi, spuštění a integraci launcherů. Vydáním další verze otestuj `sudo dnf upgrade penguin-db`; následně otestuj `sudo dnf remove penguin-db`. Před použitím produkčního repozitáře testovací vypni: `sudo dnf copr disable FEDORA_USERNAME/penguindb-testing`.
 
 Pro čistý test je vhodný virtuální počítač se snapshotem. COPR balíček má stejný název `penguin-db` jako dosavadní Tauri RPM; ověř přechod ze skutečné předchozí verze pomocí DNF, včetně vlastnictví souborů. AppImage a Flatpak jsou samostatné instalace a mohou se zobrazit vedle RPM.
 

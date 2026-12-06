@@ -20,31 +20,20 @@ mkdir -p "$source_dir" "$work/sources" "$work/srpms"
 git -C "$root" archive "refs/tags/$ref" | tar -x -C "$source_dir"
 
 cd "$source_dir"
-node - "$version" <<'NODE'
-const fs = require('fs');
-const expected = process.argv[2];
-const versions = [
-  JSON.parse(fs.readFileSync('package.json')).version,
-  JSON.parse(fs.readFileSync('package-lock.json')).version,
-  JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json')).version,
-  fs.readFileSync('src-tauri/Cargo.toml', 'utf8').match(/^version = "([^"]+)"/m)?.[1],
-];
-if (versions.some(version => version !== expected)) {
-  throw new Error(`Tag version ${expected} does not match package versions: ${versions.join(', ')}`);
-}
-NODE
+cargo_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' src-tauri/Cargo.toml | head -n 1)
+for package_version in "$(jq -r .version package.json)" "$(jq -r .version package-lock.json)" "$(jq -r .version src-tauri/tauri.conf.json)" "$cargo_version"; do
+  if [[ "$package_version" != "$version" ]]; then
+    echo "Tag version $version does not match package version $package_version" >&2
+    exit 1
+  fi
+done
 test -f src-tauri/Cargo.lock || { echo "The tag must contain src-tauri/Cargo.lock" >&2; exit 1; }
 
-echo "Preparing npm dependencies..."
-npm ci --cache "$source_dir/.npm-cache" --no-audit --fund=false
 echo "Vendoring locked Rust dependencies..."
 mkdir -p src-tauri/.cargo
 (cd src-tauri && cargo vendor --locked --versioned-dirs vendor > .cargo/config.toml)
 
-tar -C "$work" --exclude="penguindb-$version/node_modules" \
-  --exclude="penguindb-$version/.npm-cache/_logs" \
-  --exclude="penguindb-$version/.npm-cache/_update-notifier-last-checked" \
-  -czf "$work/sources/penguindb-$version.tar.gz" "penguindb-$version"
+tar -C "$work" -czf "$work/sources/penguindb-$version.tar.gz" "penguindb-$version"
 sed "s/@VERSION@/$version/g" packaging/penguindb.spec.in > "$work/penguindb.spec"
 rpmbuild -bs --nodeps --define 'dist %{nil}' --define "_sourcedir $work/sources" \
   --define "_srcrpmdir $work/srpms" "$work/penguindb.spec"

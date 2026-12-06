@@ -5,6 +5,7 @@ use std::io::Write;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(feature = "tauri-app")]
 use tauri::{AppHandle, Emitter};
 
 const USER_AGENT: &str = concat!("PenguinDB-Desktop/", env!("CARGO_PKG_VERSION"));
@@ -358,9 +359,9 @@ fn shared_link(path: &Path) -> Result<bool, String> {
     Ok(shared_link_in(path, &shared_locations()?))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn list_runners() -> Result<Vec<RunnerDir>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+    tokio::task::spawn_blocking(|| {
         all_locations()?
             .into_iter()
             .map(|l| -> Result<RunnerDir, String> {
@@ -582,7 +583,8 @@ fn remove_shared_links(target: &Path, locations: &[Location]) -> Result<(), Stri
     Ok(())
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
+#[cfg(feature = "tauri-app")]
 pub async fn install_runner(
     app: AppHandle,
     source: String,
@@ -693,7 +695,7 @@ pub(crate) async fn install_runner_with_progress(
 
         let (archive, target, url, tag) =
             (archive.clone(), target.clone(), url.clone(), tag.clone());
-        tauri::async_runtime::spawn_blocking(move || {
+        tokio::task::spawn_blocking(move || {
             extract(&archive, &url, &target, &tag, rename_to_tag, share)
         })
         .await
@@ -842,7 +844,8 @@ fn check_or_replace_runner(
     })
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
+#[cfg(feature = "tauri-app")]
 pub async fn inspect_runner(
     app: AppHandle,
     source: String,
@@ -931,7 +934,7 @@ pub(crate) async fn inspect_runner_with_progress(
         let (archive_copy, url_copy, tag_copy, extract_copy) = (archive.clone(), url.clone(), tag.clone(), extract_dir.clone());
         let rename = location.rename_to_tag;
         let shared = location.launcher == "shared";
-        let extracted = tauri::async_runtime::spawn_blocking(move || extract(&archive_copy, &url_copy, &extract_copy, &tag_copy, rename, shared))
+        let extracted = tokio::task::spawn_blocking(move || extract(&archive_copy, &url_copy, &extract_copy, &tag_copy, rename, shared))
             .await.map_err(|e| e.to_string())??;
         if extracted.len() != 1 || extracted[0].file_name() != Some(std::ffi::OsStr::new(&name)) {
             return Err(format!("The downloaded release does not match runner folder {name}; it cannot be verified or replaced safely."));
@@ -939,7 +942,7 @@ pub(crate) async fn inspect_runner_with_progress(
         let reference = extracted[0].clone();
         let actual = original.clone();
         preserve_scratch = reinstall;
-        let (inspection, preserve) = tauri::async_runtime::spawn_blocking(move || {
+        let (inspection, preserve) = tokio::task::spawn_blocking(move || {
             let mut preserve = false;
             let result = check_or_replace_runner(&actual, &reference, &meta, reinstall, &mut preserve);
             (result, preserve)
@@ -974,7 +977,7 @@ pub(crate) async fn inspect_runner_with_progress(
     }
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn remove_runner(path: String) -> Result<(), String> {
     let _guard = crate::runner_migration::begin_runner_operation()?;
     let path = PathBuf::from(path);
@@ -984,7 +987,7 @@ pub async fn remove_runner(path: String) -> Result<(), String> {
     if parent == home() {
         return Err("This folder is not a managed runner".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         if metadata.file_type().is_symlink() {
             if location.launcher == "shared" {
                 return Err("Shared runners cannot be symbolic links.".into());

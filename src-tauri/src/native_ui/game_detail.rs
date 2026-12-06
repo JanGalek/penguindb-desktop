@@ -179,6 +179,7 @@ enum RunnerTask {
 pub(super) struct State {
     slug: String,
     back_page: super::Page,
+    launcher_target: Option<(String, String, bool)>,
     sequence: u64,
     loading: bool,
     data: Option<Result<(GameDetail, Vec<Report>, Result<Extras, String>), String>>,
@@ -204,6 +205,7 @@ impl Default for State {
         Self {
             slug: String::new(),
             back_page: super::Page::Games,
+            launcher_target: None,
             sequence: 0,
             loading: false,
             data: None,
@@ -228,6 +230,7 @@ impl State {
     pub(super) fn open(&mut self, slug: String, context: &egui::Context) {
         self.sequence = self.sequence.wrapping_add(1);
         self.slug = slug.clone();
+        self.launcher_target = None;
         self.loading = true;
         self.data = None;
         self.link_error = None;
@@ -246,6 +249,19 @@ impl State {
             let _ = sender.send(LoadTask { sequence, result });
             context.request_repaint();
         });
+    }
+
+    pub(super) fn open_from_launcher(
+        &mut self,
+        slug: String,
+        launcher: String,
+        id: String,
+        installed: bool,
+        context: &egui::Context,
+    ) {
+        self.open(slug, context);
+        self.launcher_target = Some((launcher, id, installed));
+        self.back_page = super::Page::Launchers;
     }
 
     fn poll(&mut self) {
@@ -420,6 +436,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     state.load_runners(&context);
     let mut open_game = None;
     let mut runner_request = None;
+    let mut import_profile_request = None;
     let mut link_error = state.link_error.clone();
     ui.add_space(16.0);
     let back_label = match state.back_page {
@@ -429,6 +446,12 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     if ui.button(back_label).clicked() {
         app.page = state.back_page;
         return;
+    }
+    if let Some(error) = &app.profile_error {
+        ui.colored_label(
+            Color32::LIGHT_RED,
+            format!("Native profiles cannot be saved or loaded: {error}"),
+        );
     }
 
     if state.loading {
@@ -614,12 +637,19 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                     if let Some(notes) = &report.notes {
                         ui.label(RichText::new(notes).color(Color32::from_rgb(209, 213, 219)));
                     }
+                    let local_target = local_game_target(
+                        &game,
+                        &report,
+                        local_launchers,
+                        state.launcher_target.as_ref(),
+                    );
                     if let Some(runner_name) = &report.runner {
                         if let Some(target) = runner_target(
                             &game,
                             &report,
                             local_launchers,
                             runner_dirs.as_ref().and_then(|result| result.as_ref().ok()),
+                            state.launcher_target.as_ref(),
                         ) {
                             if ui
                                 .add_enabled(
@@ -649,6 +679,36 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                             );
                         }
                     }
+                    if let Some((launcher, id)) = local_target {
+                        if let Some(args) = report
+                            .launch_args
+                            .as_deref()
+                            .filter(|args| !args.trim().is_empty())
+                        {
+                            if ui
+                                .add_enabled(
+                                    app.profile_error.is_none(),
+                                    egui::Button::new("Try this"),
+                                )
+                                .clicked()
+                            {
+                                import_profile_request = Some((
+                                    launcher,
+                                    id,
+                                    format!(
+                                        "{} ({})",
+                                        game.title,
+                                        report
+                                            .runner
+                                            .as_deref()
+                                            .or(report.launcher.as_deref())
+                                            .unwrap_or("report")
+                                    ),
+                                    args.to_string(),
+                                ));
+                            }
+                        }
+                    }
                 });
             }
         }
@@ -669,6 +729,51 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     }
     if let Some(target) = runner_request {
         state.apply_runner(target, false, false, &context);
+    }
+    if let Some((launcher, game_id, name, launch_options)) = import_profile_request {
+        let profile_id = format!("report-{}", profile_timestamp());
+        match crate::profiles::ProfileStore::from_launch_options(
+            &launch_options,
+            profile_id.clone(),
+            name.clone(),
+        ) {
+            Ok(profile) => {
+                app.profiles.profiles.push(profile);
+                let assignment_key = format!("{launcher}:{game_id}");
+                let previous_assignment = app
+                    .profiles
+                    .assignments
+                    .insert(assignment_key.clone(), profile_id);
+                match app.profiles.save() {
+                    Ok(()) => {
+                        app.profile_error = None;
+                        state.runner_notice = Some((
+                            format!(
+                                "Created and assigned “{name}”. Review it in Environment, then apply."
+                            ),
+                            true,
+                        ));
+                    }
+                    Err(error) => {
+                        app.profiles.profiles.pop();
+                        match previous_assignment {
+                            Some(previous) => {
+                                app.profiles.assignments.insert(assignment_key, previous);
+                            }
+                            None => {
+                                app.profiles.assignments.remove(&assignment_key);
+                            }
+                        }
+                        app.profile_error = Some(error.clone());
+                        state.runner_notice = Some((
+                            format!("Could not save the imported profile: {error}"),
+                            false,
+                        ));
+                    }
+                }
+            }
+            Err(error) => state.runner_notice = Some((error, false)),
+        }
     }
     if let Some((notice, success)) = &state.runner_notice {
         ui.colored_label(
@@ -773,6 +878,13 @@ fn runner_key(value: &str) -> String {
         .collect()
 }
 
+fn profile_timestamp() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+}
+
 fn runner_kind_supported(launcher: &str, kind: &str) -> bool {
     match launcher {
         "steam" => kind == "proton",
@@ -803,9 +915,34 @@ fn runner_target(
     report: &Report,
     local_launchers: Option<&Vec<crate::launchers::LauncherInfo>>,
     runner_dirs: Option<&Vec<crate::runners::RunnerDir>>,
+    launcher_context: Option<&(String, String, bool)>,
 ) -> Option<RunnerTarget> {
-    let launcher = supported_launcher(report.launcher.as_deref()?)?;
+    let (launcher, app_id) = local_game_target(game, report, local_launchers, launcher_context)?;
     let runner_name = report.runner.as_deref()?;
+    let dirs = runner_dirs?;
+    let (dir, runner) = find_installed_runner(dirs, &launcher, runner_name)?;
+    Some(RunnerTarget {
+        launcher,
+        id: app_id,
+        game_title: game.title.clone(),
+        runner_name: runner.name.clone(),
+        runner_path: runner.path.clone(),
+        runner_kind: dir.kind.into(),
+    })
+}
+
+fn local_game_target(
+    game: &GameDetail,
+    report: &Report,
+    local_launchers: Option<&Vec<crate::launchers::LauncherInfo>>,
+    launcher_context: Option<&(String, String, bool)>,
+) -> Option<(String, String)> {
+    let launcher = supported_launcher(report.launcher.as_deref()?)?;
+    if let Some((context_launcher, id, installed)) = launcher_context {
+        if *installed && context_launcher == launcher {
+            return Some((context_launcher.clone(), id.clone()));
+        }
+    }
     let local_launchers = local_launchers?;
     let app_id = game
         .launchers
@@ -822,16 +959,7 @@ fn runner_target(
         })?
         .app_id
         .clone();
-    let dirs = runner_dirs?;
-    let (dir, runner) = find_installed_runner(dirs, launcher, runner_name)?;
-    Some(RunnerTarget {
-        launcher: launcher.into(),
-        id: app_id,
-        game_title: game.title.clone(),
-        runner_name: runner.name.clone(),
-        runner_path: runner.path.clone(),
-        runner_kind: dir.kind.into(),
-    })
+    Some((launcher.into(), app_id))
 }
 
 fn fact(ui: &mut egui::Ui, label: &str, value: Option<String>) {

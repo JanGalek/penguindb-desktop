@@ -7,6 +7,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+#[cfg(feature = "tauri-app")]
 const PREFIX_VARS: [&str; 3] = [
     "WINEPREFIX",
     "STEAM_COMPAT_DATA_PATH",
@@ -221,6 +222,7 @@ pub fn apply_setup(kind: &str, id: &str, setup: &Setup) -> Result<(), String> {
     store(&list)
 }
 
+#[cfg(feature = "tauri-app")]
 pub fn launch(app: tauri::AppHandle, kind: &str, id: &str) -> Result<(), String> {
     launch_inner(
         kind,
@@ -291,17 +293,17 @@ fn launch_inner(
     Ok(())
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn custom_list() -> Result<Vec<CustomLauncher>, String> {
-    tauri::async_runtime::spawn_blocking(load)
+    tokio::task::spawn_blocking(load)
         .await
         .map_err(|e| e.to_string())
 }
 
 /// Adds or replaces a launcher together with its games.
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn custom_save(launcher: CustomLauncher) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         validate(&launcher)?;
         let mut list = load();
         match list.iter_mut().find(|l| l.id == launcher.id) {
@@ -315,7 +317,7 @@ pub async fn custom_save(launcher: CustomLauncher) -> Result<(), String> {
 }
 
 pub async fn restore_custom_launchers(restore: Vec<CustomLauncher>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || store(&merge_restored_launchers(load(), restore)?))
+    tokio::task::spawn_blocking(move || store(&merge_restored_launchers(load(), restore)?))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -343,9 +345,9 @@ fn merge_restored_launchers(
     Ok(launchers)
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn custom_delete(id: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let mut list = load();
         list.retain(|l| l.id != id);
         store(&list)
@@ -355,9 +357,10 @@ pub async fn custom_delete(id: String) -> Result<(), String> {
 }
 
 /// Saves a profile's variables, wrappers and arguments into a custom game.
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
+#[cfg(feature = "tauri-app")]
 pub async fn apply_custom(launcher: String, setup: Setup) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let mut list = load();
         let g = game_of(&mut list, &launcher, &setup.id)?;
         let title = g.title.clone();

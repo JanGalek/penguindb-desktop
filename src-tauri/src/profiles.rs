@@ -59,6 +59,79 @@ impl ProfileStore {
         self.profiles.iter().find(|profile| profile.id == id)
     }
 
+    pub fn from_launch_options(
+        input: &str,
+        id: String,
+        name: String,
+    ) -> Result<EnvironmentProfile, String> {
+        let tokens = tokenize(input);
+        let command = tokens.iter().position(|token| token == "%command%");
+        let before = command.map_or(tokens.as_slice(), |index| &tokens[..index]);
+        let after = command.map_or(&[][..], |index| &tokens[index + 1..]);
+
+        let mut variables = Vec::new();
+        let mut prefix = Vec::new();
+        for token in before {
+            if prefix.is_empty() {
+                if let Some((key, value)) = token.split_once('=').filter(|(key, _)| valid_key(key))
+                {
+                    variables.push(format!("{key}={value}"));
+                    continue;
+                }
+            }
+            prefix.push(token.clone());
+        }
+
+        let known_wrappers: &[(&str, &[&str], i8)] = &[
+            ("gamemoderun", &["gamemoderun"], 0),
+            ("mangohud", &["mangohud"], 0),
+            ("gamescope -f --", &["gamescope", "-f", "--"], -1),
+            ("obs-gamecapture", &["obs-gamecapture"], 0),
+        ];
+        let mut used = vec![false; prefix.len()];
+        let mut wrappers = Vec::new();
+        for (wrapper, parts, order) in known_wrappers {
+            let found = (0..prefix.len()).find(|start| {
+                let end = start + parts.len();
+                end <= prefix.len()
+                    && !used[*start..end].iter().any(|part| *part)
+                    && prefix[*start..end]
+                        .iter()
+                        .map(String::as_str)
+                        .eq(parts.iter().copied())
+            });
+            if let Some(start) = found {
+                let end = start + parts.len();
+                used[start..end].fill(true);
+                wrappers.push((*order, (*wrapper).to_string()));
+            }
+        }
+        wrappers.sort_by_key(|(order, _)| *order);
+
+        let arguments = prefix
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !used[*index])
+            .map(|(_, token)| token)
+            .chain(after.iter())
+            .map(|token| shell_quote_if_needed(token))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let profile = EnvironmentProfile {
+            id,
+            name,
+            environment: variables.join("\n"),
+            wrappers: wrappers
+                .into_iter()
+                .map(|(_, wrapper)| wrapper)
+                .collect::<Vec<_>>()
+                .join("\n"),
+            arguments,
+        };
+        Self::setup(&profile, "profile-import")?;
+        Ok(profile)
+    }
+
     pub fn setup(profile: &EnvironmentProfile, game_id: &str) -> Result<Setup, String> {
         let mut env = Vec::new();
         let mut keys = HashSet::new();
@@ -112,6 +185,54 @@ impl ProfileStore {
     }
 }
 
+fn tokenize(input: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut quote = None;
+    let mut has_content = false;
+    let mut chars = input.chars();
+    while let Some(character) = chars.next() {
+        if let Some(active_quote) = quote {
+            if character == active_quote {
+                quote = None;
+            } else if character == '\\' && active_quote == '"' {
+                if let Some(next) = chars.next() {
+                    current.push(next);
+                } else {
+                    current.push(character);
+                }
+            } else {
+                current.push(character);
+            }
+        } else if character == '"' || character == '\'' {
+            quote = Some(character);
+            has_content = true;
+        } else if character.is_whitespace() {
+            if !current.is_empty() || has_content {
+                tokens.push(std::mem::take(&mut current));
+                has_content = false;
+            }
+        } else {
+            current.push(character);
+        }
+    }
+    if !current.is_empty() || has_content {
+        tokens.push(current);
+    }
+    tokens
+}
+
+fn shell_quote_if_needed(value: &str) -> String {
+    if value
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric() || "_./:,=+@%-".contains(character))
+    {
+        value.to_string()
+    } else {
+        format!("'{}'", value.replace('\'', "'\\''"))
+    }
+}
+
 fn valid_key(key: &str) -> bool {
     let mut chars = key.chars();
     matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
@@ -160,5 +281,33 @@ mod tests {
             ..Default::default()
         };
         assert!(ProfileStore::setup(&reserved, "123").is_err());
+    }
+
+    #[test]
+    fn imports_report_launch_options_as_a_native_profile() {
+        let profile = ProfileStore::from_launch_options(
+            "DXVK_ASYNC=1 gamescope -f -- gamemoderun %command% -launch 'two words'",
+            "report-1".into(),
+            "Example (GE-Proton)".into(),
+        )
+        .unwrap();
+
+        assert_eq!(profile.environment, "DXVK_ASYNC=1");
+        assert_eq!(profile.wrappers, "gamescope -f --\ngamemoderun");
+        assert_eq!(profile.arguments, "-launch 'two words'");
+    }
+
+    #[test]
+    fn parses_quoted_environment_values_and_keeps_nonleading_assignments_as_args() {
+        let profile = ProfileStore::from_launch_options(
+            "APP_NAME=\"Example Game\" gamemoderun EXTRA=value %command%",
+            "report-2".into(),
+            "Example".into(),
+        )
+        .unwrap();
+
+        assert_eq!(profile.environment, "APP_NAME=Example Game");
+        assert_eq!(profile.wrappers, "gamemoderun");
+        assert_eq!(profile.arguments, "EXTRA=value");
     }
 }

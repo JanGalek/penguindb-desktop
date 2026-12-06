@@ -212,9 +212,9 @@ fn status() -> Result<PerformanceStatus, String> {
     })
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn performance_status() -> Result<PerformanceStatus, String> {
-    tauri::async_runtime::spawn_blocking(status)
+    tokio::task::spawn_blocking(status)
         .await
         .map_err(|e| format!("Status task failed: {e}"))?
 }
@@ -261,7 +261,7 @@ fn install_args(
     Ok((binary, args))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub fn performance_plan(
     manager: Manager,
     action: Action,
@@ -281,7 +281,7 @@ impl Drop for InstallGuard {
     }
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn install_performance_tools(
     manager: Manager,
     action: Action,
@@ -293,7 +293,7 @@ pub async fn install_performance_tools(
     {
         return Err("An installation is already running.".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let _guard = InstallGuard;
         if detected_manager()?.1 != Some(manager) { return Err("The distribution or package manager changed; refresh the wizard.".into()); }
         let (binary, args) = install_args(manager, action, &tools)?;
@@ -445,12 +445,12 @@ fn updates(manager: Manager, tools: &[Tool]) -> Result<Vec<ToolUpdate>, String> 
     Ok(result)
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn check_performance_updates(
     manager: Manager,
     tools: Vec<Tool>,
 ) -> Result<Vec<ToolUpdate>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         if detected_manager()?.1 != Some(manager) {
             return Err("The distribution or package manager changed; refresh the wizard.".into());
         }

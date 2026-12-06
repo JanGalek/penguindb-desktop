@@ -4,5 +4,5 @@ Name=PenguinDB
 Comment=Linux gaming compatibility companion
 Exec=penguindb-desktop
 Icon=dev.jangalek.penguindb
-Categories=Game;Utility;
+Categories=Game;
 Terminal=false

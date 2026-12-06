@@ -28,6 +28,7 @@ pub struct SteamChange {
     pub tool: Option<String>,
 }
 
+#[cfg(feature = "tauri-app")]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SteamStatus {
@@ -193,9 +194,9 @@ fn read_heroic(id: &str) -> Result<CurrentSetup, String> {
 }
 
 /// Reads what a game is already configured with, so applying a profile can keep it.
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn read_setup(launcher: String, id: String) -> Result<CurrentSetup, String> {
-    tauri::async_runtime::spawn_blocking(move || match launcher.as_str() {
+    tokio::task::spawn_blocking(move || match launcher.as_str() {
         "steam" if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) => read_steam(&id),
         "steam" => Ok(CurrentSetup::default()),
         "lutris" => read_lutris(&id),
@@ -234,7 +235,7 @@ fn steam_clients() -> (bool, bool) {
 }
 
 /// Stops the Flatpak Steam so the native one is the only client left.
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub fn stop_flatpak_steam() -> Result<(), String> {
     if crate::system::running_in_flatpak() {
         return Err("Stop Flatpak Steam manually from Desktop Mode.".into());
@@ -343,9 +344,10 @@ fn set_launch_options(root: &Path, changes: &[SteamChange]) -> Result<usize, Str
     Ok(written)
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
+#[cfg(feature = "tauri-app")]
 pub async fn steam_status() -> SteamStatus {
-    tauri::async_runtime::spawn_blocking(|| {
+    tokio::task::spawn_blocking(|| {
         let found = find_steam();
         let manual_close_required = crate::system::running_in_flatpak();
         SteamStatus {
@@ -366,13 +368,13 @@ pub async fn steam_status() -> SteamStatus {
 
 /// Writes launch options. Steam rewrites localconfig.vdf on exit, so while it runs the change is
 /// refused unless `restart` is set, in which case Steam is closed, patched and started again.
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn apply_steam(
     changes: Vec<SteamChange>,
     restart: bool,
     steam_closed: bool,
 ) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let (root, is_flatpak) = find_steam().ok_or("Steam was not found")?;
         let manual_close_required = crate::system::running_in_flatpak();
         if manual_close_required && !steam_closed {
@@ -452,9 +454,9 @@ fn yaml_map<'a>(
         .ok_or_else(|| format!("Unexpected Lutris value for \"{key}\""))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn apply_lutris(setup: Setup) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let (root, is_flatpak) = find_lutris().ok_or("Lutris was not found")?;
         let path = lutris_config_file(&root, is_flatpak, &setup.id)?;
         let text = fs::read_to_string(&path)
@@ -515,9 +517,9 @@ pub async fn apply_lutris(setup: Setup) -> Result<String, String> {
 }
 
 /// Selects the Wine build a Lutris game runs with; `runner` must be a folder name from Lutris' runners/wine.
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn set_lutris_runner(id: String, runner: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         if runner.is_empty() || runner.contains(['/', '\\']) || runner.starts_with('.') {
             return Err("Invalid runner name".to_string());
         }
@@ -541,9 +543,9 @@ pub async fn set_lutris_runner(id: String, runner: String) -> Result<String, Str
 
 // ---- Heroic ----
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn apply_heroic(setup: Setup) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         use serde_json::{json, Value};
         let (root, _) = find_heroic().ok_or("Heroic was not found")?;
         if setup.id.is_empty() || setup.id.contains(['/', '\\']) || setup.id.starts_with('.') {
@@ -622,7 +624,8 @@ pub async fn apply_heroic(setup: Setup) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 /// Starts a game through its launcher's URL handler (the launcher opens itself if needed).
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
+#[cfg(feature = "tauri-app")]
 pub fn launch_game(
     app: tauri::AppHandle,
     launcher: String,
@@ -703,9 +706,9 @@ pub fn launch_game_native(launcher: &str, id: &str, nonsteam: bool) -> Result<()
 }
 
 /// Selects the Wine or Proton build a Heroic game runs with; `dir` is the runner's folder, `proton` tells the two apart.
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn set_heroic_runner(id: String, dir: String, proton: bool) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         use serde_json::{json, Value};
         let (root, _) = find_heroic().ok_or("Heroic was not found")?;
         if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {

@@ -14,6 +14,7 @@ use std::os::unix::{
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+#[cfg(feature = "tauri-app")]
 use tauri::{AppHandle, Emitter};
 
 static MIGRATING: AtomicBool = AtomicBool::new(false);
@@ -107,9 +108,9 @@ fn scan(local: &[Location], shared: &[Location]) -> Result<MigrationPlan, String
     })
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn scan_runner_migration() -> Result<MigrationPlan, String> {
-    tauri::async_runtime::spawn_blocking(|| scan(&locations(), &shared_locations()?))
+    tokio::task::spawn_blocking(|| scan(&locations(), &shared_locations()?))
         .await
         .map_err(|e| format!("Runner scan failed: {e}"))?
 }
@@ -808,7 +809,7 @@ fn allow_access_to(location: &Location, root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub fn runner_storage_path() -> Result<String, String> {
     Ok(shared_root()?.display().to_string())
 }
@@ -961,14 +962,14 @@ fn move_storage(old: &Path, new: &Path, flatpaks: &[Location]) -> Result<PathBuf
     })
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn change_runner_storage(
     path: String,
     move_contents: bool,
     allow_flatpak: bool,
 ) -> Result<StorageChange, String> {
     let guard = begin_runner_operation()?;
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let _guard = guard;
         let requested = PathBuf::from(path);
         if !requested.is_absolute() || requested.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir)) {
@@ -1128,6 +1129,7 @@ pub(crate) fn begin_runner_operation() -> Result<Guard, String> {
     Ok(Guard)
 }
 
+#[cfg(any(feature = "tauri-app", test))]
 fn separate_link(path: &Path) -> Result<(), String> {
     let target = fs::read_link(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
     let link_meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
@@ -1195,10 +1197,11 @@ fn separate_link(path: &Path) -> Result<(), String> {
     result
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
+#[cfg(feature = "tauri-app")]
 pub async fn separate_shared_runners() -> Result<MigrationResult, String> {
     let guard = begin_runner_operation()?;
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let _guard = guard;
         let shared = shared_locations()?;
         let mut result = MigrationResult {
@@ -1246,7 +1249,8 @@ pub async fn separate_shared_runners() -> Result<MigrationResult, String> {
     .map_err(|e| format!("Cannot separate shared runners: {e}"))?
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
+#[cfg(feature = "tauri-app")]
 pub async fn migrate_runners(
     app: AppHandle,
     selections: Vec<Selection>,
@@ -1277,7 +1281,7 @@ pub(crate) async fn migrate_runners_with_progress(
     report_progress: impl Fn(MigrationProgress) + Send + Sync + 'static,
 ) -> Result<MigrationResult, String> {
     let guard = begin_runner_operation()?;
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let _guard = guard;
         let mut report = |message: String| report_log(message);
         report("Checking launcher folders and validating selections.".into());

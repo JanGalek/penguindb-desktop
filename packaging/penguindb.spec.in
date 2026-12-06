@@ -9,23 +9,35 @@ URL:            https://penguindb.jangalek.dev
 Source0:        penguindb-%{version}.tar.gz
 ExclusiveArch:  x86_64
 Requires:       xdg-utils
+Requires:       libdbus-1.so.3()(64bit)
+Requires:       libEGL.so.1()(64bit)
+Requires:       libGL.so.1()(64bit)
+Requires:       libwayland-client.so.0()(64bit)
+Requires:       libX11.so.6()(64bit)
+Requires:       libXcursor.so.1()(64bit)
+Requires:       libXi.so.6()(64bit)
+Requires:       libxkbcommon.so.0()(64bit)
+Requires:       libXrandr.so.2()(64bit)
 
 BuildRequires:  cargo
 BuildRequires:  rust
 BuildRequires:  gcc
 BuildRequires:  gcc-c++
 BuildRequires:  make
+%if 0%{?suse_version}
+BuildRequires:  pkg-config
+BuildRequires:  dbus-1-devel
+%else
 BuildRequires:  pkgconf-pkg-config
-BuildRequires:  nodejs
-BuildRequires:  npm
-BuildRequires:  webkit2gtk4.1-devel
-BuildRequires:  gtk3-devel
-BuildRequires:  libsoup3-devel
 BuildRequires:  dbus-devel
-BuildRequires:  librsvg2-devel
-BuildRequires:  libappindicator-gtk3-devel
-BuildRequires:  libxdo-devel
-BuildRequires:  openssl-devel
+%endif
+BuildRequires:  libX11-devel
+BuildRequires:  libXcursor-devel
+BuildRequires:  libXi-devel
+BuildRequires:  libXrandr-devel
+BuildRequires:  libxkbcommon-devel
+BuildRequires:  mesa-libGL-devel
+BuildRequires:  wayland-devel
 
 %description
 Desktop companion for PenguinDB. Browse Linux game compatibility reports and
@@ -35,21 +47,20 @@ manage launchers, runners and environment profiles.
 %autosetup -n penguindb-%{version}
 
 %build
-npm ci --offline --cache "$PWD/.npm-cache" --no-audit --fund=false
-npm run build
-mkdir -p licenses/fonts licenses/rust
-cp node_modules/@fontsource/inter/LICENSE licenses/fonts/inter.txt
-cp node_modules/@fontsource/jetbrains-mono/LICENSE licenses/fonts/jetbrains-mono.txt
-find src-tauri/vendor -maxdepth 2 -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'unlicense*' \) -exec cp --parents -t licenses/rust {} +
+mkdir -p licenses/rust
+if [ -d src-tauri/vendor ]; then
+    find src-tauri/vendor -maxdepth 2 -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'unlicense*' \) -exec cp --parents -t licenses/rust {} +
+fi
 cd src-tauri
-export CARGO_NET_OFFLINE=true
-export PENGUINDB_COPR_BUILD=1
+if [ -d vendor ]; then
+    export CARGO_NET_OFFLINE=true
+fi
 export CARGO_BUILD_JOBS=1
 export RUSTFLAGS="${RUSTFLAGS:-} -C debuginfo=0 -C codegen-units=16"
-cargo build --release --locked
+cargo build --release --locked --no-default-features --features native-ui --bin penguindb-desktop-native
 
 %install
-install -Dm755 src-tauri/target/release/penguindb-desktop %{buildroot}%{_bindir}/penguindb-desktop
+install -Dm755 src-tauri/target/release/penguindb-desktop-native %{buildroot}%{_bindir}/penguindb-desktop
 install -Dm644 flatpak/dev.jangalek.penguindb.desktop %{buildroot}%{_datadir}/applications/dev.jangalek.penguindb.desktop
 install -Dm644 src-tauri/icons/128x128.png %{buildroot}%{_datadir}/icons/hicolor/128x128/apps/dev.jangalek.penguindb.png
 install -Dm644 flatpak/dev.jangalek.penguindb.metainfo.xml %{buildroot}%{_datadir}/metainfo/dev.jangalek.penguindb.metainfo.xml

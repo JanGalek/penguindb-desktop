@@ -3,10 +3,13 @@ mod apply;
 #[cfg(feature = "native-ui")]
 mod credentials;
 mod custom;
+#[cfg(feature = "tauri-app")]
 mod folder_picker;
 mod installer;
 mod launchers;
 mod matching;
+#[cfg(feature = "native-ui")]
+pub mod native_ui;
 mod performance;
 mod profiles;
 mod runner_migration;
@@ -15,14 +18,10 @@ mod runners;
 mod system;
 mod vdf;
 
-#[cfg(feature = "native-ui")]
-pub mod native_ui;
-
+#[cfg(feature = "tauri-app")]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             api::api_get,
             api::api_post,
@@ -46,8 +45,6 @@ pub fn run() {
             apply::read_setup,
             system::system_info,
             system::open_url,
-            system::is_flatpak,
-            system::is_copr_build,
             performance::performance_status,
             performance::performance_plan,
             performance::check_performance_updates,

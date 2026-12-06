@@ -675,9 +675,9 @@ fn collect_custom_games(collector: &mut Collector, launchers: Vec<CustomLauncher
     }
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn runner_usage() -> Result<UsageResult, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+    tokio::task::spawn_blocking(|| {
         let mut collector = Collector::new()?;
         for scan in [
             collect_steam,

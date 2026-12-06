@@ -70,12 +70,12 @@ fn list_folders(path: &Path, include_files: bool) -> Result<FolderListing, Strin
     })
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn browse_runner_folders(
     path: Option<String>,
     include_files: Option<bool>,
 ) -> Result<FolderListing, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let path = path
             .map(|path| {
                 if path == "~" {
@@ -120,9 +120,9 @@ fn create_folder(parent: &Path, name: &str) -> Result<String, String> {
     Ok(display)
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn create_runner_folder(parent: String, name: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || create_folder(Path::new(&parent), &name))
+    tokio::task::spawn_blocking(move || create_folder(Path::new(&parent), &name))
         .await
         .map_err(|e| format!("Folder creation failed: {e}"))?
 }

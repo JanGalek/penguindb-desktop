@@ -5,7 +5,6 @@ import { installLog } from './log';
 installLog();
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { DRAFT_KEY, errorBox, esc } from './ui';
-import { mountUpdater } from './updater';
 import { syncSystem } from './systemSync';
 import { initRunnerSync } from './runnerSync';
 import { openRunnerMigration, runnerSharing } from './runnerMigration';
@@ -46,7 +45,6 @@ app.innerHTML = `
         <span class="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-violet-400 opacity-0 transition-opacity" data-bar></span>
         <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${n.icon}"/></svg>${esc(n.label)}
       </a>`).join('')}</nav>
-    <div class="mt-auto px-3" id="updater"></div>
   </aside>
   <main id="view" class="min-w-0 flex-1 overflow-y-auto p-8"></main>
   </div>`;
@@ -94,7 +92,6 @@ async function route(): Promise<void> {
   }
 }
 
-void mountUpdater(document.getElementById('updater')!);
 void syncSystem();
 initRunnerSync();
 window.addEventListener('hashchange', route);

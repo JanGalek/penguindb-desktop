@@ -123,9 +123,9 @@ fn plan(req: &InstallRequest) -> Result<InstallPlan, String> {
 }
 
 /// Runs the installer and waits until it exits.
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn run_installer(request: InstallRequest) -> Result<InstallOutcome, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let installer = expand(request.installer.trim());
         if !installer.is_file() {
             return Err(format!("{} is not a file", installer.display()));
@@ -176,13 +176,13 @@ fn prefix_of(env: &[(String, String)]) -> Option<String> {
 }
 
 /// Runs winecfg, wineboot or winetricks verbs inside the prefix of a game's environment.
-#[tauri::command]
+#[cfg_attr(feature = "tauri-app", tauri::command)]
 pub async fn prefix_tool(
     env: Vec<(String, String)>,
     tool: String,
     verbs: Vec<String>,
 ) -> Result<Option<i32>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let prefix = prefix_of(&env).ok_or("This game has no Wine prefix")?;
         let wine = env
             .iter()

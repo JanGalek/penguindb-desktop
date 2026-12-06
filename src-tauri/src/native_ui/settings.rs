@@ -1507,6 +1507,51 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     }
 
     ui.add_space(10.0);
+    let cache_stats = crate::api::cache_stats();
+    Frame::new()
+        .fill(PANEL)
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::same(16))
+        .show(ui, |ui| {
+            ui.label(RichText::new("API cache").strong().color(Color32::WHITE));
+            ui.label(
+                RichText::new("Public game, report and runner data is cached for one hour. Expired entries can be used when the API is offline; signed-in account requests are not cached.")
+                    .size(11.0)
+                    .color(MUTED),
+            );
+            match &cache_stats {
+                Ok(stats) => {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} entries · {} KB",
+                            stats.entries,
+                            stats.bytes / 1024
+                        ))
+                        .color(MUTED),
+                    );
+                    if let Some(error) = &stats.error {
+                        ui.label(RichText::new(error).color(Color32::LIGHT_RED));
+                    }
+                }
+                Err(error) => {
+                    ui.label(RichText::new(error).color(Color32::LIGHT_RED));
+                }
+            }
+            if ui.button("Clear API cache").clicked() {
+                match crate::api::clear_cache() {
+                    Ok(()) => {
+                        ui.label(
+                            RichText::new("API cache cleared.").color(Color32::from_rgb(110, 231, 183)),
+                        );
+                    }
+                    Err(error) => {
+                        ui.label(RichText::new(error).color(Color32::LIGHT_RED));
+                    }
+                }
+            }
+        });
+
+    ui.add_space(10.0);
     Frame::new()
         .fill(PANEL)
         .corner_radius(CornerRadius::same(12))
