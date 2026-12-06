@@ -1,7 +1,7 @@
 use super::super::{
     cover_art::CoverArt, Color32, CornerRadius, Frame, RichText, Stroke, BORDER, MUTED, SURFACE,
 };
-use super::rating_badge;
+use super::{card_body, rating_badge};
 use eframe::egui;
 
 pub(in crate::native_ui) struct GameCard<'a> {
@@ -29,37 +29,26 @@ impl GameCard<'_> {
                 ui.set_max_width(content_width);
                 ui.vertical(|ui| {
                     covers.show(ui, self.cover, egui::vec2(content_width, 210.0));
-                    let gap = ui.spacing().item_spacing.x;
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        ui.add_space(11.0);
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(content_width - 22.0, 64.0),
-                            egui::Layout::top_down(egui::Align::Min),
-                            |ui| {
-                                ui.spacing_mut().item_spacing.x = gap;
-                                ui.add_space(8.0);
-                                ui.add_sized(
-                                    egui::vec2(ui.available_width(), 20.0),
-                                    egui::Label::new(
-                                        RichText::new(self.title).strong().color(Color32::WHITE),
-                                    )
-                                    .truncate(),
-                                )
-                                .on_hover_text(self.title);
-                                ui.horizontal(|ui| {
-                                    if let Some(rating) = self.rating {
-                                        rating_badge(ui, rating);
-                                    }
-                                    ui.label(
-                                        RichText::new(format!("{} reports", self.report_count))
-                                            .size(10.0)
-                                            .color(MUTED),
-                                    );
-                                });
-                            },
-                        );
-                        ui.add_space(11.0);
+                    card_body(ui, content_width, 64.0, |ui| {
+                        ui.add_space(8.0);
+                        ui.add_sized(
+                            egui::vec2(ui.available_width(), 20.0),
+                            egui::Label::new(
+                                RichText::new(self.title).strong().color(Color32::WHITE),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(self.title);
+                        ui.horizontal(|ui| {
+                            if let Some(rating) = self.rating {
+                                rating_badge(ui, rating);
+                            }
+                            ui.label(
+                                RichText::new(format!("{} reports", self.report_count))
+                                    .size(10.0)
+                                    .color(MUTED),
+                            );
+                        });
                     });
                 });
             });

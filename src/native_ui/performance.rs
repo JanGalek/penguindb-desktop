@@ -1,7 +1,4 @@
-use super::{
-    Color32, CornerRadius, Frame, Margin, NativeApp, RichText, Stroke, BORDER, MUTED, PURPLE,
-    SURFACE,
-};
+use super::{Color32, NativeApp, RichText, MUTED, PURPLE};
 use crate::performance::{Action, Manager, PerformanceStatus, Tool, ToolUpdate};
 use eframe::egui;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -322,9 +319,12 @@ impl State {
 }
 
 pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
-    let state = &mut app.performance_tools;
+    render(&mut app.performance_tools, ui);
+}
+
+fn render(state: &mut State, ui: &mut egui::Ui) {
     let context = ui.ctx().clone();
-    ui.set_max_width(1040.0);
+    ui.set_max_width(ui.available_width().min(1040.0));
     state.poll();
     if state.status.is_none() && !state.loading && !state.busy {
         state.load(&context);
@@ -448,7 +448,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                 }
 
                 ui.add_space(12.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     for (category, label) in [
                         (Category::Gaming, "Gaming"),
                         (Category::Monitoring, "Monitoring & GPU"),
@@ -471,145 +471,114 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                         let gap = ui.spacing().item_spacing.x;
                         let card_width =
                             (available_width - gap * (columns - 1) as f32) / columns as f32;
-                        let content_width = card_width - 28.0;
-
                         for row in tools.chunks(columns) {
-                                ui.horizontal_top(|ui| {
-                                    for info in row {
-                                        let Some(tool_status) =
-                                            status.tools.iter().find(|status| status.id == info.id)
-                                        else {
-                                            continue;
-                                        };
-                                        let update = state.updates.as_ref().and_then(|result| {
-                                            result
-                                                .as_ref()
-                                                .ok()?
-                                                .iter()
-                                                .find(|update| update.id == info.id)
-                                        });
-                                        let mut checked = state.selected.contains(&info.id);
-                                        let allowed = eligible(
-                                            info.id,
-                                            &status,
-                                            state.action,
-                                            state
-                                                .updates
-                                                .as_ref()
-                                                .and_then(|result| result.as_ref().ok()),
-                                        );
-                                        Frame::new()
-                                            .fill(SURFACE)
-                                            .stroke(Stroke::new(1.0, BORDER))
-                                            .corner_radius(CornerRadius::same(12))
-                                            .inner_margin(Margin::same(14))
-                                            .show(ui, |ui| {
-                                                ui.set_min_width(content_width);
-                                                ui.set_max_width(content_width);
-                                                ui.horizontal(|ui| {
-                                                    if ui
-                                                        .add_enabled(
-                                                            allowed,
-                                                            egui::Checkbox::new(&mut checked, ""),
-                                                        )
-                                                        .changed()
-                                                    {
-                                                        if checked {
-                                                            state.selected.push(info.id);
+                            ui.horizontal_top(|ui| {
+                                for info in row {
+                                    let Some(tool_status) =
+                                        status.tools.iter().find(|status| status.id == info.id)
+                                    else {
+                                        continue;
+                                    };
+                                    let update = state.updates.as_ref().and_then(|result| {
+                                        result
+                                            .as_ref()
+                                            .ok()?
+                                            .iter()
+                                            .find(|update| update.id == info.id)
+                                    });
+                                    let mut checked = state.selected.contains(&info.id);
+                                    let allowed = eligible(
+                                        info.id,
+                                        &status,
+                                        state.action,
+                                        state
+                                            .updates
+                                            .as_ref()
+                                            .and_then(|result| result.as_ref().ok()),
+                                    );
+                                    let card = super::components::selection_card(
+                                        ui,
+                                        card_width,
+                                        &mut checked,
+                                        allowed,
+                                        |ui| {
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.label(
+                                                    RichText::new(info.name)
+                                                        .strong()
+                                                        .color(Color32::WHITE),
+                                                );
+                                                ui.label(
+                                                    RichText::new(package_status(
+                                                        tool_status.installed,
+                                                    ))
+                                                    .size(10.0)
+                                                    .color(if tool_status.installed == Some(true) {
+                                                        Color32::from_rgb(110, 231, 183)
+                                                    } else {
+                                                        MUTED
+                                                    }),
+                                                );
+                                                if tool_status.command_available == Some(false) {
+                                                    ui.label(
+                                                        RichText::new("command missing on PATH")
+                                                            .size(10.0)
+                                                            .color(Color32::LIGHT_RED),
+                                                    );
+                                                }
+                                                if let Some(update) = update {
+                                                    ui.label(
+                                                        RichText::new(update_status(
+                                                            update.available,
+                                                        ))
+                                                        .size(10.0)
+                                                        .color(if update.available == Some(true) {
+                                                            Color32::from_rgb(252, 211, 77)
                                                         } else {
-                                                            state.selected.retain(|tool| *tool != info.id);
-                                                        }
-                                                        state.plan = None;
-                                                    }
-                                                    ui.vertical(|ui| {
-                                                        ui.horizontal_wrapped(|ui| {
-                                                            ui.label(
-                                                                RichText::new(info.name)
-                                                                    .strong()
-                                                                    .color(Color32::WHITE),
-                                                            );
-                                                            ui.label(
-                                                                RichText::new(package_status(
-                                                                    tool_status.installed,
-                                                                ))
-                                                                .size(10.0)
-                                                                .color(
-                                                                    if tool_status.installed
-                                                                        == Some(true)
-                                                                    {
-                                                                        Color32::from_rgb(110, 231, 183)
-                                                                    } else {
-                                                                        MUTED
-                                                                    },
-                                                                ),
-                                                            );
-                                                            if tool_status.command_available
-                                                                == Some(false)
-                                                            {
-                                                                ui.label(
-                                                                    RichText::new(
-                                                                        "command missing on PATH",
-                                                                    )
-                                                                    .size(10.0)
-                                                                    .color(Color32::LIGHT_RED),
-                                                                );
-                                                            }
-                                                            if let Some(update) = update {
-                                                                ui.label(
-                                                                    RichText::new(update_status(
-                                                                        update.available,
-                                                                    ))
-                                                                    .size(10.0)
-                                                                    .color(
-                                                                        if update.available
-                                                                            == Some(true)
-                                                                        {
-                                                                            Color32::from_rgb(
-                                                                                252, 211, 77,
-                                                                            )
-                                                                        } else {
-                                                                            MUTED
-                                                                        },
-                                                                    ),
-                                                                );
-                                                            }
-                                                        });
-                                                        ui.label(
-                                                            RichText::new(info.description)
-                                                                .size(11.0)
-                                                                .color(MUTED),
-                                                        );
-                                                        if let Some(note) = info.note {
-                                                            ui.label(
-                                                                RichText::new(note)
-                                                                    .size(10.0)
-                                                                    .color(Color32::from_rgb(
-                                                                        252, 211, 77,
-                                                                    )),
-                                                            );
-                                                        }
-                                                        if let Some(url) = info.url {
-                                                            if ui
-                                                                .link(
-                                                                    "Installation and setup instructions",
-                                                                )
-                                                                .clicked()
-                                                            {
-                                                                if let Err(error) =
-                                                                    crate::system::open_url(url.into())
-                                                                {
-                                                                    state.selection_error = Some(error);
-                                                                }
-                                                            }
-                                                        }
-                                                    });
-                                                });
+                                                            MUTED
+                                                        }),
+                                                    );
+                                                }
                                             });
+                                            ui.label(
+                                                RichText::new(info.description)
+                                                    .size(11.0)
+                                                    .color(MUTED),
+                                            );
+                                            if let Some(note) = info.note {
+                                                ui.label(
+                                                    RichText::new(note)
+                                                        .size(10.0)
+                                                        .color(Color32::from_rgb(252, 211, 77)),
+                                                );
+                                            }
+                                            info.url.is_some_and(|_| {
+                                                ui.link("Installation and setup instructions")
+                                                    .clicked()
+                                            })
+                                        },
+                                    );
+                                    if card.inner.0.changed() {
+                                        if checked {
+                                            state.selected.push(info.id);
+                                        } else {
+                                            state.selected.retain(|tool| *tool != info.id);
+                                        }
+                                        state.plan = None;
                                     }
-                                });
-                                ui.add_space(8.0);
-                            }
+                                    if card.inner.1 {
+                                        if let Some(url) = info.url {
+                                            if let Err(error) = crate::system::open_url(url.into())
+                                            {
+                                                state.selection_error = Some(error);
+                                            }
+                                        }
+                                    }
+                                }
+                            });
+                            ui.add_space(8.0);
                         }
+                    }
                 });
                 let eligible_total = status
                     .tools

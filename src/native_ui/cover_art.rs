@@ -211,7 +211,11 @@ impl CoverArt {
                 bounds,
                 egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
                 |ui| {
-                    ui.add(egui::Image::new(&texture).fit_to_exact_size(size));
+                    ui.add(
+                        egui::Image::new(&texture)
+                            .fit_to_exact_size(size)
+                            .corner_radius(CornerRadius::same(8)),
+                    );
                 },
             );
             return;
@@ -231,13 +235,14 @@ impl CoverArt {
         label: &str,
         error: Option<String>,
     ) {
-        let response = Frame::new()
+        let frame = Frame::new()
             .fill(PANEL)
             .stroke(Stroke::new(1.0, BORDER))
             .corner_radius(CornerRadius::same(8))
-            .inner_margin(Margin::same(4))
+            .inner_margin(Margin::same(4));
+        let response = frame
             .show(ui, |ui| {
-                let content_size = size - egui::vec2(8.0, 8.0);
+                let content_size = (size - frame.total_margin().sum()).max(egui::Vec2::ZERO);
                 ui.set_min_size(content_size);
                 ui.set_max_size(content_size);
                 ui.centered_and_justified(|ui| {

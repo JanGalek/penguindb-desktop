@@ -1,3 +1,5 @@
+mod card_layout;
+mod custom_game_fields;
 mod dialog;
 mod form_field;
 mod game_card;
@@ -5,7 +7,9 @@ mod page_heading;
 mod runner_usage;
 mod status;
 
-pub(super) use dialog::dialog;
+pub(super) use card_layout::{card_body, selection_card};
+pub(super) use custom_game_fields::custom_game_fields;
+pub(super) use dialog::{confirmation_actions, dialog, result_dialog, ConfirmationAction};
 pub(super) use form_field::form_field;
 pub(super) use game_card::GameCard;
 pub(super) use page_heading::page_heading;

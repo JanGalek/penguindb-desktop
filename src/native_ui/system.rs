@@ -1053,10 +1053,13 @@ fn render_confirmation(
     };
     let mut confirm = false;
     let mut cancel = false;
-    egui::Window::new(match action {
-        Confirmation::Delete(_) => "Delete saved system?",
-        Confirmation::UpdateFromThisPc(_) => "Update saved system?",
-    })
+    super::components::dialog(
+        context,
+        match action {
+            Confirmation::Delete(_) => "Delete saved system?",
+            Confirmation::UpdateFromThisPc(_) => "Update saved system?",
+        },
+    )
     .collapsible(false)
     .resizable(false)
     .show(context, |ui| {
@@ -1071,14 +1074,15 @@ fn render_confirmation(
                 ));
             }
         }
-        ui.horizontal(|ui| {
-            if ui.button("Confirm").clicked() {
+        match super::components::confirmation_actions(ui, egui::Button::new("Confirm"), true) {
+            Some(super::components::ConfirmationAction::Confirm) => {
                 confirm = true;
             }
-            if ui.button("Cancel").clicked() {
+            Some(super::components::ConfirmationAction::Cancel) => {
                 cancel = true;
             }
-        });
+            None => {}
+        }
     });
     if cancel {
         state.confirmation = None;

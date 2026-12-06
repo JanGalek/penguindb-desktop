@@ -35,7 +35,7 @@ fn cards_keep_vertical_layout_and_click_only_the_requested_game() {
         assert_eq!(rects.len(), 2);
         for rect in &rects {
             assert!(
-                rect.width() <= width + 2.0,
+                rect.width() <= width + 0.1,
                 "card exceeded its grid width: {rect:?}"
             );
             assert!(

@@ -1416,7 +1416,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
         if let Some(action) = state.account.backup_confirmation {
             let mut confirm = false;
             let mut cancel = false;
-            egui::Window::new(match action {
+            super::components::dialog(&context, match action {
                 BackupAction::Restore => "Restore account backup?",
                 BackupAction::Delete => "Delete account backup?",
             })
@@ -1427,14 +1427,15 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                     BackupAction::Restore => "Replace native profiles and manual matches from the backup. Custom launchers with matching IDs are replaced; other launchers are kept.",
                     BackupAction::Delete => "Delete the saved backup from your PenguinDB account?",
                 });
-                ui.horizontal(|ui| {
-                    if ui.button("Confirm").clicked() {
+                match super::components::confirmation_actions(ui, egui::Button::new("Confirm"), true) {
+                    Some(super::components::ConfirmationAction::Confirm) => {
                         confirm = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    Some(super::components::ConfirmationAction::Cancel) => {
                         cancel = true;
                     }
-                });
+                    None => {}
+                }
             });
             if confirm {
                 match action {
@@ -1621,7 +1622,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
         });
 
     if state.confirmation {
-        egui::Window::new("Confirm runner folder change")
+        super::components::dialog(&context, "Confirm runner folder change")
             .collapsible(false)
             .resizable(false)
             .show(&context, |ui| {

@@ -798,7 +798,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
         let mut open = true;
         let mut apply = false;
         let mut cancel = false;
-        egui::Window::new(if confirm.close_manually {
+        super::components::dialog(&context, if confirm.close_manually {
             "Close Steam before applying"
         } else {
             "Restart Steam to apply runner"
@@ -812,21 +812,23 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             } else {
                 ui.label("Steam is running. PenguinDB can close Steam, update the compatibility tool, and restart it.");
             }
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(state.runner_busy.is_none(), egui::Button::new(if confirm.close_manually {
-                        "I closed Steam; apply"
-                    } else {
-                        "Close, apply & restart"
-                    }))
-                    .clicked()
-                {
+            match super::components::confirmation_actions(
+                ui,
+                egui::Button::new(if confirm.close_manually {
+                    "I closed Steam; apply"
+                } else {
+                    "Close, apply & restart"
+                }),
+                state.runner_busy.is_none(),
+            ) {
+                Some(super::components::ConfirmationAction::Confirm) => {
                     apply = true;
                 }
-                if ui.button("Cancel").clicked() {
+                Some(super::components::ConfirmationAction::Cancel) => {
                     cancel = true;
                 }
-            });
+                None => {}
+            }
         });
         if apply {
             state.runner_confirm = None;

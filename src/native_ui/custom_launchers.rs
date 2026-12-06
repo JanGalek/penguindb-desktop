@@ -389,7 +389,7 @@ pub(super) fn page(state: &mut State, ui: &mut egui::Ui) -> bool {
     if let Some(mut editor) = state.editor.take() {
         let mut open = true;
         let mut close_requested = false;
-        egui::Window::new("Edit custom launcher")
+        super::components::dialog(&context, "Edit custom launcher")
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
@@ -440,20 +440,22 @@ pub(super) fn page(state: &mut State, ui: &mut egui::Ui) -> bool {
                     ui.colored_label(Color32::LIGHT_RED, error);
                 }
                 ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(!state.busy, egui::Button::new("Save launcher").fill(PURPLE))
-                        .clicked()
-                    {
+                match super::components::confirmation_actions(
+                    ui,
+                    egui::Button::new("Save launcher").fill(PURPLE),
+                    !state.busy,
+                ) {
+                    Some(super::components::ConfirmationAction::Confirm) => {
                         match crate::custom::validate_custom_launcher(&editor.launcher) {
                             Ok(()) => save_request = Some(editor.launcher.clone()),
                             Err(error) => editor.error = Some(error),
                         }
                     }
-                    if ui.button("Cancel").clicked() {
+                    Some(super::components::ConfirmationAction::Cancel) => {
                         close_requested = true;
                     }
-                });
+                    None => {}
+                }
             });
         if close_requested {
             open = false;
@@ -463,73 +465,41 @@ pub(super) fn page(state: &mut State, ui: &mut egui::Ui) -> bool {
             let mut game_open = true;
             let mut close_game_requested = false;
             let mut save_game = false;
-            egui::Window::new(if game.index.is_some() {
-                "Edit game"
-            } else {
-                "Add game"
-            })
+            super::components::dialog(
+                &context,
+                if game.index.is_some() {
+                    "Edit game"
+                } else {
+                    "Add game"
+                },
+            )
             .open(&mut game_open)
             .collapsible(false)
             .resizable(true)
             .default_width(520.0)
             .show(&context, |ui| {
-                super::components::form_field(
+                super::components::custom_game_fields(
                     ui,
-                    "Game ID",
-                    egui::TextEdit::singleline(&mut game.game.id),
-                );
-                super::components::form_field(
-                    ui,
-                    "Title",
-                    egui::TextEdit::singleline(&mut game.game.title),
-                );
-                super::components::form_field(
-                    ui,
-                    "Command",
-                    egui::TextEdit::multiline(&mut game.game.command)
-                        .desired_rows(3)
-                        .desired_width(f32::INFINITY),
-                );
-                super::components::form_field(
-                    ui,
-                    "Working directory",
-                    egui::TextEdit::singleline(&mut game.game.cwd),
-                );
-                super::components::form_field(
-                    ui,
-                    "Cover URL or path",
-                    egui::TextEdit::singleline(&mut game.game.cover),
-                );
-                super::components::form_field(
-                    ui,
-                    "Environment variables (KEY=VALUE, one per line)",
-                    egui::TextEdit::multiline(&mut game.env)
-                        .desired_rows(3)
-                        .desired_width(f32::INFINITY),
-                );
-                super::components::form_field(
-                    ui,
-                    "Wrapper commands (one per line)",
-                    egui::TextEdit::multiline(&mut game.wrappers)
-                        .desired_rows(2)
-                        .desired_width(f32::INFINITY),
-                );
-                super::components::form_field(
-                    ui,
-                    "Arguments",
-                    egui::TextEdit::singleline(&mut game.game.args),
+                    &mut game.game,
+                    &mut game.env,
+                    &mut game.wrappers,
                 );
                 if let Some(error) = &game.error {
                     ui.colored_label(Color32::LIGHT_RED, error);
                 }
-                ui.horizontal(|ui| {
-                    if ui.button("Save game").clicked() {
+                match super::components::confirmation_actions(
+                    ui,
+                    egui::Button::new("Save game"),
+                    true,
+                ) {
+                    Some(super::components::ConfirmationAction::Confirm) => {
                         save_game = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    Some(super::components::ConfirmationAction::Cancel) => {
                         close_game_requested = true;
                     }
-                });
+                    None => {}
+                }
             });
             if close_game_requested {
                 game_open = false;
@@ -559,29 +529,28 @@ pub(super) fn page(state: &mut State, ui: &mut egui::Ui) -> bool {
     if let Some(id) = state.pending_delete.clone() {
         let mut open = true;
         let mut close_requested = false;
-        egui::Window::new("Delete custom launcher?")
+        super::components::dialog(&context, "Delete custom launcher?")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .show(&context, |ui| {
                 ui.label("This removes the launcher and its game entries.");
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(
-                            !state.busy,
-                            egui::Button::new("Delete").fill(Color32::from_rgb(185, 28, 28)),
-                        )
-                        .clicked()
-                    {
+                match super::components::confirmation_actions(
+                    ui,
+                    egui::Button::new("Delete").fill(Color32::from_rgb(185, 28, 28)),
+                    !state.busy,
+                ) {
+                    Some(super::components::ConfirmationAction::Confirm) => {
                         state.pending_delete = None;
                         state.delete(id.clone());
                         close_requested = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    Some(super::components::ConfirmationAction::Cancel) => {
                         state.pending_delete = None;
                         close_requested = true;
                     }
-                });
+                    None => {}
+                }
             });
         if close_requested {
             open = false;

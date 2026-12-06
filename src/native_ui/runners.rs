@@ -1121,18 +1121,20 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                     )
                 });
                 ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(!state.busy, egui::Button::new("Remove runner"))
-                        .clicked()
-                    {
+                match components::confirmation_actions(
+                    ui,
+                    egui::Button::new("Remove runner"),
+                    !state.busy,
+                ) {
+                    Some(components::ConfirmationAction::Confirm) => {
                         state.remove_confirmation = None;
                         state.remove(path.clone(), &context);
                     }
-                    if ui.button("Cancel").clicked() {
+                    Some(components::ConfirmationAction::Cancel) => {
                         state.remove_confirmation = None;
                     }
-                });
+                    None => {}
+                }
             });
     }
 
@@ -1157,25 +1159,24 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                 ));
             }
             ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(
-                        !state.busy,
-                        egui::Button::new(if action.reinstall {
-                            "Reinstall runner"
-                        } else {
-                            "Verify runner"
-                        }),
-                    )
-                    .clicked()
-                {
+            match components::confirmation_actions(
+                ui,
+                egui::Button::new(if action.reinstall {
+                    "Reinstall runner"
+                } else {
+                    "Verify runner"
+                }),
+                !state.busy,
+            ) {
+                Some(components::ConfirmationAction::Confirm) => {
                     state.inspection_confirmation = None;
                     state.inspect(action.clone(), &context);
                 }
-                if ui.button("Cancel").clicked() {
+                Some(components::ConfirmationAction::Cancel) => {
                     state.inspection_confirmation = None;
                 }
-            });
+                None => {}
+            }
         });
     }
 }
@@ -1188,43 +1189,27 @@ fn latest_dialog(state: &mut State, context: &egui::Context) {
                 ui.label("Close games and launchers first. Latest will use the newest installed GE-Proton build, while keeping its Steam tool identifier unchanged.");
                 ui.label(RichText::new(format!("Folder: {target}")).color(MUTED));
                 ui.label("An independent copy is verified before replacement. The previous alias is retained as a hidden backup; copies and backups require additional disk space.");
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(!state.busy && !state.migration.busy && !state.migration.scanning && !state.migration.separating, components::primary_button("Update Latest")).clicked() {
+                match components::confirmation_actions(
+                    ui,
+                    components::primary_button("Update Latest"),
+                    !state.busy && !state.migration.busy && !state.migration.scanning && !state.migration.separating,
+                ) {
+                    Some(components::ConfirmationAction::Confirm) => {
                         state.update_latest(target.clone(), context);
                     }
-                    if ui.button("Cancel").clicked() { state.latest_confirmation = None; }
-                });
+                    Some(components::ConfirmationAction::Cancel) => state.latest_confirmation = None,
+                    None => {}
+                }
             });
     }
 }
 
 fn latest_result_dialog(state: &mut State, context: &egui::Context) {
-    let Some(result) = &state.latest_result else {
-        return;
-    };
-    let mut open = true;
-    let mut close = false;
-    components::dialog(context, "Proton-GE Latest update")
-        .open(&mut open)
-        .collapsible(false)
-        .default_width(640.0)
-        .show(context, |ui| {
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-            egui::ScrollArea::vertical()
-                .id_salt("latest-update-result")
-                .max_height((context.content_rect().height() * 0.6).min(400.0))
-                .show(ui, |ui| match result {
-                    Ok(message) => {
-                        components::status_message(ui, message, components::StatusKind::Success);
-                    }
-                    Err(error) => {
-                        components::status_message(ui, error, components::StatusKind::Error);
-                    }
-                });
-            ui.add_space(10.0);
-            close = ui.button("Close").clicked();
-        });
-    if !open || close {
+    if state
+        .latest_result
+        .as_ref()
+        .is_some_and(|result| components::result_dialog(context, "Proton-GE Latest update", result))
+    {
         state.latest_result = None;
     }
 }
