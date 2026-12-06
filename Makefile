@@ -1,7 +1,9 @@
 .PHONY: dev build test check lint clean help release desktop-entry
 
+DEV_API_BASE ?= http://127.0.0.1:8080
+
 help:
-	@echo "make dev       - run the native Rust/egui app"
+	@echo "make dev       - run against $(DEV_API_BASE)"
 	@echo "make build     - build the native Rust/egui app"
 	@echo "make test      - run Rust tests"
 	@echo "make check     - format-check, test and check the Rust app"
@@ -11,10 +13,10 @@ help:
 	@echo "make clean     - remove Rust build output"
 
 dev:
-	cargo run
+	PENGUINDB_API_BASE="$(DEV_API_BASE)" cargo run
 
 build:
-	cargo build --release
+	env -u PENGUINDB_API_BASE cargo build --release
 
 test:
 	cargo test --locked

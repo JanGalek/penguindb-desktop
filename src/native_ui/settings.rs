@@ -1159,7 +1159,9 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             }
             Err(error) => app.settings.account.backup_error = Some(error),
         }
+        app.match_jobs.invalidate_all();
         app.match_results.clear();
+        app.cover_matches.clear();
         app.reload_home();
     }
     let state = &mut app.settings;
@@ -1534,6 +1536,19 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                 }
             }
         });
+
+    ui.add_space(10.0);
+    super::components::panel().show(ui, |ui| {
+        ui.label(
+            RichText::new("Icons and licenses")
+                .strong()
+                .color(Color32::WHITE),
+        );
+        ui.label("Font Awesome Free 6.4 · SIL Open Font License 1.1");
+        ui.collapsing("Font copyright and license", |ui| {
+            ui.label(include_str!("../../assets/fonts/fontawesome-OFL.txt"));
+        });
+    });
 
     ui.add_space(10.0);
     super::components::panel()

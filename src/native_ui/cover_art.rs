@@ -14,12 +14,19 @@ const MAX_COVER_DIMENSION: u32 = 2048;
 
 struct LoadedCover {
     url: String,
-    result: Result<(ColorImage, [usize; 2]), String>,
+    result: Result<DecodedCover, String>,
+}
+
+struct DecodedCover {
+    image: ColorImage,
+    backdrop: ColorImage,
+    size: [usize; 2],
 }
 
 struct CachedTexture {
     handle: egui::TextureHandle,
     size: [usize; 2],
+    backdrop: Option<egui::TextureHandle>,
 }
 
 pub(super) struct CoverArt {
@@ -86,7 +93,11 @@ impl CoverArt {
         while let Ok(loaded) = self.rx.try_recv() {
             self.pending.remove(&loaded.url);
             match loaded.result {
-                Ok((image, size)) => {
+                Ok(DecodedCover {
+                    image,
+                    backdrop,
+                    size,
+                }) => {
                     self.failures.remove(&loaded.url);
                     self.failure_order.retain(|url| url != &loaded.url);
                     while self.textures.len() >= MAX_CACHED_TEXTURES {
@@ -101,13 +112,47 @@ impl CoverArt {
                         image,
                         egui::TextureOptions::LINEAR,
                     );
+                    let backdrop = context.load_texture(
+                        format!("cover-backdrop:{}", loaded.url),
+                        backdrop,
+                        egui::TextureOptions::LINEAR,
+                    );
                     self.texture_order.push_back(loaded.url.clone());
-                    self.textures
-                        .insert(loaded.url, CachedTexture { handle, size });
+                    self.textures.insert(
+                        loaded.url,
+                        CachedTexture {
+                            handle,
+                            size,
+                            backdrop: Some(backdrop),
+                        },
+                    );
                 }
                 Err(error) => self.remember_failure(loaded.url, error),
             }
         }
+    }
+
+    pub(super) fn backdrop_shape(
+        &self,
+        url: Option<&str>,
+        rect: egui::Rect,
+    ) -> Option<egui::Shape> {
+        let texture = self.textures.get(url?)?;
+        let backdrop = texture.backdrop.as_ref()?;
+        let aspect = texture.size[0] as f32 / texture.size[1] as f32;
+        let target = rect.width() / rect.height().max(1.0);
+        let uv_size = if aspect < target {
+            egui::vec2(1.0, aspect / target)
+        } else {
+            egui::vec2(target / aspect, 1.0)
+        };
+        Some(egui::Shape::Rect(
+            egui::epaint::RectShape::filled(rect, 20, egui::Color32::from_white_alpha(42))
+                .with_texture(
+                    backdrop.id(),
+                    egui::Rect::from_center_size(egui::pos2(0.5, 0.5), uv_size),
+                ),
+        ))
     }
 
     pub(super) fn request_many(
@@ -125,6 +170,7 @@ impl CoverArt {
             {
                 continue;
             }
+
             match validate_cover_url(&url) {
                 Ok(()) => {
                     self.pending.insert(url.clone());
@@ -372,10 +418,7 @@ fn missing_cover_image() -> ColorImage {
     image
 }
 
-async fn download_cover(
-    client: &reqwest::Client,
-    url: &str,
-) -> Result<(ColorImage, [usize; 2]), String> {
+async fn download_cover(client: &reqwest::Client, url: &str) -> Result<DecodedCover, String> {
     let response = client
         .get(url)
         .send()
@@ -404,7 +447,7 @@ async fn download_cover(
     decode_cover(bytes)
 }
 
-fn load_local_cover(path: &str) -> Result<(ColorImage, [usize; 2]), String> {
+fn load_local_cover(path: &str) -> Result<DecodedCover, String> {
     let file = std::fs::File::open(path)
         .map_err(|error| format!("Cannot open local cover image: {error}"))?;
     let mut bytes = Vec::new();
@@ -417,7 +460,7 @@ fn load_local_cover(path: &str) -> Result<(ColorImage, [usize; 2]), String> {
     decode_cover(bytes)
 }
 
-fn decode_cover(bytes: impl Into<Vec<u8>>) -> Result<(ColorImage, [usize; 2]), String> {
+fn decode_cover(bytes: impl Into<Vec<u8>>) -> Result<DecodedCover, String> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes.into()))
         .with_guessed_format()
         .map_err(|error| format!("Cannot identify cover image format: {error}"))?;
@@ -433,7 +476,16 @@ fn decode_cover(bytes: impl Into<Vec<u8>>) -> Result<(ColorImage, [usize; 2]), S
         .to_rgba8();
     let size = [decoded.width() as usize, decoded.height() as usize];
     let image = ColorImage::from_rgba_unmultiplied(size, decoded.as_raw());
-    Ok((image, size))
+    let blurred = image::imageops::blur(&image::imageops::thumbnail(&decoded, 96, 96), 8.0);
+    let backdrop = ColorImage::from_rgba_unmultiplied(
+        [blurred.width() as usize, blurred.height() as usize],
+        blurred.as_raw(),
+    );
+    Ok(DecodedCover {
+        image,
+        backdrop,
+        size,
+    })
 }
 
 fn send_failures(

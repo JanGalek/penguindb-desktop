@@ -17,6 +17,79 @@ fn pointer_input(screen: egui::Rect, position: egui::Pos2, pressed: bool) -> egu
 }
 
 #[test]
+fn dialog_close_icon_uses_a_hand_cursor_and_still_closes_on_click() {
+    fn render(
+        context: &egui::Context,
+        input: egui::RawInput,
+        open: &mut bool,
+    ) -> (egui::CursorIcon, egui::Rect, Option<egui::Pos2>) {
+        let mut rect = egui::Rect::NOTHING;
+        let output = context.run_ui(input, |_| {
+            if let Some(response) = dialog(context, "Close cursor")
+                .open(open)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(280.0)
+                .show(context, |ui| {
+                    ui.allocate_space(egui::vec2(180.0, 80.0));
+                })
+            {
+                rect = response.response.rect;
+            }
+        });
+        let close = output.shapes.iter().find_map(|shape| {
+            if let egui::Shape::LineSegment { points, .. } = &shape.shape {
+                if points[0].x != points[1].x && points[0].y != points[1].y {
+                    return Some(points[0].lerp(points[1], 0.5));
+                }
+            }
+            None
+        });
+        let cursor = output.platform_output.cursor_icon;
+        output.drop_without_applying_deltas();
+        (cursor, rect, close)
+    }
+
+    let context = egui::Context::default();
+    super::super::super::configure_style(&context);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0));
+    let mut open = true;
+    let mut rect = egui::Rect::NOTHING;
+    let mut close = None;
+    for _ in 0..3 {
+        (_, rect, close) = render(
+            &context,
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            &mut open,
+        );
+    }
+    let close = close.expect("The dialog must paint its close icon");
+    for (position, expected) in [
+        (close, egui::CursorIcon::PointingHand),
+        (rect.center(), egui::CursorIcon::Default),
+    ] {
+        let (cursor, _, _) = render(
+            &context,
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events: vec![egui::Event::PointerMoved(position)],
+                ..Default::default()
+            },
+            &mut open,
+        );
+        assert_eq!(cursor, expected);
+        assert!(open);
+    }
+    for pressed in [true, false] {
+        render(&context, pointer_input(screen, close, pressed), &mut open);
+    }
+    assert!(!open);
+}
+
+#[test]
 fn dialogs_start_centered_and_remain_draggable() {
     for size in [egui::vec2(320.0, 500.0), egui::vec2(1000.0, 700.0)] {
         let context = egui::Context::default();

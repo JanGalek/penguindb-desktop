@@ -2,6 +2,47 @@ use super::{fit_size, validate_cover_url, validate_local_cover_path};
 use eframe::egui::{self, vec2};
 
 #[test]
+fn decoded_artwork_provides_a_small_blurred_backdrop_without_another_request() {
+    let source = image::RgbaImage::from_fn(128, 192, |x, _| {
+        if x % 2 == 0 {
+            image::Rgba([255, 0, 0, 255])
+        } else {
+            image::Rgba([0, 0, 255, 255])
+        }
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(source)
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    let decoded = super::decode_cover(bytes.into_inner()).unwrap();
+    let [width, height] = decoded.backdrop.resolution();
+    assert!(width <= 96 && height <= 96);
+    let pixel = decoded.backdrop[(width / 2, height / 2)];
+    assert!(pixel.r() > 0 && pixel.r() < 255 && pixel.b() > 0 && pixel.b() < 255);
+    let context = egui::Context::default();
+    let mut covers = super::CoverArt::default();
+    covers
+        .tx
+        .send(super::LoadedCover {
+            url: "fixture".into(),
+            result: Ok(decoded),
+        })
+        .unwrap();
+    covers.poll(&context);
+    let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 300.0));
+    let egui::Shape::Rect(shape) = covers.backdrop_shape(Some("fixture"), bounds).unwrap() else {
+        panic!("Backdrop must be a rounded textured rectangle");
+    };
+    assert_eq!(shape.rect, bounds);
+    assert_eq!(
+        shape.brush.unwrap().fill_texture_id,
+        covers.textures["fixture"].backdrop.as_ref().unwrap().id()
+    );
+    assert!(covers.pending.is_empty());
+    assert!(covers.backdrop_shape(None, bounds).is_none());
+}
+
+#[test]
 fn missing_artwork_renders_a_local_gradient_and_gamepad_without_becoming_a_real_cover() {
     let context = egui::Context::default();
     let mut covers = super::CoverArt::default();
@@ -71,9 +112,14 @@ fn failed_launcher_artwork_switches_to_a_renderable_api_cover() {
         egui::TextureOptions::LINEAR,
     );
     let texture = handle.id();
-    covers
-        .textures
-        .insert(fallback.into(), super::CachedTexture { handle, size });
+    covers.textures.insert(
+        fallback.into(),
+        super::CachedTexture {
+            handle,
+            size,
+            backdrop: None,
+        },
+    );
     assert!(
         !covers.needs_fallback(Some(primary)),
         "Do not abandon a pending local image"
@@ -189,9 +235,14 @@ fn covers_animate_only_while_waiting_not_when_missing_failed_or_loaded() {
         egui::TextureOptions::LINEAR,
     );
     covers.failures.remove("fixture");
-    covers
-        .textures
-        .insert("fixture".into(), super::CachedTexture { handle, size });
+    covers.textures.insert(
+        "fixture".into(),
+        super::CachedTexture {
+            handle,
+            size,
+            backdrop: None,
+        },
+    );
     let (loaded, labels, placeholder) = draw(&mut covers, Some("fixture"), 1.8);
     assert!(loaded.is_empty());
     assert!(!labels.iter().any(|label| label == "Loading cover"));
@@ -237,9 +288,14 @@ fn card_covers_have_inset_spacing_without_distorting_loaded_images() {
                         egui::TextureOptions::LINEAR,
                     );
                     let id = handle.id();
-                    covers
-                        .textures
-                        .insert("fixture".into(), super::CachedTexture { handle, size });
+                    covers.textures.insert(
+                        "fixture".into(),
+                        super::CachedTexture {
+                            handle,
+                            size,
+                            backdrop: None,
+                        },
+                    );
                     id
                 });
                 let mut card_rect = egui::Rect::NOTHING;

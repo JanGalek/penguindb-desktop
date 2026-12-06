@@ -4,10 +4,12 @@ use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
+mod bulk_match;
 mod components;
 mod cover_art;
 mod custom_launchers;
 mod game_detail;
+mod game_suggestion;
 mod games;
 mod install;
 mod performance;
@@ -16,10 +18,11 @@ mod runners;
 mod settings;
 mod shell;
 mod system;
+mod window_chrome;
 
 use components::{rating_badge, GameCard};
 
-const API_BASE: &str = "https://penguindb.jangalek.dev";
+const API_BASE: &str = crate::api::BASE_URL;
 const BACKGROUND: Color32 = Color32::from_rgb(16, 17, 24);
 const PANEL: Color32 = Color32::from_rgb(24, 25, 35);
 const SURFACE: Color32 = Color32::from_rgb(29, 30, 42);
@@ -28,7 +31,7 @@ const SIDEBAR: Color32 = Color32::from_rgb(19, 20, 29);
 const PURPLE: Color32 = Color32::from_rgb(159, 133, 255);
 const ACCENT_SURFACE: Color32 = Color32::from_rgb(44, 37, 66);
 const TEXT: Color32 = Color32::from_rgb(237, 239, 248);
-const MUTED: Color32 = Color32::from_rgb(151, 157, 179);
+const MUTED: Color32 = Color32::from_rgb(176, 183, 200);
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 enum Page {
@@ -92,13 +95,23 @@ struct LaunchRequest {
 }
 
 enum MatchTask {
-    Automatic(String, Result<Option<crate::matching::MatchedGame>, String>),
+    Automatic(
+        String,
+        u64,
+        LaunchRequest,
+        Result<Option<crate::matching::MatchedGame>, String>,
+    ),
     Cover(
         String,
         u64,
         Result<Option<crate::matching::MatchedGame>, String>,
     ),
-    Search(String, Result<Vec<crate::matching::MatchedGame>, String>),
+    Search(
+        String,
+        u64,
+        String,
+        Result<crate::matching::TitleCheck, String>,
+    ),
 }
 
 struct MatchDialog {
@@ -110,6 +123,10 @@ struct MatchDialog {
     results: Vec<crate::matching::MatchedGame>,
     searching: bool,
     error: Option<String>,
+    nonsteam: bool,
+    request: u64,
+    checked_query: Option<String>,
+    check: Option<crate::matching::TitleCheck>,
 }
 
 pub struct NativeApp {
@@ -136,13 +153,18 @@ pub struct NativeApp {
     manual_links: crate::matching::ManualLinks,
     matching_error: Option<String>,
     match_results: HashMap<String, MatchState>,
+    match_jobs: bulk_match::MatchJobs,
+    bulk_match: bulk_match::State,
     cover_matches: HashMap<String, CoverMatch>,
     next_cover_request: u64,
     match_tx: Sender<MatchTask>,
     match_rx: Receiver<MatchTask>,
     match_dialog: Option<MatchDialog>,
+    next_match_search: u64,
+    game_suggestion: game_suggestion::State,
     cover_art: cover_art::CoverArt,
     logo: egui::TextureHandle,
+    window_title: String,
     games: games::State,
     game_detail: game_detail::State,
     install: install::State,
@@ -205,13 +227,18 @@ impl NativeApp {
             manual_links,
             matching_error,
             match_results: HashMap::new(),
+            match_jobs: bulk_match::MatchJobs::default(),
+            bulk_match: bulk_match::State::default(),
             cover_matches: HashMap::new(),
             next_cover_request: 0,
             match_tx,
             match_rx,
             match_dialog: None,
+            next_match_search: 0,
+            game_suggestion: game_suggestion::State::default(),
             cover_art: cover_art::CoverArt::default(),
             logo,
+            window_title: "PenguinDB".into(),
             games: games::State::default(),
             game_detail: game_detail::State::default(),
             install: install::State::default(),
@@ -314,7 +341,7 @@ impl NativeApp {
         cover_only: bool,
     ) {
         let key = format!("{launcher}:{id}");
-        let cover_request = if cover_only {
+        let request = if cover_only {
             self.next_cover_request += 1;
             self.cover_matches.insert(
                 key.clone(),
@@ -323,13 +350,18 @@ impl NativeApp {
                     state: MatchState::Loading,
                 },
             );
-            Some(self.next_cover_request)
+            self.next_cover_request
         } else {
             if matches!(self.match_results.get(&key), Some(MatchState::Loading)) {
                 return;
             }
+            let Some(request) = self.match_jobs.begin(&key) else {
+                self.matching_error =
+                    Some("Matching is busy. Wait for the current requests to finish.".into());
+                return;
+            };
             self.match_results.insert(key.clone(), MatchState::Loading);
-            None
+            request
         };
         context.request_repaint();
         let manual = self.manual_links.get(&launcher, &id).map(<[_]>::to_vec);
@@ -345,16 +377,34 @@ impl NativeApp {
                         &launcher, &id, &title, nonsteam, manual,
                     ))
                 });
-            let task = match cover_request {
-                Some(request) => MatchTask::Cover(key, request, result),
-                None => MatchTask::Automatic(key, result),
+            let task = if cover_only {
+                MatchTask::Cover(key, request, result)
+            } else {
+                MatchTask::Automatic(
+                    key,
+                    request,
+                    LaunchRequest {
+                        launcher,
+                        id,
+                        title,
+                        nonsteam,
+                    },
+                    result,
+                )
             };
             let _ = sender.send(task);
             context.request_repaint();
         });
     }
 
-    fn open_match_dialog(&mut self, launcher: String, id: String, title: String) {
+    fn open_match_dialog(
+        &mut self,
+        launcher: String,
+        id: String,
+        title: String,
+        nonsteam: bool,
+        context: &egui::Context,
+    ) {
         let key = format!("{launcher}:{id}");
         let query = self
             .manual_links
@@ -363,19 +413,37 @@ impl NativeApp {
             .map(|link| link.title.clone())
             .filter(|query| !query.is_empty())
             .unwrap_or_else(|| title.clone());
+        self.next_match_search += 1;
+        let request = self.next_match_search;
+        let search = query.trim().to_string();
         self.match_dialog = Some(MatchDialog {
-            key,
+            key: key.clone(),
             launcher,
             id,
             title,
             query,
             results: Vec::new(),
-            searching: false,
+            searching: !search.is_empty(),
             error: None,
+            nonsteam,
+            request,
+            checked_query: None,
+            check: None,
         });
+        if !search.is_empty() {
+            self.start_match_search(key, request, search, context);
+        }
+        context.request_repaint();
     }
 
-    fn start_match_search(&mut self, key: String, query: String, context: &egui::Context) {
+    fn start_match_search(
+        &mut self,
+        key: String,
+        request: u64,
+        query: String,
+        context: &egui::Context,
+    ) {
+        context.request_repaint();
         let sender = self.match_tx.clone();
         let context = context.clone();
         thread::spawn(move || {
@@ -383,16 +451,34 @@ impl NativeApp {
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())
-                .and_then(|runtime| runtime.block_on(crate::matching::search_games(&query, 10)));
-            let _ = sender.send(MatchTask::Search(key, result));
+                .and_then(|runtime| runtime.block_on(crate::matching::check_title(&query)));
+            let _ = sender.send(MatchTask::Search(key, request, query, result));
             context.request_repaint();
         });
     }
 
-    fn poll_matches(&mut self) {
+    fn poll_matches(&mut self, context: &egui::Context) {
         while let Ok(task) = self.match_rx.try_recv() {
             match task {
-                MatchTask::Automatic(key, result) => {
+                MatchTask::Automatic(key, request, game, result) => {
+                    let accepted = self.match_jobs.finish(&key, request);
+                    let batch = self.bulk_match.finish(request, &result, accepted);
+                    if !accepted {
+                        continue;
+                    }
+                    if matches!(&result, Ok(None))
+                        && !batch
+                        && self.match_dialog.is_none()
+                        && !self.game_suggestion.is_open()
+                    {
+                        self.open_match_dialog(
+                            game.launcher,
+                            game.id,
+                            game.title,
+                            game.nonsteam,
+                            context,
+                        );
+                    }
                     self.match_results.insert(
                         key,
                         match result {
@@ -404,12 +490,22 @@ impl NativeApp {
                 MatchTask::Cover(key, request, result) => {
                     finish_cover_lookup(&mut self.cover_matches, &key, request, result);
                 }
-                MatchTask::Search(key, result) => {
-                    if let Some(dialog) = self.match_dialog.as_mut().filter(|d| d.key == key) {
+                MatchTask::Search(key, request, query, result) => {
+                    if let Some(dialog) = self
+                        .match_dialog
+                        .as_mut()
+                        .filter(|d| d.key == key && d.request == request)
+                    {
                         dialog.searching = false;
                         match result {
-                            Ok(games) => {
-                                dialog.results = games;
+                            Ok(check) => {
+                                dialog.results = check
+                                    .games
+                                    .iter()
+                                    .map(|candidate| candidate.game.clone())
+                                    .collect();
+                                dialog.checked_query = Some(query);
+                                dialog.check = Some(check);
                                 dialog.error = None;
                             }
                             Err(error) => dialog.error = Some(error),
@@ -438,6 +534,7 @@ impl NativeApp {
         let mut selected_game = None;
         let mut removed_link = None;
         let mut unlink = false;
+        let mut suggest = false;
         let can_unlink = self
             .manual_links
             .get(&dialog.launcher, &dialog.id)
@@ -470,11 +567,20 @@ impl NativeApp {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut dialog.query)
-                            .hint_text("Search PenguinDB games…")
-                            .desired_width(330.0),
-                    );
+                    let edited = ui
+                        .add_enabled(
+                            !dialog.searching,
+                            egui::TextEdit::singleline(&mut dialog.query)
+                                .char_limit(150)
+                                .hint_text("Search PenguinDB games…")
+                                .desired_width(330.0),
+                        )
+                        .changed();
+                    if edited {
+                        dialog.results.clear();
+                        dialog.check = None;
+                        dialog.checked_query = None;
+                    }
                     if ui
                         .add_enabled(
                             !dialog.query.trim().is_empty() && !dialog.searching,
@@ -537,8 +643,32 @@ impl NativeApp {
                     });
                 if !dialog.searching && dialog.error.is_none() && dialog.results.is_empty() {
                     ui.label(
-                        RichText::new("No results yet. Search for a game to link it.").color(MUTED),
+                        RichText::new(if dialog.checked_query.is_some() {
+                            "No database games found for this title."
+                        } else {
+                            "Search for a game to link it."
+                        })
+                        .color(MUTED),
                     );
+                }
+                if !dialog.searching
+                    && dialog.error.is_none()
+                    && dialog.checked_query.as_deref() == Some(dialog.query.trim())
+                {
+                    if let Some(check) = &dialog.check {
+                        if check.can_suggest {
+                            ui.label(
+                                "None of these is your game? Suggest a missing game for review.",
+                            );
+                            if ui.button("Suggest game").clicked() {
+                                suggest = true;
+                            }
+                        } else {
+                            ui.label(
+                                "An exact or alternative title already exists. Link it above.",
+                            );
+                        }
+                    }
                 }
                 ui.add_space(6.0);
                 if ui
@@ -551,9 +681,24 @@ impl NativeApp {
 
         if !open {
             self.match_dialog = None;
+            context.request_repaint();
+            return;
+        }
+        if suggest {
+            if let Some(check) = dialog.check.take() {
+                self.game_suggestion.open(
+                    dialog.launcher,
+                    dialog.id,
+                    dialog.query.trim().to_string(),
+                    dialog.nonsteam,
+                    check,
+                    context,
+                );
+            }
             return;
         }
         if let Some((game, add)) = selected_game {
+            self.match_jobs.invalidate(&dialog.key);
             self.cover_matches.remove(&dialog.key);
             if add {
                 self.manual_links.add(&dialog.launcher, &dialog.id, &game);
@@ -567,6 +712,7 @@ impl NativeApp {
             return;
         }
         if let Some(slug) = removed_link {
+            self.match_jobs.invalidate(&dialog.key);
             self.cover_matches.remove(&dialog.key);
             self.manual_links
                 .remove_one(&dialog.launcher, &dialog.id, &slug);
@@ -575,6 +721,7 @@ impl NativeApp {
             return;
         }
         if unlink {
+            self.match_jobs.invalidate(&dialog.key);
             self.cover_matches.remove(&dialog.key);
             self.manual_links.remove(&dialog.launcher, &dialog.id);
             self.match_results.remove(&dialog.key);
@@ -582,10 +729,15 @@ impl NativeApp {
             return;
         }
         if let Some((key, query)) = search_query {
+            self.next_match_search += 1;
+            let request = self.next_match_search;
+            dialog.request = request;
             dialog.searching = true;
             dialog.error = None;
+            dialog.check = None;
+            dialog.checked_query = None;
             self.match_dialog = Some(dialog);
-            self.start_match_search(key, query, context);
+            self.start_match_search(key, request, query, context);
         } else {
             self.match_dialog = Some(dialog);
         }
@@ -835,7 +987,7 @@ impl NativeApp {
 
         ui.add_space(24.0);
         components::page_header(ui, "Discover", "Popular games from the community.", |ui| {
-            if ui.small_button("View catalogue").clicked() {
+            if ui.button("View catalogue").clicked() {
                 self.page = Page::Games;
             }
         });
@@ -931,11 +1083,24 @@ impl NativeApp {
             "Launchers",
             "Game libraries found on this computer.",
             |ui| {
+                if ui
+                    .add_enabled(
+                        self.home
+                            .as_ref()
+                            .is_some_and(|home| home.launchers.is_ok()),
+                        egui::Button::new("Auto-match games"),
+                    )
+                    .clicked()
+                {
+                    self.bulk_match.dialog_open = true;
+                    self.refresh_bulk_preview();
+                }
                 if ui.button("Rescan").clicked() {
                     self.reload_home();
                 }
             },
         );
+        self.bulk_match_status(ui);
         if let Some(title) = &self.launch_busy {
             components::loading_message(
                 ui,
@@ -1084,6 +1249,7 @@ impl NativeApp {
         let mut manual_match_request = None;
         let mut unlink_match_request = None;
         let mut open_matched_game: Option<(String, String, String, bool)> = None;
+        let mut open_details: Option<(String, String, String, bool)> = None;
         let mut profiles_changed = false;
         if games.is_empty() {
             ui.add_space(12.0);
@@ -1168,12 +1334,15 @@ impl NativeApp {
                     } else {
                         None
                     };
-                    components::LibraryCard {
+                    let detail_slug =
+                        library_detail_slug(manual_link, match_state.as_ref(), cover_state);
+                    let card = components::LibraryCard {
                         title: &game_title,
                         game_id: &game.id,
                         cover,
                         loading_cover,
                         cover_error,
+                        details_enabled: detail_slug.is_some(),
                     }
                     .show(ui, &mut self.cover_art, card_width, |ui| {
                         ui.horizontal_wrapped(|ui| {
@@ -1293,7 +1462,7 @@ impl NativeApp {
                                         if let Some(rating) = &matched.rating {
                                             rating_badge(ui, rating);
                                         }
-                                        if ui.small_button("Reports").clicked() {
+                                        if ui.button("Reports").clicked() {
                                             open_matched_game = Some((
                                                 matched.slug.clone(),
                                                 launcher.kind.clone(),
@@ -1331,7 +1500,7 @@ impl NativeApp {
                                                 .size(11.0)
                                                 .color(PURPLE),
                                             );
-                                            if ui.small_button("Reports").clicked() {
+                                            if ui.button("Reports").clicked() {
                                                 open_matched_game = Some((
                                                     link.slug.clone(),
                                                     launcher.kind.clone(),
@@ -1350,7 +1519,8 @@ impl NativeApp {
                                 }
                                 if ui
                                     .add_enabled(
-                                        !matches!(match_state.as_ref(), Some(MatchState::Loading)),
+                                        !matches!(match_state.as_ref(), Some(MatchState::Loading))
+                                            && self.match_jobs.available() > 0,
                                         egui::Button::new("Match"),
                                     )
                                     .clicked()
@@ -1373,6 +1543,7 @@ impl NativeApp {
                                         launcher.kind.clone(),
                                         game.id.clone(),
                                         game_title.clone(),
+                                        game.nonsteam,
                                     ));
                                 }
                                 if ui
@@ -1395,6 +1566,16 @@ impl NativeApp {
                             });
                         }
                     });
+                    if card.response.clicked() {
+                        if let Some(slug) = detail_slug {
+                            open_details = Some((
+                                slug.to_string(),
+                                launcher.kind.clone(),
+                                game.id.clone(),
+                                game.installed,
+                            ));
+                        }
+                    }
                 },
             );
             if games.len() > self.launcher_limit
@@ -1409,13 +1590,14 @@ impl NativeApp {
             self.persist_profiles();
         }
         if let Some((launcher, id, key)) = unlink_match_request {
+            self.match_jobs.invalidate(&key);
             self.cover_matches.remove(&key);
             self.manual_links.remove(&launcher, &id);
             self.match_results.remove(&key);
             self.save_manual_links();
         }
-        if let Some((launcher, id, title)) = manual_match_request {
-            self.open_match_dialog(launcher, id, title);
+        if let Some((launcher, id, title, nonsteam)) = manual_match_request {
+            self.open_match_dialog(launcher, id, title, nonsteam, &context);
         }
         if let Some((launcher, id, title, nonsteam)) = automatic_match_request {
             self.request_match(launcher, id, title, nonsteam, &context, false);
@@ -1432,30 +1614,40 @@ impl NativeApp {
         if let Some((kind, id, title, profile)) = profile_apply_request {
             self.request_profile_apply(kind, id, title, profile, &context);
         }
-        if let Some((slug, launcher, id, installed)) = open_matched_game {
+        if let Some((slug, launcher, id, installed)) = open_details {
             self.game_detail
                 .open_from_launcher(slug, launcher, id, installed, &context);
+            self.page = Page::GameDetail;
+        } else if let Some((slug, launcher, id, installed)) = open_matched_game {
+            self.game_detail
+                .open_from_launcher(slug, launcher, id, installed, &context);
+            self.game_detail.show_reports();
             self.page = Page::GameDetail;
         }
     }
 }
 
 impl eframe::App for NativeApp {
+    fn raw_input_hook(&mut self, context: &egui::Context, input: &mut egui::RawInput) {
+        preserve_zoom_wheel_speed(context, input);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let context = ui.ctx().clone();
         self.poll_home(&context);
         self.cover_art.poll(&context);
         self.poll_launch();
         self.poll_profile_apply();
-        self.poll_matches();
+        self.poll_matches(&context);
+        self.advance_bulk_matches(&context);
         if self.runners.poll() {
             self.settings.sync_runners_after_change(&context);
         }
+        window_chrome::show(ui, &self.window_title, &self.logo);
         egui::CentralPanel::default()
             .frame(Frame::new().fill(BACKGROUND))
             .show(ui, |ui| {
-                let logo = self.logo.clone();
-                shell::workspace(ui, self.page, &logo, |ui, page| {
+                shell::workspace(ui, self.page, |ui, page| {
                     self.page = page;
                     match page {
                         Page::Home => self.home_page(ui),
@@ -1482,6 +1674,28 @@ impl eframe::App for NativeApp {
             });
         self.launch_dialog(&context);
         self.matching_dialog(&context);
+        self.bulk_match_dialog(&context);
+        if let Some(action) = self.game_suggestion.render(&context) {
+            match action {
+                game_suggestion::Action::Settings => self.page = Page::Settings,
+                game_suggestion::Action::Link(launcher, id, game) => {
+                    let key = format!("{launcher}:{id}");
+                    self.match_jobs.invalidate(&key);
+                    self.cover_matches.remove(&key);
+                    self.manual_links.set(&launcher, &id, &game);
+                    self.match_results
+                        .insert(key, MatchState::Ready(Some(game)));
+                    self.save_manual_links();
+                }
+            }
+        }
+        let title = window_chrome::title(self.page, self.game_detail.title());
+        if self.window_title != title {
+            self.window_title = title;
+            context.send_viewport_cmd(egui::ViewportCommand::Title(self.window_title.clone()));
+            context.request_repaint();
+        }
+        window_chrome::resize_edges(&context);
         runners::migration_dialog(&mut self.runners, &context);
         if let Some(error) = self.runners.sharing_error.clone() {
             components::dialog(&context, "Runner sharing preferences")
@@ -1691,8 +1905,59 @@ fn paint_page_icon(painter: &egui::Painter, rect: egui::Rect, page: Page, color:
     }
 }
 
+fn preserve_zoom_wheel_speed(context: &egui::Context, input: &mut egui::RawInput) {
+    let (zoom_modifier, line_speed) = context.options(|options| {
+        (
+            options.input_options.zoom_modifier,
+            options.input_options.line_scroll_speed,
+        )
+    });
+    for event in &mut input.events {
+        if let egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta,
+            modifiers,
+            ..
+        } = event
+        {
+            if modifiers.matches_any(zoom_modifier) {
+                // Faster navigation scrolling must not also accelerate Ctrl/Cmd-wheel zoom.
+                *delta *= egui::InputOptions::default().line_scroll_speed / line_speed;
+            }
+        }
+    }
+}
+
+struct ButtonCursor;
+
+impl egui::plugin::Plugin for ButtonCursor {
+    fn debug_name(&self) -> &'static str {
+        "Button hover cursor"
+    }
+
+    fn on_end_pass(&mut self, ui: &mut egui::Ui) {
+        let context = ui.ctx();
+        // Custom click-only controls, including egui's dialog X, bypass Button styling.
+        if context.output(|output| output.cursor_icon != egui::CursorIcon::Default) {
+            return;
+        }
+        let hovered = context.interaction_snapshot(|snapshot| snapshot.hovered.clone());
+        if hovered
+            .into_iter()
+            .filter_map(|id| context.read_response(id))
+            .any(|response| response.sense == egui::Sense::click() && response.hovered())
+        {
+            context.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+    }
+}
+
 fn configure_style(context: &egui::Context) {
+    context.add_plugin(ButtonCursor);
+    components::configure_fonts(context);
+    context.options_mut(|options| options.input_options.line_scroll_speed = 80.0);
     let mut visuals = egui::Visuals::dark();
+    visuals.interact_cursor = Some(egui::CursorIcon::PointingHand);
     visuals.override_text_color = Some(TEXT);
     visuals.widgets.noninteractive.bg_fill = BACKGROUND;
     visuals.widgets.noninteractive.weak_bg_fill = PANEL;
@@ -1719,9 +1984,10 @@ fn configure_style(context: &egui::Context) {
     visuals.selection.stroke = Stroke::new(1.0, TEXT);
     context.set_visuals(visuals);
     context.style_mut_of(egui::Theme::Dark, |style| {
-        style.spacing.item_spacing = egui::vec2(10.0, 6.0);
+        style.spacing.item_spacing = egui::vec2(10.0, 8.0);
+        style.spacing.extra_text_line_spacing = 2.0;
         style.spacing.button_padding = egui::vec2(14.0, 9.0);
-        style.spacing.interact_size.y = 36.0;
+        style.spacing.interact_size.y = 40.0;
         style.spacing.window_margin = Margin::same(22);
         for (text_style, size) in [
             (egui::TextStyle::Heading, 30.0),
@@ -2026,6 +2292,19 @@ fn finish_cover_lookup(
             Err(error) => MatchState::Error(error),
         };
     }
+}
+
+fn library_detail_slug<'a>(
+    link: Option<&'a crate::matching::ManualLink>,
+    matched: Option<&'a MatchState>,
+    cover: Option<&'a MatchState>,
+) -> Option<&'a str> {
+    link.map(|link| link.slug.as_str()).or_else(|| {
+        [matched, cover].into_iter().find_map(|state| match state {
+            Some(MatchState::Ready(Some(game))) => Some(game.slug.as_str()),
+            _ => None,
+        })
+    })
 }
 
 fn lookup_cover<'a>(

@@ -8,7 +8,9 @@ make build     # build the native binary
 make check     # format-check, test and check the native app
 ```
 
-Native Linux builds need Rust plus development packages for DBus, OpenGL, Wayland and X11. The server address is set in Settings (default `https://penguindb.jangalek.dev`); API calls go through the shared Rust client (`src/api.rs`).
+Native Linux builds need Rust plus development packages for DBus, OpenGL, Wayland and X11. `make dev` uses the local website at `http://127.0.0.1:8080`, including matching, authentication and submissions. Override it with `make dev DEV_API_BASE=http://127.0.0.1:8081`. The address is selected at compile time via `PENGUINDB_API_BASE`; plain `cargo run` defaults to production when that variable is absent. `make build` explicitly builds for production (`https://penguindb.jangalek.dev`). API calls go through the shared Rust client (`src/api.rs`).
+
+Development servers have separate system-keyring token accounts, so local sign-in/sign-out cannot read, replace or delete the existing production token. Public API cache entries are also keyed by server address. Native profiles, launcher configuration and other local preferences remain shared; development mode is not a sandbox for launcher actions.
 
 ## Tests
 
@@ -24,9 +26,29 @@ The ignored checks read local launcher libraries, hardware and Steam configurati
 
 ## Native Rust UI
 
-The clean-gaming design uses charcoal surfaces, violet accents, consistent typography and shared controls throughout the app. Navigation is grouped into Library, Play & Tools and Workspace; below 1100 points it becomes an icon rail with tooltips, leaving more room for the content. The contextual toolbar's **Find a game** opens the catalogue. Each page has its own scroll position. Content is centered up to 1600 points, with Install and Settings forms limited to 1040. Home uses responsive metrics, a library/catalogue hero and fully clickable shortcut cards. Game details have a larger artwork header, and runner releases use separated cards with the newest release highlighted.
+The clean-gaming design uses charcoal surfaces, violet accents, consistent typography and shared controls throughout the app. Navigation is grouped into Library, Play & Tools and Workspace; below 1100 points it becomes an icon rail with tooltips, leaving more room for the content. The contextual toolbar's **Find a game** opens the catalogue and shows a pointing-hand cursor on hover. Each page has its own scroll position. Content is centered up to 1600 points, with Install and Settings forms limited to 1040. Home uses responsive metrics, a library/catalogue hero and fully clickable shortcut cards. Game details have a larger artwork header, and runner releases use separated cards with the newest release highlighted.
 
-Environment profiles stack the selector above the editor below 960 available points, and editor fields switch to one column below 620 points. Values, assignments, persistence and action permissions remain page-owned. Column panels explicitly stack controls even inside horizontal layouts. Dialogs retain their centered, draggable behavior; the initial runner offer is compact, while the migration wizard keeps its larger scrollable workspace. Shared panels, buttons, inputs, tabs and cards use the same design system, including the hardware and account sections.
+Enabled buttons and click-only controls share a pointing-hand hover cursor, including back buttons, selectors, dialog close icons and custom titlebar controls. Button styling supplies the normal cursor; a shared egui plugin covers custom controls that bypass it. Disabled controls do not show a hand, and text editing, dragging, resizing and explicitly chosen cursors keep their own behavior.
+
+Text retains egui's original font families and sizes. Readability comes from brighter muted labels, panel separation and explicit line spacing in the Auto-match dialog rather than replacing the text font. Platform and hardware icons use the same Font Awesome Free 6.4 fonts as the website, registered as separate icon-only families. Their SIL OFL 1.1 copyright/license is included in `assets/fonts/fontawesome-OFL.txt` and available in Settings. Mouse-wheel line input moves 80 logical points per line (twice egui's native default); pixel-based trackpad movement remains unchanged, and nested scroll areas retain their normal input handling.
+
+Ctrl/Cmd-wheel zoom retains egui's default sensitivity for both line-based wheels and pixel-based trackpads; only navigation scrolling is accelerated.
+
+Environment profiles stack the selector above the editor below 960 available points, and editor fields switch to one column below 620 points. Values, assignments, persistence and action permissions remain page-owned. Column panels explicitly stack controls even inside horizontal layouts. Dialogs retain their centered, draggable behavior and show a pointing-hand cursor over the close icon; the initial runner offer is compact, while the migration wizard keeps its larger scrollable workspace. Shared panels, buttons, inputs, tabs and cards use the same design system, including the hardware and account sections.
+
+The custom titlebar uses the app's theme and shows the current page or loaded game title, including in the OS taskbar. The app logo appears only in the titlebar, not again in the sidebar. Drag its heading to move the window; double-click to maximize or restore. Minimize, maximize/restore and close controls use native viewport commands, and edge/corner resizing remains available when not maximized or fullscreen.
+
+Game details separate **Overview**, **Requirements**, **Reports** and **Related & media** into responsive tabs. Launcher-card artwork and titles open the overview when a manual link, explicit match or cover-only API lookup provides a PenguinDB game; otherwise use **Match** or **Link manually** first. Footer actions remain independent, and **Reports** opens the reports tab directly. Runner recommendations, report submission and **Try this** profile import retain the originating launcher/game.
+
+The compatibility-report dialog separates setup, experience, detected system details, and rating/notes into panels. Field labels sit above full-width controls; launcher and runner fields share a row only when space permits. Installed runners use larger buttons in their own scrollable list. Detected system fields can be expanded for review, and the submit action stays outside the form's scrolling content. Recommended runners use a Font Awesome star instead of relying on text-font symbol coverage; submitted runner names and versions are unchanged.
+
+The detail header follows the website's rounded dark/violet hero: up to 208-point portrait artwork and a 48-point title, icon-labelled developer/publisher/engine metadata, genre/platform chips, launcher IDs and a separate glass-style compatibility card with the overall-score ring, report count, anti-cheat status and ProtonDB data. A small blurred backdrop is decoded from the same cover in the background worker, without another image request; missing artwork retains the gradient fallback. On wide screens the compatibility card sits beside the title; narrower layouts place it below the artwork and metadata. Missing scores remain explicitly unrated. Description and game facts form two columns when there is room and stack on compact windows. Reports use rating-colored panels, metadata chips and a separated launch-options block. Native tabs and report/runner actions remain unchanged.
+
+**Auto-match games** opens a scope chooser for the entire selected launcher library, its current filters, or all detected game libraries. The intro, scope/count panel and footer note are visually separated, with explicit paragraph line heights; compact windows can scroll the dialog. Whole-library scopes include uninstalled games and ignore filters; Bottles environments are excluded. Duplicate launcher/game keys, manual links, successful matches and already-running matches are skipped. Up to four explicit matching requests run concurrently; progress, missing exact matches and individual API failures remain visible. Closing the dialog or changing pages does not stop the batch. **Stop after current requests** cancels queued work and retains results from requests already running. Another run can retry misses and errors. Automatic matches are session-only; manual links remain persisted. Results from obsolete requests cannot overwrite changed links or restored account backups.
+
+When Steam-ID lookup misses, matching checks the title using the website's suggestion rules, including alternative names and release tags. Only a single exact candidate is linked automatically; similar or ambiguous games require manual selection. **Link manually** checks the prefilled title immediately, and a single unsuccessful **Match** opens this dialog. Bulk misses never open dialogs or submit suggestions automatically.
+
+After checking the title, **Suggest game** opens a native form with an optional game link and note. Link a candidate instead, or explicitly confirm that similar results describe a different game. Sending requires sign-in; the server rechecks duplicates and applies the web form's moderation queue and pending limits. This workflow requires the server's new `GET /api/v1/game-requests` and `POST /api/v1/game-requests` endpoints to be deployed.
 
 The shell has no continuous idle repaint or decorative animation; background work and pending spinners still request updates. A deterministic UI test verifies idle repaint scheduling, and a network-free 90-card library fixture reports warmed-up CPU layout plus tessellation timings (not GPU or API latency):
 
@@ -38,7 +60,7 @@ The native egui app is the desktop application and the target of official Linux 
 
 On a matched launcher's game detail, **Try this** imports a report's launch options as a native environment profile and assigns it to that game. Review the new profile in Environment before applying it.
 
-Public game, report and runner API responses are cached on disk for one hour, with expired data available when the API is offline. Clear the cache in Settings; authenticated account requests are never cached.
+Public game, report and runner API responses are cached on disk for one hour, with expired data available when the API is offline. Title checks for suggestions are always live and are never served from this cache. Clear the cache in Settings; authenticated account requests are never cached.
 
 Runners shows releases for the selected source and installation folder, including available changelogs and actions for matched installed versions. The installed-only filter applies to that folder; expand “Manage all installed runners and folders” to manage other or unmatched installations. More releases can be loaded in batches.
 
@@ -93,6 +115,19 @@ For matched installed versions in the selected folder, Verify downloads the avai
 The Gaming tools wizard groups GameMode, MangoHud, Gamescope, Goverlay, vkBasalt, nvtop, CoreCtrl, LACT, Protontricks and OBS VkCapture by purpose under Gaming, Monitoring & GPU, and Other tabs. Selections persist across tabs and are shown together for review. It uses the Fedora, Debian/Ubuntu or Arch-family package manager (including CachyOS) after confirmation and polkit authentication (`pkexec`). Package availability depends on the distribution and enabled repositories. For example, Fedora's LACT package requires its COPR repository or a manually installed upstream RPM, while OBS VkCapture may require manual installation. The wizard does not add repositories. Immutable and unsupported systems require manual installation. This manages host packages only; Flatpak launchers, Flatpak OBS and 32-bit games may need additional setup. LACT needs its service configured separately; GPU tuning with LACT or CoreCtrl can cause instability. GameMode, MangoHud, Gamescope and OBS Game Capture can be enabled in an Environment profile; vkBasalt needs separate configuration.
 
 The wizard can reinstall packages and check for updates. Fedora checks refresh repository metadata; Debian/Ubuntu and Arch-family (including CachyOS) checks use existing package metadata, which may be stale. On Debian/Ubuntu, refresh it with the system package manager. On Arch-family systems, refresh package databases only as part of a full system upgrade outside PenguinDB to avoid partial upgrades; reinstalling is blocked when the local databases show an update or the package is outside configured repositories. The wizard does not manage AUR packages or add repositories.
+
+## Security checks before publishing
+
+The Security workflow scans all available branch/tag history with the existing redacted `scripts/check-secrets.sh` and audits `Cargo.lock` against RustSec advisories on pushes, pull requests, weekly schedules and manual runs. It has read-only repository permissions and immutable action references. Dependabot proposes weekly Cargo and GitHub Actions updates; updates are not merged automatically.
+
+Run the same dependency check locally:
+
+```bash
+cargo install cargo-audit --locked --version 0.23.0
+cargo audit --file Cargo.lock
+```
+
+Before changing repository visibility, run these checks successfully while the repository is still private. Fetch all branches/tags and use a non-shallow clone for a local history scan (`bash scripts/check-secrets.sh`, with Gitleaks 8.30.1 installed). This only covers locally available history, not deleted/unfetched remote refs or uncommitted files. Rotate any genuine exposed credentials even if they have since been removed. Enable GitHub secret scanning, push protection and private vulnerability reporting where available; adding the workflow does not enable these repository settings or change visibility.
 
 ## Releases and updates
 

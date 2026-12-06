@@ -1,5 +1,34 @@
 use super::*;
 
+#[test]
+fn web_title_classification_matches_aliases_but_never_guesses_similar_or_ambiguous_games() {
+    let check = |games| {
+        serde_json::from_value::<TitleCheck>(serde_json::json!({
+            "games": games, "canSuggest": false, "requiresConfirmation": false
+        }))
+        .unwrap()
+    };
+    let alias =
+        serde_json::json!({"slug":"canonical","title":"Different canonical title","exact":true});
+    assert_eq!(
+        check(serde_json::json!([alias.clone()]))
+            .exact_match()
+            .unwrap()
+            .slug,
+        "canonical"
+    );
+    assert!(
+        check(serde_json::json!([{"slug":"similar","title":"Similar title","exact":false}]))
+            .exact_match()
+            .is_none()
+    );
+    assert!(check(
+        serde_json::json!([alias, {"slug":"another","title":"Another edition","exact":true}])
+    )
+    .exact_match()
+    .is_none());
+}
+
 fn game(title: &str) -> MatchedGame {
     MatchedGame {
         slug: title.to_lowercase().replace(' ', "-"),
@@ -35,29 +64,6 @@ fn adds_and_removes_individual_manual_links() {
     assert_eq!(links.get("steam", "1").unwrap().len(), 2);
     assert!(links.remove_one("steam", "1", "one"));
     assert_eq!(links.get("steam", "1").unwrap()[0].slug, "two");
-}
-
-#[test]
-fn exact_title_matching_normalizes_punctuation_and_trademarks() {
-    let candidates = [game("Baldur’s Gate® 3"), game("Battle.net")];
-    assert_eq!(
-        candidates
-            .iter()
-            .find(
-                |candidate| normalize_title(&candidate.title) == normalize_title("Baldur's Gate 3")
-            )
-            .map(|candidate| candidate.slug.as_str()),
-        Some("baldur’s-gate®-3")
-    );
-}
-
-#[test]
-fn exact_title_matching_does_not_make_fuzzy_guesses() {
-    let candidates = [game("Battlement")];
-    let wanted = normalize_title("Battle.net");
-    assert!(!candidates
-        .iter()
-        .any(|candidate| normalize_title(&candidate.title) == wanted));
 }
 
 #[test]

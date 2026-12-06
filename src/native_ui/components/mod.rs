@@ -11,6 +11,7 @@ mod profile_editor;
 mod profile_picker;
 mod runner_usage;
 mod status;
+mod web_icons;
 
 pub(super) use card_layout::{card_body, card_cover, card_grid, content_column, selection_card};
 pub(super) use custom_game_fields::custom_game_fields;
@@ -25,6 +26,7 @@ pub(super) use profile_editor::profile_editor;
 pub(super) use profile_picker::profile_picker;
 pub(super) use runner_usage::{runner_usage, runner_usage_label, steam_default_summary};
 pub(super) use status::{loading_message, status_message, StatusKind};
+pub(super) use web_icons::{configure_fonts, WebIcon};
 
 use super::{
     Color32, CornerRadius, Frame, Margin, RichText, Stroke, ACCENT_SURFACE, BACKGROUND, BORDER,
@@ -82,8 +84,8 @@ pub(super) fn tab(selected: bool, label: &str) -> egui::Button<'_> {
     })
 }
 
-pub(super) fn rating_badge(ui: &mut egui::Ui, rating: &str) {
-    let color = match rating.to_ascii_lowercase().as_str() {
+pub(super) fn rating_color(rating: &str) -> Color32 {
+    match rating.to_ascii_lowercase().as_str() {
         "platinum" => Color32::from_rgb(192, 132, 252),
         "gold" => Color32::from_rgb(250, 204, 21),
         "silver" => Color32::from_rgb(203, 213, 225),
@@ -91,7 +93,11 @@ pub(super) fn rating_badge(ui: &mut egui::Ui, rating: &str) {
         "native" => Color32::from_rgb(74, 222, 128),
         "borked" => Color32::from_rgb(248, 113, 113),
         _ => Color32::from_rgb(167, 139, 250),
-    };
+    }
+}
+
+pub(super) fn rating_badge(ui: &mut egui::Ui, rating: &str) {
+    let color = rating_color(rating);
     Frame::new()
         .fill(Color32::from_rgba_unmultiplied(
             color.r(),
@@ -106,6 +112,6 @@ pub(super) fn rating_badge(ui: &mut egui::Ui, rating: &str) {
         .corner_radius(CornerRadius::same(20))
         .inner_margin(Margin::symmetric(8, 3))
         .show(ui, |ui| {
-            ui.label(RichText::new(rating).size(10.0).strong().color(color));
+            ui.label(RichText::new(rating).size(12.0).strong().color(color));
         });
 }

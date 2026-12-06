@@ -7,7 +7,6 @@ use eframe::egui;
 pub(super) fn workspace<R>(
     ui: &mut egui::Ui,
     mut page: Page,
-    logo: &egui::TextureHandle,
     contents: impl FnOnce(&mut egui::Ui, Page) -> R,
 ) -> egui::InnerResponse<R> {
     let compact = ui.available_width() < 1100.0;
@@ -18,7 +17,7 @@ pub(super) fn workspace<R>(
         ui.allocate_ui_with_layout(
             egui::vec2(sidebar_width, size.y),
             egui::Layout::top_down(egui::Align::Min),
-            |ui| navigation(ui, &mut page, logo, compact, sidebar_width, size.y),
+            |ui| navigation(ui, &mut page, compact, sidebar_width, size.y),
         );
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(10.0, 6.0);
@@ -41,14 +40,7 @@ pub(super) fn workspace<R>(
     })
 }
 
-fn navigation(
-    ui: &mut egui::Ui,
-    page: &mut Page,
-    logo: &egui::TextureHandle,
-    compact: bool,
-    width: f32,
-    height: f32,
-) {
+fn navigation(ui: &mut egui::Ui, page: &mut Page, compact: bool, width: f32, height: f32) {
     egui::Frame::new()
         .fill(SIDEBAR)
         .inner_margin(egui::Margin::same(12))
@@ -56,20 +48,11 @@ fn navigation(
             ui.spacing_mut().item_spacing = egui::vec2(10.0, 6.0);
             ui.set_width(width - 24.0);
             ui.set_min_height((height - 24.0).max(1.0));
-            ui.horizontal(|ui| {
-                if compact {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    ui.add_space(8.0);
-                }
-                ui.add(egui::Image::new(logo).fit_to_exact_size(egui::vec2(32.0, 32.0)));
-                if !compact {
-                    ui.vertical(|ui| {
-                        ui.label(egui::RichText::new("PenguinDB").size(17.0).strong());
-                        ui.label(egui::RichText::new("DESKTOP").size(9.0).color(MUTED));
-                    });
-                }
-            });
-            ui.add_space(18.0);
+            if !compact {
+                ui.label(egui::RichText::new("PenguinDB").size(17.0).strong());
+                ui.label(egui::RichText::new("DESKTOP").size(9.0).color(MUTED));
+            }
+            ui.add_space(12.0);
             let nav_height = (ui.available_height() - 32.0).max(1.0);
             egui::ScrollArea::vertical()
                 .id_salt("navigation-scroll")
@@ -198,7 +181,7 @@ fn page_group(page: Page) -> &'static str {
     }
 }
 
-fn page_title(page: Page) -> &'static str {
+pub(super) fn page_title(page: Page) -> &'static str {
     match page {
         Page::GameDetail => "Game details",
         Page::Home => "Home",

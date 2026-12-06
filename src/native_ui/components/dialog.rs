@@ -4,7 +4,7 @@ pub(in crate::native_ui) fn dialog<'open>(
     context: &egui::Context,
     title: impl Into<egui::WidgetText>,
 ) -> egui::Window<'open> {
-    egui::Window::new(title.into().size(18.0))
+    egui::Window::new(title.into().size(20.0))
         .pivot(egui::Align2::CENTER_CENTER)
         .default_pos(context.content_rect().center())
         .constrain_to(context.content_rect().shrink(8.0))

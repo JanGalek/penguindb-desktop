@@ -7,6 +7,41 @@ use crate::launchers::{LauncherInfo, LibraryGame};
 use std::collections::HashMap;
 
 #[test]
+fn library_details_use_manual_links_before_matches_and_cover_only_discovery() {
+    let manual = crate::matching::ManualLink {
+        slug: "manual".into(),
+        title: "Manual".into(),
+    };
+    let game = |slug: &str| {
+        MatchState::Ready(Some(crate::matching::MatchedGame {
+            slug: slug.into(),
+            title: slug.into(),
+            cover: None,
+            rating: None,
+            report_count: 0,
+        }))
+    };
+    let matched = game("matched");
+    let cover = game("cover-only");
+    assert_eq!(
+        super::library_detail_slug(Some(&manual), Some(&matched), Some(&cover)),
+        Some("manual")
+    );
+    assert_eq!(
+        super::library_detail_slug(None, Some(&matched), Some(&cover)),
+        Some("matched")
+    );
+    assert_eq!(
+        super::library_detail_slug(None, Some(&MatchState::Ready(None)), Some(&cover)),
+        Some("cover-only")
+    );
+    assert_eq!(
+        super::library_detail_slug(None, Some(&MatchState::Loading), None),
+        None
+    );
+}
+
+#[test]
 fn automatic_cover_lookups_are_bounded_and_do_not_repeat_completed_requests() {
     let context = eframe::egui::Context::default();
     let mut covers = CoverArt::default();

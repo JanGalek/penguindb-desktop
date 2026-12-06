@@ -1,3 +1,4 @@
+use super::components;
 use eframe::egui;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -278,7 +279,10 @@ impl State {
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
-            .default_width(620.0)
+            .default_width(760.0)
+            .default_height(620.0)
+            .max_height((context.content_rect().height() - 24.0).max(1.0))
+            .frame(components::panel().fill(super::PANEL).inner_margin(18))
             .show(context, |ui| self.render_form(ui, context));
         self.open = open;
     }
@@ -306,7 +310,12 @@ impl State {
             return;
         };
 
-        ui.label("Sign in from Settings before submitting a report.");
+        ui.label(
+            egui::RichText::new("Sign in from Settings before submitting a report.")
+                .color(super::MUTED)
+                .line_height(Some(22.0)),
+        );
+        ui.add_space(8.0);
         if let Some(warning) = &setup.runner_warning {
             ui.colored_label(
                 egui::Color32::from_rgb(252, 211, 77),
@@ -314,48 +323,74 @@ impl State {
             );
         }
         egui::ScrollArea::vertical()
-            .max_height(560.0)
+            .id_salt("report-form")
+            .max_height(
+                (ui.available_height() - 100.0)
+                    .min(context.content_rect().height() - 240.0)
+                    .clamp(100.0, 560.0),
+            )
             .show(ui, |ui| {
-                self.render_setup(ui, &setup);
-                ui.separator();
-                choice_group(
-                    ui,
-                    "Does it start?",
-                    &mut self.draft.starts,
-                    &setup.options.survey.starts,
-                );
-                if self.draft.starts != "no" {
+                components::column_panel(ui, components::panel(), ui.available_width(), |ui| {
+                    self.render_setup(ui, &setup);
+                });
+                ui.add_space(12.0);
+                components::column_panel(ui, components::panel(), ui.available_width(), |ui| {
+                    ui.label(
+                        egui::RichText::new("Game experience")
+                            .strong()
+                            .color(super::PURPLE),
+                    );
+                    ui.add_space(8.0);
                     choice_group(
                         ui,
-                        "Did you have to tweak anything?",
-                        &mut self.draft.tweaks,
-                        &setup.options.survey.tweaks,
+                        "Does it start?",
+                        &mut self.draft.starts,
+                        &setup.options.survey.starts,
                     );
-                    ui.label("Problems you noticed (optional)");
-                    for (key, label) in &setup.options.survey.issues {
-                        let mut selected = self.draft.issues.contains(key);
-                        if ui.checkbox(&mut selected, label).changed() {
-                            if selected {
-                                self.draft.issues.push(key.clone());
-                            } else {
-                                self.draft.issues.retain(|issue| issue != key);
+                    if self.draft.starts != "no" {
+                        choice_group(
+                            ui,
+                            "Did you have to tweak anything?",
+                            &mut self.draft.tweaks,
+                            &setup.options.survey.tweaks,
+                        );
+                        ui.label(egui::RichText::new("Problems you noticed (optional)").strong());
+                        for (key, label) in &setup.options.survey.issues {
+                            let mut selected = self.draft.issues.contains(key);
+                            if ui.checkbox(&mut selected, label).changed() {
+                                if selected {
+                                    self.draft.issues.push(key.clone());
+                                } else {
+                                    self.draft.issues.retain(|issue| issue != key);
+                                }
                             }
                         }
+                        choice_group(
+                            ui,
+                            "How bad are the problems?",
+                            &mut self.draft.impact,
+                            &setup.options.survey.impact,
+                        );
+                        choice_group(
+                            ui,
+                            "How is performance?",
+                            &mut self.draft.performance,
+                            &setup.options.survey.performance,
+                        );
                     }
-                    choice_group(
-                        ui,
-                        "How bad are the problems?",
-                        &mut self.draft.impact,
-                        &setup.options.survey.impact,
+                });
+                ui.add_space(12.0);
+                components::column_panel(ui, components::panel(), ui.available_width(), |ui| {
+                    ui.label(
+                        egui::RichText::new("Detected automatically; expand to review or edit.")
+                            .small()
+                            .color(super::MUTED),
                     );
-                    choice_group(
-                        ui,
-                        "How is performance?",
-                        &mut self.draft.performance,
-                        &setup.options.survey.performance,
-                    );
-                }
-                self.render_system(ui, &setup.options.system);
+                    egui::CollapsingHeader::new("Your system")
+                        .id_salt("report-system")
+                        .show(ui, |ui| self.render_system(ui, &setup.options.system));
+                });
+                ui.add_space(12.0);
                 let allowed = allowed_ratings(&self.draft);
                 if !allowed
                     .iter()
@@ -363,25 +398,36 @@ impl State {
                 {
                     self.draft.rating = suggested_rating(&self.draft).to_string();
                 }
-                choice_group(
-                    ui,
-                    "Rating (suggested from your answers; adjustable by one tier)",
-                    &mut self.draft.rating,
-                    &allowed
-                        .into_iter()
-                        .map(|(key, label)| (key.to_string(), label.to_string()))
-                        .collect(),
-                );
-                ui.label("Notes (optional)");
-                ui.add(
-                    egui::TextEdit::multiline(&mut self.draft.notes)
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(4)
-                        .char_limit(5000)
-                        .hint_text("What worked, what did not, any fixes…"),
-                );
+                components::column_panel(ui, components::panel(), ui.available_width(), |ui| {
+                    ui.label(
+                        egui::RichText::new("Rating and notes")
+                            .strong()
+                            .color(super::PURPLE),
+                    );
+                    choice_group(
+                        ui,
+                        "Rating (suggested from your answers; adjustable by one tier)",
+                        &mut self.draft.rating,
+                        &allowed
+                            .into_iter()
+                            .map(|(key, label)| (key.to_string(), label.to_string()))
+                            .collect(),
+                    );
+                    components::form_field(
+                        ui,
+                        "Notes (optional)",
+                        egui::TextEdit::multiline(&mut self.draft.notes)
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(4)
+                            .char_limit(5000)
+                            .hint_text("What worked, what did not, any fixes…"),
+                    );
+                });
             });
 
+        ui.add_space(10.0);
+        ui.separator();
+        ui.add_space(6.0);
         if let Some(error) = &self.error {
             super::components::status_message(ui, error, super::components::StatusKind::Error);
         }
@@ -392,45 +438,53 @@ impl State {
             if self.saving {
                 ui.spinner();
                 ui.label("Submitting report…");
-            } else if ui.button("Submit report").clicked() {
+            } else if ui
+                .add(components::primary_button("Submit report"))
+                .clicked()
+            {
                 self.submit(context);
             }
         });
     }
 
     fn render_setup(&mut self, ui: &mut egui::Ui, setup: &Setup) {
-        ui.label(egui::RichText::new("Setup").strong());
-        combo(
-            ui,
-            "Launcher",
-            &mut self.draft.launcher,
-            setup
-                .options
-                .launchers
-                .iter()
-                .filter(|launcher| launcher.value != "native" || supports_linux(&self.platforms))
-                .map(|launcher| (launcher.value.clone(), launcher.label.clone()))
-                .collect(),
-        );
+        ui.label(egui::RichText::new("Setup").strong().color(super::PURPLE));
+        ui.add_space(8.0);
+        let previous_runner = self.draft.runner_choice.clone();
+        let columns = if ui.available_width() >= 580.0 { 2 } else { 1 };
+        ui.columns(columns, |columns| {
+            combo(
+                &mut columns[0],
+                "Launcher",
+                &mut self.draft.launcher,
+                setup
+                    .options
+                    .launchers
+                    .iter()
+                    .filter(|launcher| {
+                        launcher.value != "native" || supports_linux(&self.platforms)
+                    })
+                    .map(|launcher| (launcher.value.clone(), launcher.label.clone()))
+                    .collect(),
+            );
+            if self.draft.launcher != "native" {
+                let runner_ui = columns.last_mut().expect("At least one setup column");
+                let mut runner_options = setup
+                    .options
+                    .runners
+                    .iter()
+                    .map(|runner| (runner.name.clone(), runner_label(runner_ui, runner)))
+                    .collect::<Vec<_>>();
+                runner_options.push((OTHER.into(), egui::WidgetText::from("Other…")));
+                combo_vec(
+                    runner_ui,
+                    "Runner",
+                    &mut self.draft.runner_choice,
+                    runner_options,
+                );
+            }
+        });
         if self.draft.launcher != "native" {
-            let previous_runner = self.draft.runner_choice.clone();
-            let mut runner_options = setup
-                .options
-                .runners
-                .iter()
-                .map(|runner| {
-                    (
-                        runner.name.clone(),
-                        format!(
-                            "{}{}",
-                            if runner.recommended { "★ " } else { "" },
-                            runner.name
-                        ),
-                    )
-                })
-                .collect::<Vec<_>>();
-            runner_options.push((OTHER.into(), "Other…".into()));
-            combo_vec(ui, "Runner", &mut self.draft.runner_choice, runner_options);
             if previous_runner != self.draft.runner_choice {
                 self.draft.version_choice.clear();
                 self.draft.version_custom.clear();
@@ -461,25 +515,45 @@ impl State {
                 version_options,
             );
             if self.draft.version_choice == OTHER || self.draft.version_choice.is_empty() {
-                text_field(ui, "Version", &mut self.draft.version_custom, 100);
+                text_field(ui, "Custom version", &mut self.draft.version_custom, 100);
             }
             if !setup.installed_runners.is_empty() {
-                ui.label("Installed on this machine");
-                ui.horizontal_wrapped(|ui| {
-                    for name in &setup.installed_runners {
-                        if ui.small_button(name).clicked() {
-                            self.select_installed_runner(name, &setup.options.runners);
-                        }
-                    }
-                });
+                ui.add_space(8.0);
+                components::column_panel(
+                    ui,
+                    components::panel().fill(super::BACKGROUND).inner_margin(12),
+                    ui.available_width(),
+                    |ui| {
+                        ui.label(egui::RichText::new("Installed on this machine").strong());
+                        ui.label(
+                            egui::RichText::new("Select a runner to fill its name and version.")
+                                .small()
+                                .color(super::MUTED),
+                        );
+                        egui::ScrollArea::vertical()
+                            .id_salt("report-installed-runners")
+                            .max_height(160.0)
+                            .show(ui, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    for name in &setup.installed_runners {
+                                        if ui.button(name).clicked() {
+                                            self.select_installed_runner(
+                                                name,
+                                                &setup.options.runners,
+                                            );
+                                        }
+                                    }
+                                });
+                            });
+                    },
+                );
             }
         }
+        ui.add_space(8.0);
         text_field(ui, "Launch options", &mut self.draft.launch_args, 500);
     }
 
     fn render_system(&mut self, ui: &mut egui::Ui, options: &SystemOptions) {
-        ui.separator();
-        ui.label(egui::RichText::new("Your system").strong());
         let Some(system) = &mut self.draft.system else {
             return;
         };
@@ -654,12 +728,13 @@ fn choice_group(
     selected: &mut String,
     choices: &BTreeMap<String, String>,
 ) {
-    ui.label(label);
+    ui.label(egui::RichText::new(label).strong());
     ui.horizontal_wrapped(|ui| {
         for (key, value) in choices {
             ui.selectable_value(selected, key.clone(), value);
         }
     });
+    ui.add_space(8.0);
 }
 
 fn combo(ui: &mut egui::Ui, label: &str, selected: &mut String, options: BTreeMap<String, String>) {
@@ -673,17 +748,27 @@ fn values_as_options(options: &BTreeMap<String, String>) -> BTreeMap<String, Str
         .collect()
 }
 
-fn combo_vec(
+fn combo_vec<T: Into<egui::WidgetText>>(
     ui: &mut egui::Ui,
     label: &str,
     selected: &mut String,
-    options: Vec<(String, String)>,
+    options: Vec<(String, T)>,
 ) {
+    let options: Vec<_> = options
+        .into_iter()
+        .map(|(value, label)| (value, label.into()))
+        .collect();
     let selected_label = options
         .iter()
         .find(|(value, _)| value == selected)
-        .map_or("Select…", |(_, label)| label);
-    egui::ComboBox::from_label(label)
+        .map_or_else(
+            || egui::WidgetText::from("Select…"),
+            |(_, label)| label.clone(),
+        );
+    ui.label(label);
+    egui::ComboBox::from_id_salt(("report-field", label))
+        .width(ui.available_width())
+        .truncate()
         .selected_text(selected_label)
         .show_ui(ui, |ui| {
             for (value, label) in options {
@@ -692,15 +777,36 @@ fn combo_vec(
         });
 }
 
-fn text_field(ui: &mut egui::Ui, label: &str, value: &mut String, max_chars: usize) {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        ui.add(
-            egui::TextEdit::singleline(value)
-                .desired_width(f32::INFINITY)
-                .char_limit(max_chars),
+fn runner_label(ui: &egui::Ui, runner: &RunnerOption) -> egui::WidgetText {
+    if !runner.recommended {
+        return runner.name.clone().into();
+    }
+    let mut job = egui::text::LayoutJob::default();
+    components::WebIcon::Star
+        .text(14.0, egui::Color32::from_rgb(250, 204, 21))
+        .append_to(
+            &mut job,
+            ui.style(),
+            egui::FontSelection::Default,
+            egui::Align::Center,
         );
-    });
+    egui::RichText::new(format!(" {}", runner.name)).append_to(
+        &mut job,
+        ui.style(),
+        egui::FontSelection::Default,
+        egui::Align::Center,
+    );
+    job.into()
+}
+
+fn text_field(ui: &mut egui::Ui, label: &str, value: &mut String, max_chars: usize) {
+    components::form_field(
+        ui,
+        label,
+        egui::TextEdit::singleline(value)
+            .desired_width(f32::INFINITY)
+            .char_limit(max_chars),
+    );
 }
 
 fn suggested_rating(draft: &Draft) -> &'static str {

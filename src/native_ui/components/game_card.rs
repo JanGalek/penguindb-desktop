@@ -40,10 +40,10 @@ impl GameCard<'_> {
                     card_body(ui, content_width, 64.0, |ui| {
                         ui.add_space(8.0);
                         ui.add_sized(
-                            egui::vec2(ui.available_width(), 20.0),
+                            egui::vec2(ui.available_width(), 24.0),
                             egui::Label::new(
                                 RichText::new(self.title)
-                                    .size(15.0)
+                                    .size(16.0)
                                     .strong()
                                     .color(Color32::WHITE),
                             )
@@ -56,7 +56,7 @@ impl GameCard<'_> {
                             }
                             ui.label(
                                 RichText::new(format!("{} reports", self.report_count))
-                                    .size(10.0)
+                                    .size(13.0)
                                     .color(MUTED),
                             );
                         });

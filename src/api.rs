@@ -5,6 +5,12 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub(crate) const PRODUCTION_BASE: &str = "https://penguindb.jangalek.dev";
+pub(crate) const BASE_URL: &str = match option_env!("PENGUINDB_API_BASE") {
+    Some(base) => base,
+    None => PRODUCTION_BASE,
+};
+
 const USER_AGENT: &str = concat!("PenguinDB-Desktop/", env!("CARGO_PKG_VERSION"));
 const CACHE_TTL_MS: u64 = 60 * 60 * 1000;
 
@@ -208,8 +214,10 @@ fn cache_key(
     base: &str,
     path: &str,
 ) -> Option<String> {
-    (method == reqwest::Method::GET && token.is_none_or(str::is_empty))
-        .then(|| format!("{base}{path}"))
+    (method == reqwest::Method::GET
+        && token.is_none_or(str::is_empty)
+        && path.split('?').next() != Some("/game-requests"))
+    .then(|| format!("{base}{path}"))
 }
 
 fn cached_value(key: &str, stale: bool) -> Result<Option<Value>, String> {

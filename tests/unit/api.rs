@@ -74,3 +74,13 @@ fn cache_entries_persist_and_can_be_cleared() {
     assert_eq!(loaded.entries.len(), 0);
     std::fs::remove_dir(folder).unwrap();
 }
+#[test]
+fn game_title_checks_are_not_cached_before_submission() {
+    assert!(super::cache_key(
+        &reqwest::Method::GET,
+        None,
+        "https://example.test",
+        "/game-requests?q=Game"
+    )
+    .is_none());
+}

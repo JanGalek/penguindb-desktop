@@ -12,7 +12,7 @@ pub(in crate::native_ui) fn page_heading(
             .strong()
             .color(Color32::WHITE),
     );
-    heading.union(ui.label(RichText::new(description).size(13.0).color(MUTED)))
+    heading.union(ui.label(RichText::new(description).size(14.0).color(MUTED)))
 }
 
 pub(in crate::native_ui) fn page_header<R>(

@@ -3,7 +3,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashMap;
 use std::fs;
 
-const API_BASE: &str = "https://penguindb.jangalek.dev";
+const API_BASE: &str = crate::api::BASE_URL;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,6 +15,36 @@ pub struct MatchedGame {
     #[serde(default)]
     pub report_count: u32,
     pub rating: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct SuggestedGame {
+    #[serde(flatten)]
+    pub game: MatchedGame,
+    pub exact: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TitleCheck {
+    pub games: Vec<SuggestedGame>,
+    pub can_suggest: bool,
+    pub requires_confirmation: bool,
+}
+
+impl TitleCheck {
+    pub fn exact_match(&self) -> Option<MatchedGame> {
+        let mut exact = self.games.iter().filter(|candidate| candidate.exact);
+        let candidate = exact.next()?;
+        exact.next().is_none().then(|| candidate.game.clone())
+    }
+}
+
+pub async fn check_title(title: &str) -> Result<TitleCheck, String> {
+    let path = api_path("/game-requests", &[("q", title.trim())])?;
+    let value =
+        crate::api::request(reqwest::Method::GET, API_BASE.to_string(), path, None, None).await?;
+    serde_json::from_value(value).map_err(|error| format!("Invalid title check response: {error}"))
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -215,11 +245,7 @@ pub async fn find_match(
     if title.is_empty() {
         return Ok(None);
     }
-    let games = search_games(title, 8).await?;
-    let normalized_title = normalize_title(title);
-    Ok(games
-        .into_iter()
-        .find(|game| normalize_title(&game.title) == normalized_title))
+    Ok(check_title(title).await?.exact_match())
 }
 
 fn api_path(path: &str, parameters: &[(&str, &str)]) -> Result<String, String> {
@@ -229,24 +255,6 @@ fn api_path(path: &str, parameters: &[(&str, &str)]) -> Result<String, String> {
         .extend_pairs(parameters.iter().copied());
     let query = url.query().unwrap_or_default();
     Ok(format!("{path}?{query}"))
-}
-
-fn normalize_title(title: &str) -> String {
-    let mut normalized = String::new();
-    let mut previous_space = true;
-    for character in title.to_lowercase().chars() {
-        if matches!(character, '®' | '™' | '©') {
-            continue;
-        }
-        if character.is_alphanumeric() {
-            normalized.push(character);
-            previous_space = false;
-        } else if !previous_space {
-            normalized.push(' ');
-            previous_space = true;
-        }
-    }
-    normalized.trim_end().to_string()
 }
 
 #[cfg(test)]
