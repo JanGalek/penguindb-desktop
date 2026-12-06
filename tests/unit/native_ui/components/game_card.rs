@@ -39,8 +39,8 @@ fn cards_keep_vertical_layout_and_click_only_the_requested_game() {
                 "card exceeded its grid width: {rect:?}"
             );
             assert!(
-                rect.height() >= 270.0 && rect.height() <= 310.0,
-                "card content must stay vertical: {rect:?}"
+                rect.height() >= 300.0 && rect.height() <= 330.0,
+                "redesigned card content must stay vertical and compact: {rect:?}"
             );
         }
         let position = egui::pos2(rects[1].center().x, rects[1].top() + 40.0);

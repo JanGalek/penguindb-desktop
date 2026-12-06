@@ -28,6 +28,7 @@ pub(super) struct CoverArt {
     failures: HashMap<String, String>,
     failure_order: VecDeque<String>,
     pending: HashSet<String>,
+    placeholder: Option<egui::TextureHandle>,
     tx: Sender<LoadedCover>,
     rx: Receiver<LoadedCover>,
 }
@@ -41,6 +42,7 @@ impl Default for CoverArt {
             failures: HashMap::new(),
             failure_order: VecDeque::new(),
             pending: HashSet::new(),
+            placeholder: None,
             tx,
             rx,
         }
@@ -48,6 +50,38 @@ impl Default for CoverArt {
 }
 
 impl CoverArt {
+    pub(super) fn request_library_many(
+        &mut self,
+        context: &Context,
+        sources: impl IntoIterator<Item = String>,
+    ) {
+        let (paths, urls): (Vec<_>, Vec<_>) = sources
+            .into_iter()
+            .partition(|source| Path::new(source).is_absolute());
+        self.request_local_many(context, paths);
+        self.request_many(context, urls);
+    }
+
+    pub(super) fn needs_fallback(&self, source: Option<&str>) -> bool {
+        source.is_none_or(|source| self.failures.contains_key(source))
+    }
+
+    pub(super) fn preferred_url<'a>(
+        &self,
+        source: Option<&'a str>,
+        fallback: Option<&'a str>,
+    ) -> Option<&'a str> {
+        if self.needs_fallback(source) {
+            fallback.or(source)
+        } else {
+            source
+        }
+    }
+
+    pub(super) fn show_pending(&mut self, ui: &mut egui::Ui, bounds: egui::Vec2) {
+        self.show_placeholder(ui, bounds, "Loading cover", None, true);
+    }
+
     pub(super) fn poll(&mut self, context: &Context) {
         while let Ok(loaded) = self.rx.try_recv() {
             self.pending.remove(&loaded.url);
@@ -199,42 +233,37 @@ impl CoverArt {
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, url: Option<&str>, bounds: egui::Vec2) {
         let Some(url) = url else {
-            self.show_placeholder(ui, bounds, "No cover", None);
+            self.show_placeholder(ui, bounds, "No cover", None, false);
             return;
         };
         if let Some(cached) = self.textures.get(url) {
             let texture = cached.handle.clone();
-            let size = fit_size(cached.size, bounds);
+            let size = cached.size;
             self.texture_order.retain(|item| item != url);
             self.texture_order.push_back(url.to_string());
-            ui.allocate_ui_with_layout(
-                bounds,
-                egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-                |ui| {
-                    ui.add(
-                        egui::Image::new(&texture)
-                            .fit_to_exact_size(size)
-                            .corner_radius(CornerRadius::same(8)),
-                    );
-                },
-            );
+            show_texture(ui, &texture, size, bounds);
             return;
         }
 
         if let Some(error) = self.failures.get(url).cloned() {
-            self.show_placeholder(ui, bounds, "Cover unavailable", Some(error));
+            self.show_placeholder(ui, bounds, "Cover unavailable", Some(error), false);
         } else {
-            self.show_placeholder(ui, bounds, "Loading cover", None);
+            self.show_placeholder(ui, bounds, "Loading cover", None, true);
         }
     }
 
     fn show_placeholder(
-        &self,
+        &mut self,
         ui: &mut egui::Ui,
         size: egui::Vec2,
         label: &str,
         error: Option<String>,
+        loading: bool,
     ) {
+        if !loading {
+            self.show_missing_cover(ui, size, error.as_deref().unwrap_or(label));
+            return;
+        }
         let frame = Frame::new()
             .fill(PANEL)
             .stroke(Stroke::new(1.0, BORDER))
@@ -246,13 +275,45 @@ impl CoverArt {
                 ui.set_min_size(content_size);
                 ui.set_max_size(content_size);
                 ui.centered_and_justified(|ui| {
-                    ui.label(RichText::new(label).size(9.0).color(MUTED));
+                    let text = RichText::new(label).size(9.0).color(MUTED);
+                    super::components::loading_message(ui, text);
                 });
             })
             .response;
         if let Some(error) = error {
             response.on_hover_text(error);
         }
+    }
+
+    fn show_missing_cover(&mut self, ui: &mut egui::Ui, bounds: egui::Vec2, tooltip: &str) {
+        let texture = self
+            .placeholder
+            .get_or_insert_with(|| {
+                ui.ctx().load_texture(
+                    "missing-cover",
+                    missing_cover_image(),
+                    egui::TextureOptions::LINEAR,
+                )
+            })
+            .clone();
+        let response = show_texture(ui, &texture, [128, 192], bounds);
+        let icon = egui::Rect::from_center_size(
+            response.rect.center(),
+            egui::vec2(
+                response.rect.width().min(32.0),
+                response.rect.height().min(24.0),
+            ),
+        );
+        let painter = ui
+            .painter()
+            .with_clip_rect(response.rect.intersect(ui.clip_rect()));
+        super::paint_page_icon(
+            &painter,
+            icon,
+            super::Page::Games,
+            egui::Color32::from_rgba_unmultiplied(216, 180, 254, 178),
+        );
+        response.on_hover_text(tooltip);
     }
 
     fn remember_failure(&mut self, url: String, error: String) {
@@ -266,6 +327,49 @@ impl CoverArt {
             }
         }
     }
+}
+
+fn show_texture(
+    ui: &mut egui::Ui,
+    texture: &egui::TextureHandle,
+    size: [usize; 2],
+    bounds: egui::Vec2,
+) -> egui::Response {
+    ui.allocate_ui_with_layout(
+        bounds,
+        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+        |ui| {
+            ui.add(
+                egui::Image::new(texture)
+                    .fit_to_exact_size(fit_size(size, bounds))
+                    .corner_radius(CornerRadius::same(8)),
+            )
+        },
+    )
+    .inner
+}
+
+fn missing_cover_image() -> ColorImage {
+    let size = [128, 192];
+    let mut image = ColorImage::filled(size, egui::Color32::TRANSPARENT);
+    // Web fallback: purple-900/60 -> slate-800 -> fuchsia-900/40 over slate-900.
+    for y in 0..size[1] {
+        for x in 0..size[0] {
+            let position =
+                (x as f32 / (size[0] - 1) as f32 + y as f32 / (size[1] - 1) as f32) * 0.5;
+            let (from, to, progress) = if position <= 0.5 {
+                ([59_u8, 26, 98], [30_u8, 41, 59], position * 2.0)
+            } else {
+                ([30_u8, 41, 59], [54_u8, 24, 72], (position - 0.5) * 2.0)
+            };
+            let rgb: [u8; 3] = std::array::from_fn(|channel| {
+                (from[channel] as f32 + (to[channel] as f32 - from[channel] as f32) * progress)
+                    .round() as u8
+            });
+            image[(x, y)] = egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+        }
+    }
+    image
 }
 
 async fn download_cover(
@@ -361,6 +465,7 @@ fn validate_cover_url(raw: &str) -> Result<(), String> {
         Some("images.igdb.com") => url.path().starts_with("/igdb/image/upload/"),
         Some(host) if host.ends_with(".steamstatic.com") => {
             url.path().starts_with("/store_item_assets/steam/apps/")
+                || url.path().starts_with("/steam/apps/")
         }
         Some("steamcdn-a.akamaihd.net") => url.path().starts_with("/steam/apps/"),
         _ => false,

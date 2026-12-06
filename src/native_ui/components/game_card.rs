@@ -1,7 +1,7 @@
 use super::super::{
     cover_art::CoverArt, Color32, CornerRadius, Frame, RichText, Stroke, BORDER, MUTED, SURFACE,
 };
-use super::{card_body, rating_badge};
+use super::{card_body, card_cover, rating_badge};
 use eframe::egui;
 
 pub(in crate::native_ui) struct GameCard<'a> {
@@ -28,7 +28,7 @@ impl GameCard<'_> {
                 ui.set_min_width(content_width);
                 ui.set_max_width(content_width);
                 ui.vertical(|ui| {
-                    covers.show(ui, self.cover, egui::vec2(content_width, 210.0));
+                    card_cover(ui, covers, self.cover, content_width, 210.0, false);
                     card_body(ui, content_width, 64.0, |ui| {
                         ui.add_space(8.0);
                         ui.add_sized(
@@ -39,7 +39,7 @@ impl GameCard<'_> {
                             .truncate(),
                         )
                         .on_hover_text(self.title);
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             if let Some(rating) = self.rating {
                                 rating_badge(ui, rating);
                             }
@@ -49,6 +49,7 @@ impl GameCard<'_> {
                                     .color(MUTED),
                             );
                         });
+                        ui.add_space(11.0);
                     });
                 });
             });

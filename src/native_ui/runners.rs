@@ -868,7 +868,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                     None
                 }
                 None => {
-                    ui.label(RichText::new("Scanning runner folders…").color(MUTED));
+                    components::loading_message(ui, "Scanning runner folders…");
                     None
                 }
             };
@@ -1242,7 +1242,7 @@ fn usage_warnings(state: &State, ui: &mut egui::Ui) {
             );
         }
         None if state.loading_usage => {
-            ui.label(RichText::new("Scanning detected runner usage…").color(MUTED));
+            components::loading_message(ui, "Scanning detected runner usage…");
         }
         _ => {}
     }
@@ -1265,7 +1265,7 @@ fn release_list(
             return;
         }
         None => {
-            ui.label(RichText::new("Loading release list…").color(MUTED));
+            components::loading_message(ui, "Loading release list…");
             return;
         }
     };

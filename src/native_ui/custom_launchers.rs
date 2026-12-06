@@ -205,7 +205,10 @@ pub(super) fn page(state: &mut State, ui: &mut egui::Ui) -> bool {
 
     if state.busy {
         ui.add_space(12.0);
-        ui.label(RichText::new("Working…").color(MUTED));
+        super::components::loading_message(ui, "Working…");
+    }
+    if state.prefix_busy.is_some() {
+        super::components::loading_message(ui, "Running Wine prefix tool…");
     }
     if let Some((notice, success)) = &state.notice {
         ui.add_space(8.0);
@@ -221,7 +224,7 @@ pub(super) fn page(state: &mut State, ui: &mut egui::Ui) -> bool {
     match launchers_result {
         None => {
             ui.add_space(20.0);
-            ui.label(RichText::new("Loading custom launchers…").color(MUTED));
+            super::components::loading_message(ui, "Loading custom launchers…");
         }
         Some(Err(error)) => {
             ui.add_space(20.0);

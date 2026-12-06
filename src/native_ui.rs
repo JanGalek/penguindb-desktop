@@ -90,6 +90,11 @@ struct LaunchRequest {
 
 enum MatchTask {
     Automatic(String, Result<Option<crate::matching::MatchedGame>, String>),
+    Cover(
+        String,
+        u64,
+        Result<Option<crate::matching::MatchedGame>, String>,
+    ),
     Search(String, Result<Vec<crate::matching::MatchedGame>, String>),
 }
 
@@ -110,6 +115,7 @@ pub struct NativeApp {
     home_rx: Receiver<HomeSnapshot>,
     selected_launcher: Option<usize>,
     launcher_installed: bool,
+    launcher_source: components::SteamFilter,
     launcher_query: String,
     launcher_limit: usize,
     launch_tx: mpsc::Sender<(String, Result<(), String>)>,
@@ -127,6 +133,8 @@ pub struct NativeApp {
     manual_links: crate::matching::ManualLinks,
     matching_error: Option<String>,
     match_results: HashMap<String, MatchState>,
+    cover_matches: HashMap<String, CoverMatch>,
+    next_cover_request: u64,
     match_tx: Sender<MatchTask>,
     match_rx: Receiver<MatchTask>,
     match_dialog: Option<MatchDialog>,
@@ -147,6 +155,12 @@ enum MatchState {
     Loading,
     Ready(Option<crate::matching::MatchedGame>),
     Error(String),
+}
+
+#[derive(Clone)]
+struct CoverMatch {
+    request: u64,
+    state: MatchState,
 }
 
 impl NativeApp {
@@ -170,6 +184,7 @@ impl NativeApp {
             home_rx: load_in_background(),
             selected_launcher: None,
             launcher_installed: true,
+            launcher_source: components::SteamFilter::default(),
             launcher_query: String::new(),
             launcher_limit: 90,
             launch_tx,
@@ -187,6 +202,8 @@ impl NativeApp {
             manual_links,
             matching_error,
             match_results: HashMap::new(),
+            cover_matches: HashMap::new(),
+            next_cover_request: 0,
             match_tx,
             match_rx,
             match_dialog: None,
@@ -291,12 +308,27 @@ impl NativeApp {
         title: String,
         nonsteam: bool,
         context: &egui::Context,
+        cover_only: bool,
     ) {
         let key = format!("{launcher}:{id}");
-        if matches!(self.match_results.get(&key), Some(MatchState::Loading)) {
-            return;
-        }
-        self.match_results.insert(key.clone(), MatchState::Loading);
+        let cover_request = if cover_only {
+            self.next_cover_request += 1;
+            self.cover_matches.insert(
+                key.clone(),
+                CoverMatch {
+                    request: self.next_cover_request,
+                    state: MatchState::Loading,
+                },
+            );
+            Some(self.next_cover_request)
+        } else {
+            if matches!(self.match_results.get(&key), Some(MatchState::Loading)) {
+                return;
+            }
+            self.match_results.insert(key.clone(), MatchState::Loading);
+            None
+        };
+        context.request_repaint();
         let manual = self.manual_links.get(&launcher, &id).map(<[_]>::to_vec);
         let sender = self.match_tx.clone();
         let context = context.clone();
@@ -310,7 +342,11 @@ impl NativeApp {
                         &launcher, &id, &title, nonsteam, manual,
                     ))
                 });
-            let _ = sender.send(MatchTask::Automatic(key, result));
+            let task = match cover_request {
+                Some(request) => MatchTask::Cover(key, request, result),
+                None => MatchTask::Automatic(key, result),
+            };
+            let _ = sender.send(task);
             context.request_repaint();
         });
     }
@@ -361,6 +397,9 @@ impl NativeApp {
                             Err(error) => MatchState::Error(error),
                         },
                     );
+                }
+                MatchTask::Cover(key, request, result) => {
+                    finish_cover_lookup(&mut self.cover_matches, &key, request, result);
                 }
                 MatchTask::Search(key, result) => {
                     if let Some(dialog) = self.match_dialog.as_mut().filter(|d| d.key == key) {
@@ -444,7 +483,7 @@ impl NativeApp {
                     }
                 });
                 if dialog.searching {
-                    ui.label(RichText::new("Searching…").color(MUTED));
+                    components::loading_message(ui, "Searching…");
                 }
                 if let Some(error) = &dialog.error {
                     ui.label(RichText::new(error).color(Color32::LIGHT_RED));
@@ -512,6 +551,7 @@ impl NativeApp {
             return;
         }
         if let Some((game, add)) = selected_game {
+            self.cover_matches.remove(&dialog.key);
             if add {
                 self.manual_links.add(&dialog.launcher, &dialog.id, &game);
                 self.match_results.remove(&dialog.key);
@@ -524,6 +564,7 @@ impl NativeApp {
             return;
         }
         if let Some(slug) = removed_link {
+            self.cover_matches.remove(&dialog.key);
             self.manual_links
                 .remove_one(&dialog.launcher, &dialog.id, &slug);
             self.match_results.remove(&dialog.key);
@@ -531,6 +572,7 @@ impl NativeApp {
             return;
         }
         if unlink {
+            self.cover_matches.remove(&dialog.key);
             self.manual_links.remove(&dialog.launcher, &dialog.id);
             self.match_results.remove(&dialog.key);
             self.save_manual_links();
@@ -1097,33 +1139,30 @@ impl NativeApp {
             .and_then(|home| home.catalog.as_ref().ok())
         {
             Some(catalog) if !catalog.games.is_empty() => {
-                let columns = grid_columns(ui, 165.0, 5);
-                let width = ui.available_width();
-                let gap = ui.spacing().item_spacing.x;
-                let card_width = (width - gap * (columns - 1) as f32) / columns as f32;
-
-                for row in catalog.games.chunks(columns) {
-                    ui.horizontal(|ui| {
-                        for game in row {
-                            let response = GameCard {
-                                title: &game.title,
-                                cover: game.cover.as_deref(),
-                                rating: game.rating.as_deref(),
-                                report_count: game.report_count,
-                            }
-                            .show(
-                                ui,
-                                &mut self.cover_art,
-                                egui::IdSalt::new(("home-catalogue-card", &game.slug)),
-                                card_width,
-                            );
-                            if response.clicked() {
-                                open_slug = Some(game.slug.clone());
-                            }
+                components::card_grid(
+                    ui,
+                    &catalog.games,
+                    200.0,
+                    280.0,
+                    |game| egui::IdSalt::new(("home-catalogue-card", &game.slug)),
+                    |ui, game, card_width| {
+                        let response = GameCard {
+                            title: &game.title,
+                            cover: game.cover.as_deref(),
+                            rating: game.rating.as_deref(),
+                            report_count: game.report_count,
                         }
-                    });
-                    ui.add_space(10.0);
-                }
+                        .show(
+                            ui,
+                            &mut self.cover_art,
+                            egui::IdSalt::new(("home-catalogue-card", &game.slug)),
+                            card_width,
+                        );
+                        if response.clicked() {
+                            open_slug = Some(game.slug.clone());
+                        }
+                    },
+                );
                 if let Some(slug) = open_slug.take() {
                     self.game_detail.open(slug, ui.ctx());
                     self.game_detail.set_back_page(Page::Home);
@@ -1143,7 +1182,7 @@ impl NativeApp {
                 ui.label(RichText::new(error).color(Color32::LIGHT_RED));
             }
             None => {
-                ui.label(RichText::new("Loading games…").color(MUTED));
+                components::loading_message(ui, "Loading games…");
             }
         }
     }
@@ -1162,9 +1201,9 @@ impl NativeApp {
             },
         );
         if let Some(title) = &self.launch_busy {
-            ui.label(
-                RichText::new(format!("Closing Flatpak Steam before starting {title}…"))
-                    .color(MUTED),
+            components::loading_message(
+                ui,
+                format!("Closing Flatpak Steam before starting {title}…"),
             );
         }
         if let Some((title, result)) = &self.launch_notice {
@@ -1181,7 +1220,7 @@ impl NativeApp {
             ui.label(RichText::new(message).color(color));
         }
         if let Some(title) = &self.apply_busy {
-            ui.label(RichText::new(format!("Applying profile to {title}…")).color(MUTED));
+            components::loading_message(ui, format!("Applying profile to {title}…"));
         }
         if let Some((title, result)) = &self.apply_notice {
             let (message, color) = match result {
@@ -1203,7 +1242,7 @@ impl NativeApp {
         let launchers = match self.home.as_ref().map(|home| &home.launchers) {
             None => {
                 ui.add_space(24.0);
-                ui.label(RichText::new("Scanning launchers…").color(MUTED));
+                components::loading_message(ui, "Scanning launchers…");
                 return;
             }
             Some(Err(error)) => {
@@ -1233,7 +1272,7 @@ impl NativeApp {
             self.selected_launcher = Some(default_index);
         }
         ui.add_space(18.0);
-        ui.horizontal_wrapped(|ui| {
+        components::tab_group(ui, |ui| {
             for (index, launcher) in launchers.iter().enumerate() {
                 let selected = self.selected_launcher == Some(index);
                 let title = if launcher.root.is_some() {
@@ -1241,19 +1280,7 @@ impl NativeApp {
                 } else {
                     format!("{} · not found", launcher.name)
                 };
-                let button = egui::Button::new(RichText::new(title).color(if selected {
-                    Color32::WHITE
-                } else {
-                    MUTED
-                }))
-                .fill(if selected {
-                    Color32::from_rgba_unmultiplied(168, 85, 247, 40)
-                } else {
-                    PANEL
-                })
-                .stroke(Stroke::NONE)
-                .corner_radius(CornerRadius::same(10));
-                if ui.add(button).clicked() {
+                if ui.add(components::tab(selected, &title)).clicked() {
                     self.selected_launcher = Some(index);
                 }
             }
@@ -1289,44 +1316,25 @@ impl NativeApp {
             ui.label(RichText::new(error).size(12.0).color(Color32::LIGHT_RED));
         }
 
-        let installed_count = launcher.games.iter().filter(|game| game.installed).count();
-        let other_count = launcher.games.len().saturating_sub(installed_count);
         ui.add_space(12.0);
-        ui.horizontal(|ui| {
-            ui.selectable_value(
-                &mut self.launcher_installed,
-                true,
-                format!("Installed · {installed_count}"),
-            );
-            ui.selectable_value(
-                &mut self.launcher_installed,
-                false,
-                format!("Not installed · {other_count}"),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut self.launcher_query)
-                    .hint_text("Search games…")
-                    .desired_width(220.0),
-            );
-        });
-
-        let query = self.launcher_query.trim().to_lowercase();
-        let games: Vec<_> = launcher
-            .games
-            .iter()
-            .filter(|game| game.installed == self.launcher_installed)
-            .filter(|game| {
-                query.is_empty()
-                    || game.title.to_lowercase().contains(&query)
-                    || game.id.to_lowercase().contains(&query)
-            })
-            .collect();
-        let available_profiles: Vec<_> = self
-            .profiles
-            .profiles
-            .iter()
-            .map(|profile| (profile.id.clone(), profile.name.clone()))
-            .collect();
+        if components::library_filters(
+            ui,
+            &launcher.games,
+            launcher.kind == "steam",
+            &mut self.launcher_installed,
+            &mut self.launcher_source,
+            &mut self.launcher_query,
+        )
+        .inner
+        {
+            self.launcher_limit = 90;
+        }
+        let games = filtered_launcher_games(
+            launcher,
+            self.launcher_installed,
+            self.launcher_source,
+            &self.launcher_query,
+        );
         ui.add_space(10.0);
         ui.label(
             RichText::new(format!("{} games", games.len()))
@@ -1336,6 +1344,7 @@ impl NativeApp {
         let mut launch_request = None;
         let mut profile_apply_request = None;
         let mut automatic_match_request = None;
+        let mut cover_match_requests = Vec::new();
         let mut manual_match_request = None;
         let mut unlink_match_request = None;
         let mut open_matched_game: Option<(String, String, String, bool)> = None;
@@ -1344,368 +1353,314 @@ impl NativeApp {
             ui.add_space(12.0);
             ui.label(RichText::new("No games match this filter.").color(MUTED));
         } else {
-            let visible_games: Vec<_> = games.iter().take(self.launcher_limit).collect();
-            self.cover_art.request_local_many(
+            let visible_games: Vec<_> = games.iter().copied().take(self.launcher_limit).collect();
+            self.cover_art.request_library_many(
                 &context,
                 visible_games
                     .iter()
                     .filter_map(|game| game.cover.clone())
                     .collect::<Vec<_>>(),
             );
+            cover_match_requests = cover_match_candidates(
+                &visible_games,
+                &launcher.kind,
+                &self.cover_art,
+                &self.match_results,
+                &self.cover_matches,
+            )
+            .into_iter()
+            .map(|game| {
+                (
+                    launcher.kind.clone(),
+                    game.id.clone(),
+                    game.title.clone(),
+                    game.nonsteam,
+                )
+            })
+            .collect();
             self.cover_art.request_many(
                 &context,
                 visible_games
                     .iter()
                     .filter_map(|game| {
                         let key = format!("{}:{}", launcher.kind, game.id);
-                        self.match_results.get(&key).and_then(|state| match state {
-                            MatchState::Ready(Some(matched)) => matched.cover.clone(),
-                            _ => None,
-                        })
+                        lookup_cover(
+                            self.match_results.get(&key),
+                            self.cover_matches.get(&key).map(|cover| &cover.state),
+                        )
+                        .map(str::to_string)
                     })
                     .collect::<Vec<_>>(),
             );
-            let columns = grid_columns(ui, 220.0, 4).min(visible_games.len().max(1));
-            let width = ui.available_width();
-            let gap = ui.spacing().item_spacing.x;
-            let card_width = (width - gap * (columns - 1) as f32) / columns as f32;
-            for row in visible_games.chunks(columns) {
-                ui.horizontal_top(|ui| {
-                    for game in row {
-                        let assignment_key = format!("{}:{}", launcher.kind, game.id);
-                        let match_key = assignment_key.clone();
-                        let mut assigned_profile =
-                            self.profiles.assignments.get(&assignment_key).cloned();
-                        let manual_links = self.manual_links.get(&launcher.kind, &game.id);
-                        let manual_link = manual_links.and_then(|links| links.first());
-                        let match_state = self.match_results.get(&match_key).cloned();
-                        let can_apply =
-                            matches!(launcher.kind.as_str(), "steam" | "lutris" | "heroic")
-                                || launcher.kind.starts_with(crate::custom::PREFIX);
-                        let game_title = if game.title.is_empty() {
-                            game.id.clone()
-                        } else {
-                            game.title.clone()
-                        };
-                        Frame::new()
-                            .fill(SURFACE)
-                            .stroke(Stroke::new(1.0, BORDER))
-                            .corner_radius(CornerRadius::same(15))
-                            .show(ui, |ui| {
-                                let content_width = (card_width - 2.0).max(1.0);
-                                ui.set_min_width(content_width);
-                                ui.set_max_width(content_width);
-                                ui.vertical(|ui| {
-                                    let matched_cover =
-                                        match_state.as_ref().and_then(|state| match state {
-                                            MatchState::Ready(Some(matched)) => {
-                                                matched.cover.as_deref()
-                                            }
-                                            _ => None,
-                                        });
-                                    self.cover_art.show(
-                                        ui,
-                                        game.cover.as_deref().or(matched_cover),
-                                        egui::vec2(content_width, 188.0),
-                                    );
-                                    components::card_body(ui, content_width, 176.0, |ui| {
-                                        ui.add_space(8.0);
-                                        ui.add_sized(
-                                            egui::vec2(ui.available_width(), 20.0),
-                                            egui::Label::new(
-                                                RichText::new(&game_title)
-                                                    .strong()
-                                                    .color(Color32::WHITE),
-                                            )
-                                            .truncate(),
-                                        )
-                                        .on_hover_text(
-                                            format!("{game_title}\nGame ID: {}", game.id),
+            components::card_grid(
+                ui,
+                &visible_games,
+                240.0,
+                300.0,
+                |game| egui::IdSalt::new(("launcher-card", &launcher.kind, &game.id)),
+                |ui, game, card_width| {
+                    let assignment_key = format!("{}:{}", launcher.kind, game.id);
+                    let match_key = assignment_key.clone();
+                    let mut assigned_profile =
+                        self.profiles.assignments.get(&assignment_key).cloned();
+                    let manual_links = self.manual_links.get(&launcher.kind, &game.id);
+                    let manual_link = manual_links.and_then(|links| links.first());
+                    let match_state = self.match_results.get(&match_key).cloned();
+                    let cover_match = self.cover_matches.get(&match_key).cloned();
+                    let can_apply = matches!(launcher.kind.as_str(), "steam" | "lutris" | "heroic")
+                        || launcher.kind.starts_with(crate::custom::PREFIX);
+                    let game_title = if game.title.is_empty() {
+                        game.id.clone()
+                    } else {
+                        game.title.clone()
+                    };
+                    let cover_state = cover_match.as_ref().map(|cover| &cover.state);
+                    let matched_cover = lookup_cover(match_state.as_ref(), cover_state);
+                    let cover = self
+                        .cover_art
+                        .preferred_url(game.cover.as_deref(), matched_cover);
+                    let loading_cover = self.cover_art.needs_fallback(game.cover.as_deref())
+                        && matches!(
+                            cover_lookup_state(match_state.as_ref(), cover_state),
+                            None | Some(MatchState::Loading)
+                        );
+                    let cover_error = if self.cover_art.needs_fallback(game.cover.as_deref()) {
+                        match cover_lookup_state(match_state.as_ref(), cover_state) {
+                            Some(MatchState::Error(error)) => Some(error.as_str()),
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                    components::LibraryCard {
+                        title: &game_title,
+                        game_id: &game.id,
+                        cover,
+                        loading_cover,
+                        cover_error,
+                    }
+                    .show(ui, &mut self.cover_art, card_width, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            if game.installed && launcher.kind != "bottles" {
+                                let play = ui.add_enabled(
+                                    self.launch_busy.is_none(),
+                                    egui::Button::new("Play"),
+                                );
+                                if play.clicked() {
+                                    launch_request = Some(LaunchRequest {
+                                        launcher: launcher.kind.clone(),
+                                        id: game.id.clone(),
+                                        title: game_title.clone(),
+                                        nonsteam: game.nonsteam,
+                                    });
+                                }
+                            }
+                            ui.label(
+                                RichText::new(if game.installed {
+                                    "Installed"
+                                } else {
+                                    "Available"
+                                })
+                                .size(10.0)
+                                .color(if game.installed {
+                                    Color32::from_rgb(110, 231, 183)
+                                } else {
+                                    MUTED
+                                }),
+                            );
+                            if game.nonsteam {
+                                ui.label(RichText::new("Non-Steam").size(10.0).color(PURPLE));
+                            }
+                            if game.playtime > 0 {
+                                ui.label(
+                                    RichText::new(format_playtime(game.playtime))
+                                        .size(10.0)
+                                        .color(MUTED),
+                                );
+                            }
+                        });
+                        ui.add_space(10.0);
+                        ui.label(RichText::new("Environment profile").size(10.0).color(MUTED));
+                        components::profile_picker(
+                            ui,
+                            egui::IdSalt::new(("profile-assignment", &assignment_key)),
+                            &mut assigned_profile,
+                            &self.profiles.profiles,
+                            "No profile",
+                        );
+                        if assigned_profile
+                            != self.profiles.assignments.get(&assignment_key).cloned()
+                        {
+                            match &assigned_profile {
+                                Some(profile_id) => {
+                                    self.profiles
+                                        .assignments
+                                        .insert(assignment_key.clone(), profile_id.clone());
+                                }
+                                None => {
+                                    self.profiles.assignments.remove(&assignment_key);
+                                }
+                            }
+                            profiles_changed = true;
+                        }
+                        let selected_profile = assigned_profile
+                            .as_deref()
+                            .and_then(|id| self.profiles.profile(id))
+                            .cloned();
+                        if let Some(profile) = selected_profile {
+                            let button_text = if launcher.kind == "steam" {
+                                "Apply (Steam closed)"
+                            } else {
+                                "Apply profile"
+                            };
+                            if ui
+                                .add_enabled(
+                                    can_apply && game.installed && self.apply_busy.is_none(),
+                                    egui::Button::new(button_text),
+                                )
+                                .clicked()
+                            {
+                                profile_apply_request = Some((
+                                    launcher.kind.clone(),
+                                    game.id.clone(),
+                                    game_title.clone(),
+                                    profile,
+                                ));
+                            }
+                        }
+                        if !can_apply {
+                            ui.label(
+                                RichText::new("Profile apply unavailable")
+                                    .size(10.0)
+                                    .color(MUTED),
+                            );
+                        }
+                        if launcher.kind != "bottles" {
+                            ui.add_space(4.0);
+                            ui.horizontal_wrapped(|ui| {
+                                match match_state.as_ref() {
+                                    Some(MatchState::Loading) => {
+                                        components::loading_message(
+                                            ui,
+                                            RichText::new("Matching…").size(11.0).color(MUTED),
                                         );
-                                        ui.add_space(5.0);
-                                        ui.horizontal_wrapped(|ui| {
-                                            if game.installed && launcher.kind != "bottles" {
-                                                let play = ui.add_enabled(
-                                                    self.launch_busy.is_none(),
-                                                    egui::Button::new("Play"),
-                                                );
-                                                if play.clicked() {
-                                                    launch_request = Some(LaunchRequest {
-                                                        launcher: launcher.kind.clone(),
-                                                        id: game.id.clone(),
-                                                        title: game_title.clone(),
-                                                        nonsteam: game.nonsteam,
-                                                    });
-                                                }
-                                            }
-                                            ui.label(
-                                                RichText::new(if game.installed {
-                                                    "Installed"
-                                                } else {
-                                                    "Available"
-                                                })
-                                                .size(10.0)
-                                                .color(if game.installed {
-                                                    Color32::from_rgb(110, 231, 183)
-                                                } else {
-                                                    MUTED
-                                                }),
-                                            );
-                                            if game.nonsteam {
-                                                ui.label(
-                                                    RichText::new("Non-Steam")
-                                                        .size(10.0)
-                                                        .color(PURPLE),
-                                                );
-                                            }
-                                            if game.playtime > 0 {
-                                                ui.label(
-                                                    RichText::new(format_playtime(game.playtime))
-                                                        .size(10.0)
-                                                        .color(MUTED),
-                                                );
-                                            }
-                                        });
-                                        ui.add_space(5.0);
-                                        ui.horizontal_wrapped(|ui| {
-                                            egui::ComboBox::from_id_salt((
-                                                "profile-assignment",
-                                                &assignment_key,
+                                    }
+                                    Some(MatchState::Ready(Some(matched))) => {
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{} reports",
+                                                matched.report_count
                                             ))
-                                            .width(ui.available_width().min(160.0))
-                                            .selected_text(
-                                                assigned_profile
-                                                    .as_ref()
-                                                    .and_then(|id| {
-                                                        available_profiles
-                                                            .iter()
-                                                            .find(|(profile_id, _)| {
-                                                                profile_id == id
-                                                            })
-                                                            .map(|(_, name)| name.as_str())
-                                                    })
-                                                    .unwrap_or("No profile"),
-                                            )
-                                            .show_ui(
-                                                ui,
-                                                |ui| {
-                                                    ui.selectable_value(
-                                                        &mut assigned_profile,
-                                                        None,
-                                                        "No profile",
-                                                    );
-                                                    for (id, name) in &available_profiles {
-                                                        ui.selectable_value(
-                                                            &mut assigned_profile,
-                                                            Some(id.clone()),
-                                                            name,
-                                                        );
-                                                    }
-                                                },
-                                            );
-                                        });
-                                        if assigned_profile
-                                            != self
-                                                .profiles
-                                                .assignments
-                                                .get(&assignment_key)
-                                                .cloned()
-                                        {
-                                            match &assigned_profile {
-                                                Some(profile_id) => {
-                                                    self.profiles.assignments.insert(
-                                                        assignment_key.clone(),
-                                                        profile_id.clone(),
-                                                    );
-                                                }
-                                                None => {
-                                                    self.profiles
-                                                        .assignments
-                                                        .remove(&assignment_key);
-                                                }
-                                            }
-                                            profiles_changed = true;
+                                            .size(11.0)
+                                            .color(PURPLE),
+                                        );
+                                        if let Some(rating) = &matched.rating {
+                                            rating_badge(ui, rating);
                                         }
-                                        let selected_profile = assigned_profile
-                                            .as_deref()
-                                            .and_then(|id| self.profiles.profile(id))
-                                            .cloned();
-                                        if let Some(profile) = selected_profile {
-                                            let button_text = if launcher.kind == "steam" {
-                                                "Apply (Steam closed)"
-                                            } else {
-                                                "Apply profile"
-                                            };
-                                            if ui
-                                                .add_enabled(
-                                                    can_apply
-                                                        && game.installed
-                                                        && self.apply_busy.is_none(),
-                                                    egui::Button::new(button_text),
-                                                )
-                                                .clicked()
-                                            {
-                                                profile_apply_request = Some((
+                                        if ui.small_button("Reports").clicked() {
+                                            open_matched_game = Some((
+                                                matched.slug.clone(),
+                                                launcher.kind.clone(),
+                                                game.id.clone(),
+                                                game.installed,
+                                            ));
+                                        }
+                                    }
+                                    Some(MatchState::Ready(None)) => {
+                                        ui.label(
+                                            RichText::new("No exact database match")
+                                                .size(11.0)
+                                                .color(MUTED),
+                                        );
+                                    }
+                                    Some(MatchState::Error(error)) => {
+                                        ui.label(
+                                            RichText::new(format!("Match failed: {error}"))
+                                                .size(11.0)
+                                                .color(Color32::LIGHT_RED),
+                                        );
+                                    }
+                                    None => {
+                                        if let Some(link) = manual_link {
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "Manual link: {}{}",
+                                                    link.title,
+                                                    manual_links
+                                                        .map(|links| links.len().saturating_sub(1))
+                                                        .filter(|count| *count > 0)
+                                                        .map(|count| format!(" (+{count} more)"))
+                                                        .unwrap_or_default()
+                                                ))
+                                                .size(11.0)
+                                                .color(PURPLE),
+                                            );
+                                            if ui.small_button("Reports").clicked() {
+                                                open_matched_game = Some((
+                                                    link.slug.clone(),
                                                     launcher.kind.clone(),
                                                     game.id.clone(),
-                                                    game_title.clone(),
-                                                    profile,
+                                                    game.installed,
                                                 ));
                                             }
-                                        }
-                                        if !can_apply {
+                                        } else {
                                             ui.label(
-                                                RichText::new("Profile apply unavailable")
-                                                    .size(10.0)
+                                                RichText::new("Not matched")
+                                                    .size(11.0)
                                                     .color(MUTED),
                                             );
                                         }
-                                        if launcher.kind != "bottles" {
-                                            ui.add_space(4.0);
-                                            ui.horizontal_wrapped(|ui| {
-                                                match match_state.as_ref() {
-                                                    Some(MatchState::Loading) => {
-                                                        ui.label(
-                                                            RichText::new("Matching…")
-                                                                .size(11.0)
-                                                                .color(MUTED),
-                                                        );
-                                                    }
-                                                    Some(MatchState::Ready(Some(matched))) => {
-                                                        ui.label(
-                                                            RichText::new(format!(
-                                                                "{} reports",
-                                                                matched.report_count
-                                                            ))
-                                                            .size(11.0)
-                                                            .color(PURPLE),
-                                                        );
-                                                        if let Some(rating) = &matched.rating {
-                                                            rating_badge(ui, rating);
-                                                        }
-                                                        if ui.small_button("Reports").clicked() {
-                                                            open_matched_game = Some((
-                                                                matched.slug.clone(),
-                                                                launcher.kind.clone(),
-                                                                game.id.clone(),
-                                                                game.installed,
-                                                            ));
-                                                        }
-                                                    }
-                                                    Some(MatchState::Ready(None)) => {
-                                                        ui.label(
-                                                            RichText::new(
-                                                                "No exact database match",
-                                                            )
-                                                            .size(11.0)
-                                                            .color(MUTED),
-                                                        );
-                                                    }
-                                                    Some(MatchState::Error(error)) => {
-                                                        ui.label(
-                                                            RichText::new(format!(
-                                                                "Match failed: {error}"
-                                                            ))
-                                                            .size(11.0)
-                                                            .color(Color32::LIGHT_RED),
-                                                        );
-                                                    }
-                                                    None => {
-                                                        if let Some(link) = manual_link {
-                                                            ui.label(
-                                                                RichText::new(format!(
-                                                                    "Manual link: {}{}",
-                                                                    link.title,
-                                                                    manual_links
-                                                                        .map(|links| links
-                                                                            .len()
-                                                                            .saturating_sub(1))
-                                                                        .filter(|count| *count > 0)
-                                                                        .map(|count| format!(
-                                                                            " (+{count} more)"
-                                                                        ))
-                                                                        .unwrap_or_default()
-                                                                ))
-                                                                .size(11.0)
-                                                                .color(PURPLE),
-                                                            );
-                                                            if ui.small_button("Reports").clicked()
-                                                            {
-                                                                open_matched_game = Some((
-                                                                    link.slug.clone(),
-                                                                    launcher.kind.clone(),
-                                                                    game.id.clone(),
-                                                                    game.installed,
-                                                                ));
-                                                            }
-                                                        } else {
-                                                            ui.label(
-                                                                RichText::new("Not matched")
-                                                                    .size(11.0)
-                                                                    .color(MUTED),
-                                                            );
-                                                        }
-                                                    }
-                                                }
-                                                if ui
-                                                    .add_enabled(
-                                                        !matches!(
-                                                            match_state.as_ref(),
-                                                            Some(MatchState::Loading)
-                                                        ),
-                                                        egui::Button::new("Match"),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    automatic_match_request = Some((
-                                                        launcher.kind.clone(),
-                                                        game.id.clone(),
-                                                        game_title.clone(),
-                                                        game.nonsteam,
-                                                    ));
-                                                }
-                                                if ui
-                                                    .add_enabled(
-                                                        !matches!(
-                                                            match_state.as_ref(),
-                                                            Some(MatchState::Loading)
-                                                        ),
-                                                        egui::Button::new("Link manually"),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    manual_match_request = Some((
-                                                        launcher.kind.clone(),
-                                                        game.id.clone(),
-                                                        game_title.clone(),
-                                                    ));
-                                                }
-                                                if ui
-                                                    .add_enabled(
-                                                        manual_link.is_some()
-                                                            && !matches!(
-                                                                match_state.as_ref(),
-                                                                Some(MatchState::Loading)
-                                                            ),
-                                                        egui::Button::new("Unlink"),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    unlink_match_request = Some((
-                                                        launcher.kind.clone(),
-                                                        game.id.clone(),
-                                                        match_key.clone(),
-                                                    ));
-                                                }
-                                            });
-                                        }
-                                    });
-                                });
+                                    }
+                                }
+                                if ui
+                                    .add_enabled(
+                                        !matches!(match_state.as_ref(), Some(MatchState::Loading)),
+                                        egui::Button::new("Match"),
+                                    )
+                                    .clicked()
+                                {
+                                    automatic_match_request = Some((
+                                        launcher.kind.clone(),
+                                        game.id.clone(),
+                                        game_title.clone(),
+                                        game.nonsteam,
+                                    ));
+                                }
+                                if ui
+                                    .add_enabled(
+                                        !matches!(match_state.as_ref(), Some(MatchState::Loading)),
+                                        egui::Button::new("Link manually"),
+                                    )
+                                    .clicked()
+                                {
+                                    manual_match_request = Some((
+                                        launcher.kind.clone(),
+                                        game.id.clone(),
+                                        game_title.clone(),
+                                    ));
+                                }
+                                if ui
+                                    .add_enabled(
+                                        manual_link.is_some()
+                                            && !matches!(
+                                                match_state.as_ref(),
+                                                Some(MatchState::Loading)
+                                            ),
+                                        egui::Button::new("Unlink"),
+                                    )
+                                    .clicked()
+                                {
+                                    unlink_match_request = Some((
+                                        launcher.kind.clone(),
+                                        game.id.clone(),
+                                        match_key.clone(),
+                                    ));
+                                }
                             });
-                    }
-                });
-                ui.add_space(10.0);
-            }
+                        }
+                    });
+                },
+            );
             if games.len() > self.launcher_limit
                 && ui
                     .button(format!("Show more ({})", games.len() - self.launcher_limit))
@@ -1718,6 +1673,7 @@ impl NativeApp {
             self.persist_profiles();
         }
         if let Some((launcher, id, key)) = unlink_match_request {
+            self.cover_matches.remove(&key);
             self.manual_links.remove(&launcher, &id);
             self.match_results.remove(&key);
             self.save_manual_links();
@@ -1726,7 +1682,13 @@ impl NativeApp {
             self.open_match_dialog(launcher, id, title);
         }
         if let Some((launcher, id, title, nonsteam)) = automatic_match_request {
-            self.request_match(launcher, id, title, nonsteam, &context);
+            self.request_match(launcher, id, title, nonsteam, &context, false);
+        }
+        for (launcher, id, title, nonsteam) in cover_match_requests {
+            let key = format!("{launcher}:{id}");
+            if !self.match_results.contains_key(&key) && !self.cover_matches.contains_key(&key) {
+                self.request_match(launcher, id, title, nonsteam, &context, true);
+            }
         }
         if let Some(request) = launch_request {
             self.request_launch(request);
@@ -2304,6 +2266,89 @@ fn shell_quote(value: &str) -> String {
     }
 }
 
+fn filtered_launcher_games<'a>(
+    launcher: &'a crate::launchers::LauncherInfo,
+    installed: bool,
+    source: components::SteamFilter,
+    query: &str,
+) -> Vec<&'a crate::launchers::LibraryGame> {
+    let query = query.trim().to_lowercase();
+    launcher
+        .games
+        .iter()
+        .filter(|game| game.installed == installed)
+        .filter(|game| launcher.kind != "steam" || source.includes(game.nonsteam))
+        .filter(|game| {
+            query.is_empty()
+                || game.title.to_lowercase().contains(&query)
+                || game.id.to_lowercase().contains(&query)
+        })
+        .collect()
+}
+
+fn cover_match_candidates<'a>(
+    games: &[&'a crate::launchers::LibraryGame],
+    launcher: &str,
+    covers: &cover_art::CoverArt,
+    matches: &HashMap<String, MatchState>,
+    cover_matches: &HashMap<String, CoverMatch>,
+) -> Vec<&'a crate::launchers::LibraryGame> {
+    let loading = cover_matches
+        .values()
+        .filter(|cover| matches!(cover.state, MatchState::Loading))
+        .count();
+    let mut seen = std::collections::HashSet::new();
+    games
+        .iter()
+        .copied()
+        .filter(|game| covers.needs_fallback(game.cover.as_deref()))
+        .filter(|game| {
+            let key = format!("{launcher}:{}", game.id);
+            !matches.contains_key(&key) && !cover_matches.contains_key(&key) && seen.insert(key)
+        })
+        .take(4_usize.saturating_sub(loading))
+        .collect()
+}
+
+fn finish_cover_lookup(
+    covers: &mut HashMap<String, CoverMatch>,
+    key: &str,
+    request: u64,
+    result: Result<Option<crate::matching::MatchedGame>, String>,
+) {
+    if let Some(cover) = covers.get_mut(key).filter(|cover| cover.request == request) {
+        cover.state = match result {
+            Ok(game) => MatchState::Ready(game),
+            Err(error) => MatchState::Error(error),
+        };
+    }
+}
+
+fn lookup_cover<'a>(
+    manual: Option<&'a MatchState>,
+    automatic: Option<&'a MatchState>,
+) -> Option<&'a str> {
+    match cover_lookup_state(manual, automatic) {
+        Some(MatchState::Ready(Some(game))) => game.cover.as_deref(),
+        _ => None,
+    }
+}
+
+fn cover_lookup_state<'a>(
+    manual: Option<&'a MatchState>,
+    automatic: Option<&'a MatchState>,
+) -> Option<&'a MatchState> {
+    if matches!(manual, Some(MatchState::Ready(_) | MatchState::Loading)) {
+        manual
+    } else {
+        automatic.or(manual)
+    }
+}
+
 #[cfg(test)]
 #[path = "../tests/unit/native_ui_profile_tests.rs"]
 mod profile_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/native_ui_launcher_filters.rs"]
+mod launcher_filter_tests;

@@ -665,7 +665,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     );
     if state.loading {
         ui.add_space(14.0);
-        ui.label(RichText::new("Detecting system…").color(MUTED));
+        super::components::loading_message(ui, "Detecting system…");
     }
     if let Some(info) = detected.as_ref() {
         if ui.available_width() >= 760.0 {
@@ -727,13 +727,13 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             ui.colored_label(Color32::LIGHT_RED, error);
         }
         None if state.systems_loading => {
-            ui.label(RichText::new("Loading saved systems…").color(MUTED));
+            super::components::loading_message(ui, "Loading saved systems…");
         }
         None => {}
     }
 
     if state.mutating {
-        ui.label(RichText::new("Saving system changes…").color(MUTED));
+        super::components::loading_message(ui, "Saving system changes…");
     }
     if let Some(error) = &state.error {
         ui.colored_label(Color32::LIGHT_RED, error);
@@ -748,7 +748,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
         );
     }
     if state.sync_busy {
-        ui.label(RichText::new("Synchronizing saved system…").color(MUTED));
+        super::components::loading_message(ui, "Synchronizing saved system…");
     }
     render_editor(ui, state, &context);
     render_confirmation(state, &context, detected.as_ref());
@@ -794,7 +794,7 @@ fn render_create(
                 }
             });
             if state.systems_loading {
-                ui.label(RichText::new("Loading your saved systems…").color(MUTED));
+                super::components::loading_message(ui, "Loading your saved systems…");
             } else if matches!(state.systems.as_ref(), Some(Ok(None))) {
                 ui.add_space(6.0);
                 ui.label(

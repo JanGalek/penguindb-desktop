@@ -1,6 +1,6 @@
 use super::{
     components::{self, GameCard, StatusKind},
-    grid_columns, NativeApp, RichText, MUTED,
+    NativeApp, RichText, MUTED,
 };
 use eframe::egui;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -147,7 +147,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
 
     if state.loading {
         ui.add_space(12.0);
-        components::status_message(ui, "Loading games…", StatusKind::Info);
+        components::loading_message(ui, "Loading games…");
     }
     if let Some(error) = &state.error {
         ui.add_space(10.0);
@@ -175,31 +175,30 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
         } else {
             ui.add_space(8.0);
             let mut open_slug = None;
-            let available_width = ui.available_width();
-            let columns = grid_columns(ui, 165.0, 5);
-            let gap = ui.spacing().item_spacing.x;
-            let card_width = (available_width - gap * (columns - 1) as f32) / columns as f32;
-            for row in results.games.chunks(columns) {
-                ui.horizontal(|ui| {
-                    for game in row {
-                        let response = GameCard {
-                            title: &game.title,
-                            cover: game.cover.as_deref(),
-                            rating: game.rating.as_deref(),
-                            report_count: game.report_count,
-                        }
-                        .show(
-                            ui,
-                            &mut app.cover_art,
-                            egui::IdSalt::new(("game-catalogue-card", game.slug.as_str())),
-                            card_width,
-                        );
-                        if response.clicked() {
-                            open_slug = Some(game.slug.clone());
-                        }
+            components::card_grid(
+                ui,
+                &results.games,
+                200.0,
+                280.0,
+                |game| egui::IdSalt::new(("game-catalogue-card", &game.slug)),
+                |ui, game, card_width| {
+                    let response = GameCard {
+                        title: &game.title,
+                        cover: game.cover.as_deref(),
+                        rating: game.rating.as_deref(),
+                        report_count: game.report_count,
                     }
-                });
-            }
+                    .show(
+                        ui,
+                        &mut app.cover_art,
+                        egui::IdSalt::new(("game-catalogue-card", game.slug.as_str())),
+                        card_width,
+                    );
+                    if response.clicked() {
+                        open_slug = Some(game.slug.clone());
+                    }
+                },
+            );
             if let Some(slug) = open_slug {
                 app.game_detail.open(slug, &context);
                 app.game_detail.set_back_page(super::Page::Games);

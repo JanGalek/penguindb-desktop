@@ -1250,7 +1250,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                     state.sync_runners(&context);
                 }
                 if state.account.runner_sync_busy {
-                    ui.label(RichText::new("Syncing runners…").color(MUTED));
+                    super::components::loading_message(ui, "Syncing runners…");
                 }
                 if let Some(error) = &state.account.runner_sync_error {
                     ui.label(RichText::new(error).color(Color32::LIGHT_RED));
@@ -1275,7 +1275,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                     state.sync_library(&context);
                 }
                 if state.account.library_sync_busy {
-                    ui.label(RichText::new("Scanning and syncing game libraries…").color(MUTED));
+                    super::components::loading_message(ui, "Scanning and syncing game libraries…");
                 }
                 if let Some(error) = &state.account.library_sync_error {
                     ui.label(RichText::new(error).color(Color32::LIGHT_RED));
@@ -1321,7 +1321,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                 });
                 if state.account.busy {
                     ui.add_space(5.0);
-                    ui.label(RichText::new("Signing in…").color(MUTED));
+                    super::components::loading_message(ui, "Signing in…");
                 }
                 if ui
                     .add_enabled(
@@ -1358,7 +1358,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                         .color(MUTED),
                 );
                 if state.account.backup_loading {
-                    ui.label(RichText::new("Checking account backup…").color(MUTED));
+                    super::components::loading_message(ui, "Checking account backup…");
                 } else if state.account.backup_exists {
                     ui.label(
                         RichText::new(format!(
@@ -1582,7 +1582,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             });
             if state.loading {
                 ui.add_space(6.0);
-                ui.label(RichText::new("Loading current folder…").color(MUTED));
+                super::components::loading_message(ui, "Loading current folder…");
             }
             if state.busy {
                 ui.add_space(6.0);

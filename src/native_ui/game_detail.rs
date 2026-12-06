@@ -457,7 +457,10 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
 
     if state.loading {
         ui.add_space(16.0);
-        ui.label(RichText::new("Loading game details…").color(MUTED));
+        super::components::loading_message(ui, "Loading game details…");
+    }
+    if let Some(title) = &state.runner_busy {
+        super::components::loading_message(ui, format!("Applying runner to {title}…"));
     }
     match state.data.clone() {
         Some(Ok((game, reports, extras))) => {
@@ -670,7 +673,8 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                                 runner_request = Some(target);
                             }
                         } else if state.runner_loading {
-                            ui.label(
+                            super::components::loading_message(
+                                ui,
                                 RichText::new("Checking installed runners…")
                                     .size(10.0)
                                     .color(MUTED),

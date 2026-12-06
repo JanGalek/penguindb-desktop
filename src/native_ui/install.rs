@@ -372,7 +372,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                     ui.label(RichText::new(error).color(Color32::LIGHT_RED));
                 }
                 None => {
-                    ui.label(RichText::new("Loading installed runners…").color(MUTED));
+                    components::loading_message(ui, "Loading installed runners…");
                 }
             }
 
@@ -382,25 +382,18 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                     .strong()
                     .color(Color32::WHITE),
             );
-            egui::ComboBox::from_id_salt("native-installer-profile")
-                .selected_text(
-                    app.profiles
-                        .profile(&state.profile_id)
-                        .map_or("None", |profile| profile.name.as_str()),
-                )
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut state.profile_id, String::new(), "None");
-                    for profile in &app.profiles.profiles {
-                        ui.selectable_value(
-                            &mut state.profile_id,
-                            profile.id.clone(),
-                            profile.name.as_str(),
-                        );
-                    }
-                });
+            let mut profile_id = (!state.profile_id.is_empty()).then(|| state.profile_id.clone());
+            components::profile_picker(
+                ui,
+                egui::IdSalt::new("native-installer-profile"),
+                &mut profile_id,
+                &app.profiles.profiles,
+                "None",
+            );
+            state.profile_id = profile_id.unwrap_or_default();
 
             if state.loading_runners {
-                ui.label(RichText::new("Scanning runners…").color(MUTED));
+                components::loading_message(ui, "Scanning runners…");
             }
             if let Some(Err(error)) = &state.runners {
                 ui.label(RichText::new(error).color(Color32::LIGHT_RED));

@@ -3,16 +3,22 @@ mod custom_game_fields;
 mod dialog;
 mod form_field;
 mod game_card;
+mod library_card;
+mod library_filters;
 mod page_heading;
+mod profile_picker;
 mod runner_usage;
 mod status;
 
-pub(super) use card_layout::{card_body, selection_card};
+pub(super) use card_layout::{card_body, card_cover, card_grid, content_column, selection_card};
 pub(super) use custom_game_fields::custom_game_fields;
 pub(super) use dialog::{confirmation_actions, dialog, result_dialog, ConfirmationAction};
 pub(super) use form_field::form_field;
 pub(super) use game_card::GameCard;
+pub(super) use library_card::LibraryCard;
+pub(super) use library_filters::{library_filters, SteamFilter};
 pub(super) use page_heading::{page_header, page_heading};
+pub(super) use profile_picker::profile_picker;
 pub(super) use runner_usage::{runner_usage, runner_usage_label, steam_default_summary};
 pub(super) use status::{loading_message, status_message, StatusKind};
 
