@@ -1,4 +1,4 @@
-use super::{Color32, CornerRadius, Frame, Margin, NativeApp, RichText, MUTED, PANEL, PURPLE};
+use super::{components, Color32, CornerRadius, Frame, Margin, NativeApp, RichText, MUTED, PANEL};
 use crate::installer::{InstallOutcome, InstallPlan};
 use crate::profiles::EnvironmentProfile;
 use eframe::egui;
@@ -308,24 +308,25 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(15))
         .show(ui, |ui| {
-            ui.label(
+            components::form_field(
+                ui,
                 RichText::new("Installer file")
                     .strong()
                     .color(Color32::WHITE),
-            );
-            ui.add(
                 egui::TextEdit::singleline(&mut state.installer_path)
                     .desired_width(f32::INFINITY)
                     .hint_text("~/Downloads/setup.exe"),
             );
-            ui.label(RichText::new("Game name").strong().color(Color32::WHITE));
-            ui.add(
+            components::form_field(
+                ui,
+                RichText::new("Game name").strong().color(Color32::WHITE),
                 egui::TextEdit::singleline(&mut state.title)
                     .desired_width(f32::INFINITY)
                     .hint_text("Game name"),
             );
-            ui.label(RichText::new("Games folder").strong().color(Color32::WHITE));
-            ui.add(
+            components::form_field(
+                ui,
+                RichText::new("Games folder").strong().color(Color32::WHITE),
                 egui::TextEdit::singleline(&mut state.games_root)
                     .desired_width(f32::INFINITY)
                     .hint_text("~/Games"),
@@ -412,7 +413,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                         && !state.installer_path.trim().is_empty()
                         && !state.title.trim().is_empty()
                         && !state.games_root.trim().is_empty(),
-                    egui::Button::new("Run installer").fill(PURPLE),
+                    components::primary_button("Run installer"),
                 )
                 .clicked()
             {
@@ -432,8 +433,8 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     if let Some(result) = &state.notice {
         ui.add_space(8.0);
         match result {
-            Ok(message) => ui.label(RichText::new(message).color(Color32::from_rgb(110, 231, 183))),
-            Err(error) => ui.label(RichText::new(error).color(Color32::LIGHT_RED)),
+            Ok(message) => components::status_message(ui, message, components::StatusKind::Success),
+            Err(error) => components::status_message(ui, error, components::StatusKind::Error),
         };
     }
 
@@ -454,8 +455,9 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                         .size(10.0)
                         .color(MUTED),
                 );
-                ui.label(RichText::new("Game program (usually an .exe file)").color(MUTED));
-                ui.add(
+                components::form_field(
+                    ui,
+                    RichText::new("Game program (usually an .exe file)").color(MUTED),
                     egui::TextEdit::singleline(&mut state.program_path)
                         .desired_width(f32::INFINITY)
                         .hint_text("~/Games/Game/drive_c/Program Files/Game/game.exe"),
@@ -463,7 +465,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                 if ui
                     .add_enabled(
                         !state.adding && !state.program_path.trim().is_empty(),
-                        egui::Button::new("Add to launchers").fill(PURPLE),
+                        components::primary_button("Add to launchers"),
                     )
                     .clicked()
                 {

@@ -473,34 +473,52 @@ pub(super) fn page(state: &mut State, ui: &mut egui::Ui) -> bool {
             .resizable(true)
             .default_width(520.0)
             .show(&context, |ui| {
-                ui.label("Game ID");
-                ui.text_edit_singleline(&mut game.game.id);
-                ui.label("Title");
-                ui.text_edit_singleline(&mut game.game.title);
-                ui.label("Command");
-                ui.add(
+                super::components::form_field(
+                    ui,
+                    "Game ID",
+                    egui::TextEdit::singleline(&mut game.game.id),
+                );
+                super::components::form_field(
+                    ui,
+                    "Title",
+                    egui::TextEdit::singleline(&mut game.game.title),
+                );
+                super::components::form_field(
+                    ui,
+                    "Command",
                     egui::TextEdit::multiline(&mut game.game.command)
                         .desired_rows(3)
                         .desired_width(f32::INFINITY),
                 );
-                ui.label("Working directory");
-                ui.text_edit_singleline(&mut game.game.cwd);
-                ui.label("Cover URL or path");
-                ui.text_edit_singleline(&mut game.game.cover);
-                ui.label("Environment variables (KEY=VALUE, one per line)");
-                ui.add(
+                super::components::form_field(
+                    ui,
+                    "Working directory",
+                    egui::TextEdit::singleline(&mut game.game.cwd),
+                );
+                super::components::form_field(
+                    ui,
+                    "Cover URL or path",
+                    egui::TextEdit::singleline(&mut game.game.cover),
+                );
+                super::components::form_field(
+                    ui,
+                    "Environment variables (KEY=VALUE, one per line)",
                     egui::TextEdit::multiline(&mut game.env)
                         .desired_rows(3)
                         .desired_width(f32::INFINITY),
                 );
-                ui.label("Wrapper commands (one per line)");
-                ui.add(
+                super::components::form_field(
+                    ui,
+                    "Wrapper commands (one per line)",
                     egui::TextEdit::multiline(&mut game.wrappers)
                         .desired_rows(2)
                         .desired_width(f32::INFINITY),
                 );
-                ui.label("Arguments");
-                ui.text_edit_singleline(&mut game.game.args);
+                super::components::form_field(
+                    ui,
+                    "Arguments",
+                    egui::TextEdit::singleline(&mut game.game.args),
+                );
                 if let Some(error) = &game.error {
                     ui.colored_label(Color32::LIGHT_RED, error);
                 }

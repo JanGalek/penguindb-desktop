@@ -1,6 +1,296 @@
 use super::*;
 
 #[test]
+fn latest_results_use_a_dismissible_dialog_instead_of_inline_notices() {
+    fn text_rect(shape: &egui::Shape, text: &str) -> Option<egui::Rect> {
+        match shape {
+            egui::Shape::Text(label) if label.galley.text() == text => {
+                Some(label.galley.rect.translate(label.pos.to_vec2()))
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| text_rect(shape, text)),
+            _ => None,
+        }
+    }
+    let backup = format!("/shared/{}/backup", "runner-folder/".repeat(20));
+    let warning = "Flatpak: Latest requires read access to the shared folder.";
+    for (width, success) in [(320.0, true), (800.0, true), (320.0, false)] {
+        let context = egui::Context::default();
+        super::super::configure_style(&context);
+        let mut state = State::default();
+        state.busy = true;
+        let result = if success {
+            Ok(crate::runners::LatestUpdate {
+                version: "GE-Proton11-17".into(),
+                changed: true,
+                backup: Some(backup.clone()),
+                warnings: vec![warning.into()],
+            })
+        } else {
+            Err("Cannot update Latest: original runner retained.".into())
+        };
+        state.tx.send(Task::Latest(result)).unwrap();
+        assert_eq!(state.poll(), success);
+        assert!(!state.busy);
+        assert!(state.notice.is_none());
+        let expected = state
+            .latest_result
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap_or_else(|error| error)
+            .clone();
+        if success {
+            assert!(expected.contains(&backup) && expected.contains(warning));
+        }
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 600.0));
+        let mut close = None;
+        let mut message = None;
+        for _ in 0..3 {
+            let output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |_| latest_result_dialog(&mut state, &context),
+            );
+            message = output
+                .shapes
+                .iter()
+                .find_map(|shape| text_rect(&shape.shape, &expected));
+            close = output
+                .shapes
+                .iter()
+                .find_map(|shape| text_rect(&shape.shape, "Close"));
+            output.drop_without_applying_deltas();
+        }
+        assert!(
+            message.expect("Result details must be rendered").width() <= width,
+            "Result text must wrap inside the viewport"
+        );
+        let position = close.expect("Result dialog must offer Close").center();
+        assert!(screen.contains(position));
+        for pressed in [true, false] {
+            let output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events: vec![
+                        egui::Event::PointerMoved(position),
+                        egui::Event::PointerButton {
+                            pos: position,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                    ..Default::default()
+                },
+                |_| latest_result_dialog(&mut state, &context),
+            );
+            output.drop_without_applying_deltas();
+        }
+        assert!(state.latest_result.is_none());
+        assert!(state.notice.is_none());
+    }
+}
+
+#[test]
+fn cancelling_latest_update_does_not_start_an_operation_or_change_selection() {
+    let context = egui::Context::default();
+    super::super::configure_style(&context);
+    let mut state = State::default();
+    state.latest_confirmation = Some("/original/folder".into());
+    state.selected_target = "/another/folder".into();
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+    fn cancel_rect(shape: &egui::Shape) -> Option<egui::Rect> {
+        match shape {
+            egui::Shape::Text(label) if label.galley.text() == "Cancel" => {
+                Some(label.galley.rect.translate(label.pos.to_vec2()))
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(cancel_rect),
+            _ => None,
+        }
+    }
+    let mut cancel = None;
+    for _ in 0..3 {
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |_| latest_dialog(&mut state, &context),
+        );
+        cancel = output
+            .shapes
+            .iter()
+            .find_map(|shape| cancel_rect(&shape.shape))
+            .map(|rect| rect.center());
+        output.drop_without_applying_deltas();
+    }
+    let position = cancel.expect("Latest confirmation must have a Cancel button");
+    for pressed in [true, false] {
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events: vec![
+                    egui::Event::PointerMoved(position),
+                    egui::Event::PointerButton {
+                        pos: position,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            },
+            |_| latest_dialog(&mut state, &context),
+        );
+        output.drop_without_applying_deltas();
+    }
+    assert!(state.latest_confirmation.is_none());
+    assert!(!state.busy);
+    assert_eq!(state.selected_target, "/another/folder");
+    assert!(matches!(
+        state.rx.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    ));
+}
+
+#[test]
+fn alias_only_release_shows_usage_without_treating_it_as_a_standalone_install() {
+    let alias = crate::runners::Runner {
+        name: "Proton-GE Latest".into(),
+        path: "/shared/Proton-GE Latest".into(),
+        size: 0,
+        shared_link: false,
+    };
+    let dir = RunnerDir {
+        launcher: "shared",
+        label: "Shared Proton",
+        path: "/shared".into(),
+        flatpak: false,
+        installable: true,
+        kind: "proton",
+        runners: vec![alias.clone()],
+    };
+    let releases: Vec<_> = ["GE-Proton11-17", "GE-Proton11-12"]
+        .into_iter()
+        .map(|tag| Release {
+            tag: tag.into(),
+            url: "https://example.invalid/runner.tar.gz".into(),
+            size: 500_000_000,
+            published: "2026-11-16".into(),
+            notes: None,
+        })
+        .collect();
+    for (width, extra_alias) in [
+        (320.0, false),
+        (320.0, true),
+        (1200.0, false),
+        (1200.0, true),
+    ] {
+        for installed_only in [false, true] {
+            let mut dir = dir.clone();
+            if extra_alias {
+                dir.runners.push(crate::runners::Runner {
+                    name: "Another Latest".into(),
+                    path: "/shared/Another Latest".into(),
+                    ..alias.clone()
+                });
+            }
+            let context = egui::Context::default();
+            super::super::configure_style(&context);
+            let mut state = State::default();
+            state.selected_target = dir.path.clone();
+            state.installed_only = installed_only;
+            state.usage = Some(Ok(UsageResult {
+                runners: dir
+                    .runners
+                    .iter()
+                    .enumerate()
+                    .map(|(index, runner)| crate::runner_usage::RunnerCount {
+                        path: runner.path.clone(),
+                        games: if index == 0 { 49 } else { 7 },
+                        bottles: 0,
+                        alias_games: 0,
+                        alias_for: None,
+                        alias_version: Some("GE-Proton11-12".into()),
+                        steam_default: index == 0,
+                    })
+                    .collect(),
+                warnings: Vec::new(),
+                steam_default: None,
+            }));
+            state
+                .releases
+                .insert(state.source.clone(), Ok(releases.clone()));
+            let mut other_dir = dir.clone();
+            for runner in &mut other_dir.runners {
+                runner.path = format!("/other/{}", runner.name);
+            }
+            assert!(release_aliases(&state.usage, &releases[1], &other_dir).is_empty());
+            let output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width + 16.0, 800.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        let available = ui.available_width();
+                        release_list(&mut state, ui, Some(std::slice::from_ref(&dir)), &context);
+                        assert!(ui.min_rect().width() <= available + 1.0);
+                    });
+                },
+            );
+            fn labels(shape: &egui::Shape, result: &mut Vec<String>) {
+                match shape {
+                    egui::Shape::Text(label) => result.push(label.galley.text().to_owned()),
+                    egui::Shape::Vec(shapes) => {
+                        for shape in shapes {
+                            labels(shape, result);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let mut text = Vec::new();
+            for shape in &output.shapes {
+                labels(&shape.shape, &mut text);
+            }
+            output.drop_without_applying_deltas();
+            assert!(text.iter().any(|label| label == "GE-Proton11-12"));
+            assert_eq!(
+                text.iter().any(|label| label == "GE-Proton11-17"),
+                !installed_only
+            );
+            assert!(text
+                .iter()
+                .any(|label| label.contains("Alias: Proton-GE Latest")));
+            assert!(text.iter().any(|label| label == "Steam default"));
+            assert!(text
+                .iter()
+                .any(|label| label.starts_with("49 detected games")));
+            assert_eq!(
+                text.iter()
+                    .any(|label| label.starts_with("7 detected games")),
+                extra_alias
+            );
+            assert_eq!(
+                text.iter()
+                    .filter(|label| *label == "Install separate copy")
+                    .count(),
+                1
+            );
+            assert!(!text
+                .iter()
+                .any(|label| matches!(label.as_str(), "Verify" | "Reinstall" | "Uninstall")));
+        }
+    }
+}
+
+#[test]
 fn migration_dialog_stays_inside_viewport_with_long_results() {
     let context = egui::Context::default();
     super::super::configure_style(&context);
@@ -304,6 +594,7 @@ fn release_rows_fit_wide_and_narrow_panels() {
                 bottles: 2,
                 alias_games: 0,
                 alias_for: Some("a-very-long-runner-alias-name".into()),
+                alias_version: None,
                 steam_default: true,
             }],
             warnings: Vec::new(),

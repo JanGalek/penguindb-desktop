@@ -132,6 +132,7 @@ enum Task {
     Releases(String, Result<Vec<Release>, String>),
     Progress(Progress),
     Install(Result<InstallResult, String>),
+    Latest(Result<crate::runners::LatestUpdate, String>),
     Inspect(Result<crate::runners::InspectionResult, String>),
     Remove(Result<(), String>),
     MigrationPlan(Result<crate::runner_migration::MigrationPlan, String>),
@@ -149,6 +150,8 @@ pub(super) struct State {
     installed_only: bool,
     release_limit: usize,
     changelog: Option<Release>,
+    latest_confirmation: Option<String>,
+    latest_result: Option<Result<String, String>>,
     dirs: Option<Result<Vec<RunnerDir>, String>>,
     loading_dirs: bool,
     usage: Option<Result<UsageResult, String>>,
@@ -189,6 +192,8 @@ impl Default for State {
             installed_only: false,
             release_limit: 15,
             changelog: None,
+            latest_confirmation: None,
+            latest_result: None,
             dirs: None,
             loading_dirs: false,
             usage: None,
@@ -322,6 +327,28 @@ impl State {
                     ))
                 });
             let _ = sender.send(Task::Install(result));
+            context.request_repaint();
+        });
+    }
+
+    fn update_latest(&mut self, target: String, context: &egui::Context) {
+        self.latest_confirmation = None;
+        self.latest_result = None;
+        self.busy = true;
+        self.busy_message = "Preparing and verifying Proton-GE Latest…".into();
+        self.progress = None;
+        self.notice = None;
+        let sender = self.tx.clone();
+        let context = context.clone();
+        thread::spawn(move || {
+            let result = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())
+                .and_then(|runtime| {
+                    runtime.block_on(crate::runners::update_ge_proton_latest(target))
+                });
+            let _ = sender.send(Task::Latest(result));
             context.request_repaint();
         });
     }
@@ -596,6 +623,29 @@ impl State {
                         Err(error) => Err(error),
                     });
                 }
+                Task::Latest(result) => {
+                    runners_changed |= result.is_ok();
+                    self.busy = false;
+                    self.busy_message.clear();
+                    self.dirs = None;
+                    self.usage = None;
+                    self.notice = None;
+                    self.latest_result = Some(result.map(|update| {
+                        let mut message = if update.changed {
+                            format!("Proton-GE Latest updated to {}.", update.version)
+                        } else {
+                            format!("Proton-GE Latest already uses {}.", update.version)
+                        };
+                        if let Some(backup) = update.backup {
+                            message.push_str(&format!("\nPrevious Latest copy kept at {backup}."));
+                        }
+                        if !update.warnings.is_empty() {
+                            message.push('\n');
+                            message.push_str(&update.warnings.join("\n"));
+                        }
+                        message
+                    }));
+                }
                 Task::Inspect(result) => {
                     runners_changed |= result.as_ref().is_ok_and(|result| result.backup.is_some());
                     self.busy = false;
@@ -858,6 +908,15 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             }
             ui.label(RichText::new("Verify and reinstall download the selected release again. Verification compares files and permissions, not signatures. Close games and launchers before reinstalling. Removing a shared runner also removes its launcher links.").size(12.0).color(MUTED));
             ui.add_space(8.0);
+            if state.source == "ge-proton" {
+                ui.label(RichText::new("GE-Proton installs update Latest to the newest installed version. Close games and launchers first.").size(11.0).color(MUTED));
+                if ui.add_enabled(!state.busy && !state.migration.busy && !state.migration.scanning && !state.migration.separating && dirs.is_some() && !state.selected_target.is_empty(), egui::Button::new("Update Latest"))
+                    .on_hover_text("Synchronize existing installations without downloading another release.").clicked()
+                {
+                    state.latest_confirmation = Some(state.selected_target.clone());
+                }
+                ui.add_space(8.0);
+            }
             ui.checkbox(&mut state.installed_only, "Installed versions only");
             if state.busy {
                 let message = state.progress.as_ref().map_or_else(
@@ -866,6 +925,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                         "download" if progress.total > 0 => format!("Downloading {}: {}%", progress.tag, progress.downloaded.saturating_mul(100) / progress.total),
                         "download" => format!("Downloading {}: {}", progress.tag, format_size(progress.downloaded)),
                         "extract" => format!("Extracting {}…", progress.tag),
+                        "latest" => "Updating and verifying Proton-GE Latest…".into(),
                         _ => format!("Working on {}…", progress.tag),
                     },
                 );
@@ -1025,6 +1085,9 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             }
         });
 
+    latest_dialog(state, &context);
+    latest_result_dialog(state, &context);
+
     if let Some(release) = state.changelog.clone() {
         let mut open = true;
         components::dialog(&context, format!("Changelog · {}", release.tag))
@@ -1117,6 +1180,55 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     }
 }
 
+fn latest_dialog(state: &mut State, context: &egui::Context) {
+    if let Some(target) = state.latest_confirmation.clone() {
+        components::dialog(context, "Update Proton-GE Latest?")
+            .collapsible(false).resizable(false).default_width(540.0)
+            .show(context, |ui| {
+                ui.label("Close games and launchers first. Latest will use the newest installed GE-Proton build, while keeping its Steam tool identifier unchanged.");
+                ui.label(RichText::new(format!("Folder: {target}")).color(MUTED));
+                ui.label("An independent copy is verified before replacement. The previous alias is retained as a hidden backup; copies and backups require additional disk space.");
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!state.busy && !state.migration.busy && !state.migration.scanning && !state.migration.separating, components::primary_button("Update Latest")).clicked() {
+                        state.update_latest(target.clone(), context);
+                    }
+                    if ui.button("Cancel").clicked() { state.latest_confirmation = None; }
+                });
+            });
+    }
+}
+
+fn latest_result_dialog(state: &mut State, context: &egui::Context) {
+    let Some(result) = &state.latest_result else {
+        return;
+    };
+    let mut open = true;
+    let mut close = false;
+    components::dialog(context, "Proton-GE Latest update")
+        .open(&mut open)
+        .collapsible(false)
+        .default_width(640.0)
+        .show(context, |ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+            egui::ScrollArea::vertical()
+                .id_salt("latest-update-result")
+                .max_height((context.content_rect().height() * 0.6).min(400.0))
+                .show(ui, |ui| match result {
+                    Ok(message) => {
+                        components::status_message(ui, message, components::StatusKind::Success);
+                    }
+                    Err(error) => {
+                        components::status_message(ui, error, components::StatusKind::Error);
+                    }
+                });
+            ui.add_space(10.0);
+            close = ui.button("Close").clicked();
+        });
+    if !open || close {
+        state.latest_result = None;
+    }
+}
+
 fn usage_warnings(state: &State, ui: &mut egui::Ui) {
     match &state.usage {
         Some(Ok(usage)) if !usage.warnings.is_empty() => {
@@ -1188,7 +1300,10 @@ fn release_list(
         let installed = target
             .map(|dir| release_runners(&releases, release, dir))
             .unwrap_or_default();
-        if state.installed_only && installed.is_empty() {
+        let aliases = target
+            .map(|dir| release_aliases(&state.usage, release, dir))
+            .unwrap_or_default();
+        if state.installed_only && installed.is_empty() && aliases.is_empty() {
             continue;
         }
         if !state.installed_only && visible >= state.release_limit {
@@ -1228,7 +1343,7 @@ fn release_list(
                         ui.allocate_ui_with_layout(
                             egui::vec2(info_width, 44.0),
                             egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| release_information(ui, release, &installed, latest),
+                            |ui| release_information(ui, release, &installed, &aliases, latest),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             release_controls(state, ui, target, &installed, release, context, true);
@@ -1236,7 +1351,7 @@ fn release_list(
                     });
                 } else {
                     ui.horizontal_wrapped(|ui| {
-                        release_information(ui, release, &installed, latest)
+                        release_information(ui, release, &installed, &aliases, latest)
                     });
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
@@ -1254,6 +1369,14 @@ fn release_list(
                         }
                     }
                 }
+                if installed.is_empty() && aliases.len() > 1 {
+                    for alias in &aliases {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(&alias.name).size(11.0).color(MUTED));
+                            runner_usage(ui, &state.usage, &alias.path);
+                        });
+                    }
+                }
             });
     }
     if visible == 0 {
@@ -1268,6 +1391,7 @@ fn release_information(
     ui: &mut egui::Ui,
     release: &Release,
     installed: &[&crate::runners::Runner],
+    aliases: &[&crate::runners::Runner],
     latest: bool,
 ) {
     if latest {
@@ -1301,7 +1425,7 @@ fn release_information(
             .map(|runner| runner.name.as_str())
             .collect::<Vec<_>>()
             .join(", ");
-        let details = if installed_names.is_empty() {
+        let mut details = if installed_names.is_empty() {
             format!("{} · {}", release.published, format_size(release.size))
         } else {
             format!(
@@ -1311,6 +1435,14 @@ fn release_information(
                 installed_names
             )
         };
+        if !aliases.is_empty() {
+            let names = aliases
+                .iter()
+                .map(|runner| runner.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            details.push_str(&format!(" · Alias: {names}"));
+        }
         ui.label(RichText::new(details).size(12.0).color(MUTED));
     });
 }
@@ -1355,15 +1487,33 @@ fn release_primary_actions(
     right_to_left: bool,
 ) {
     if installed.is_empty() {
+        let aliases = target
+            .map(|dir| release_aliases(&state.usage, release, dir))
+            .unwrap_or_default();
+        if !right_to_left && aliases.len() == 1 {
+            for alias in &aliases {
+                runner_usage(ui, &state.usage, &alias.path);
+            }
+        }
         if ui
             .add_enabled(
                 !state.busy && target.is_some(),
-                components::primary_button("Install"),
+                components::primary_button(if aliases.is_empty() { "Install" } else { "Install separate copy" }),
             )
+            .on_hover_text(if aliases.is_empty() {
+                "Install this release in the selected folder."
+            } else {
+                "Install a versioned copy. GE-Proton also updates Latest to the newest installed build; Steam's tool identifier is preserved."
+            })
             .clicked()
         {
             state.selected_release = Some(release.tag.clone());
             state.install(context);
+        }
+        if right_to_left && aliases.len() == 1 {
+            for alias in &aliases {
+                runner_usage(ui, &state.usage, &alias.path);
+            }
         }
     } else if installed.len() == 1 {
         if let Some(dir) = target {
@@ -1448,6 +1598,25 @@ fn release_runners<'a>(
         .iter()
         .filter(|runner| {
             matching_release(releases, &runner.name).is_some_and(|found| found.tag == release.tag)
+        })
+        .collect()
+}
+
+fn release_aliases<'a>(
+    usage: &Option<Result<UsageResult, String>>,
+    release: &Release,
+    dir: &'a RunnerDir,
+) -> Vec<&'a crate::runners::Runner> {
+    let Some(Ok(usage)) = usage else {
+        return Vec::new();
+    };
+    dir.runners
+        .iter()
+        .filter(|runner| {
+            usage.runners.iter().any(|count| {
+                count.path == runner.path
+                    && count.alias_version.as_deref() == Some(release.tag.as_str())
+            })
         })
         .collect()
 }

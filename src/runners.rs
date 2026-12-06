@@ -1,3 +1,7 @@
+mod ge_latest;
+
+pub(crate) use ge_latest::LatestUpdate;
+
 use crate::launchers::{config_home, data_home, flatpak, home};
 use serde::Serialize;
 use std::fs;
@@ -699,10 +703,29 @@ pub(crate) async fn install_runner_with_progress(
         (Ok(_), Err(e)) => return Err(e),
         (Err(e), Err(cleanup)) => return Err(format!("{e}; {cleanup}")),
     };
+    let latest = if source == "ge-proton" {
+        emit("latest", 0, 0);
+        let root = target.clone();
+        Some(
+            tokio::task::spawn_blocking(move || ge_latest::update(&root))
+                .await
+                .map_err(|error| format!("Runner installed, but Latest update failed: {error}"))?
+                .map_err(|error| format!("Runner installed, but Latest update failed: {error}"))?,
+        )
+    } else {
+        None
+    };
+    let mut latest_messages = Vec::new();
+    if let Some(latest) = &latest {
+        latest_messages.push(format!("Proton-GE Latest uses {}.", latest.version));
+        if let Some(backup) = &latest.backup {
+            latest_messages.push(format!("Previous Latest copy kept at {backup}."));
+        }
+    }
     if !share {
         return Ok(InstallResult {
             linked: 0,
-            warnings: Vec::new(),
+            warnings: latest_messages,
         });
     }
     let runner = &installed[0];
@@ -745,6 +768,12 @@ pub(crate) async fn install_runner_with_progress(
         compatible.push(location);
     }
     let mut outcome = link_runner(runner, &tag, &compatible);
+    if latest.is_some() {
+        outcome
+            .warnings
+            .extend(ge_latest::link_shared(&target, &compatible));
+    }
+    outcome.warnings.extend(latest_messages);
     outcome.warnings.extend(warnings);
     if outcome.linked == 0 && outcome.warnings.is_empty() {
         outcome.warnings.push(
@@ -752,6 +781,38 @@ pub(crate) async fn install_runner_with_progress(
         );
     }
     Ok(outcome)
+}
+
+pub(crate) async fn update_ge_proton_latest(target: String) -> Result<LatestUpdate, String> {
+    let _guard = crate::runner_migration::begin_runner_operation()?;
+    let root = PathBuf::from(target);
+    if !root.is_absolute() {
+        return Err("Runner installation paths must be absolute.".into());
+    }
+    let location = managed_location(&root)?
+        .filter(|location| location.kind == "proton")
+        .ok_or("This folder is not a managed Proton location.")?;
+    tokio::task::spawn_blocking(move || {
+        let mut update = ge_latest::update(&root)?;
+        if location.launcher == "shared" {
+            let compatible: Vec<_> = locations()
+                .into_iter()
+                .filter(|location| location.kind == "proton")
+                .collect();
+            update
+                .warnings
+                .extend(ge_latest::link_shared(&root, &compatible));
+            for location in compatible.iter().filter(|location| location.flatpak) {
+                update.warnings.push(format!(
+                    "{} (Flatpak): Latest requires read access to {}; allow the shared folder in Flatseal if needed.",
+                    location.label, root.display()
+                ));
+            }
+        }
+        Ok(update)
+    })
+    .await
+    .map_err(|error| format!("Cannot update Latest: {error}"))?
 }
 
 #[derive(Serialize)]

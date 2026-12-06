@@ -36,6 +36,7 @@ pub struct RunnerCount {
     pub bottles: usize,
     pub alias_games: usize,
     pub alias_for: Option<String>,
+    pub alias_version: Option<String>,
     pub steam_default: bool,
 }
 
@@ -287,6 +288,15 @@ impl Collector {
                             .count()
                     }),
                     alias_for: alias_for.get(&candidate.path).cloned(),
+                    alias_version: if is_latest_alias(&candidate.name) {
+                        versions
+                            .get(&candidate.identity)
+                            .and_then(Option::as_ref)
+                            .and_then(|version| version.split_whitespace().last())
+                            .map(str::to_owned)
+                    } else {
+                        None
+                    },
                     steam_default: steam_defaults.contains(&candidate.identity),
                 }
             })

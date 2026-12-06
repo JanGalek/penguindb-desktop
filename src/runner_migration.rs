@@ -207,7 +207,7 @@ fn validate_selections(
     Ok(())
 }
 
-fn copy_tree(
+pub(crate) fn copy_tree(
     source: &Path,
     dest: &Path,
     root: &Path,

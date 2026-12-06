@@ -280,6 +280,12 @@ fn default_alias_keeps_its_version_when_only_a_newer_release_is_installed() {
     collector.steam_defaults.insert(identity.clone());
     collector.record(identity, "steam:1", false);
     let result = collector.finish();
+    let alias = result
+        .runners
+        .iter()
+        .find(|runner| runner.steam_default)
+        .unwrap();
+    assert_eq!(alias.alias_version.as_deref(), Some("GE-Proton11-12"));
     let default = result.steam_default.unwrap();
     assert_eq!(default.name, "Proton-GE Latest");
     assert_eq!(default.version.as_deref(), Some("GE-Proton11-12"));
