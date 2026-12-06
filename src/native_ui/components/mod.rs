@@ -1,0 +1,78 @@
+mod dialog;
+mod game_card;
+mod page_heading;
+mod runner_usage;
+mod status;
+
+pub(super) use dialog::dialog;
+pub(super) use game_card::GameCard;
+pub(super) use page_heading::page_heading;
+pub(super) use runner_usage::{runner_usage, runner_usage_label, steam_default_summary};
+pub(super) use status::{loading_message, status_message, StatusKind};
+
+use super::{Color32, CornerRadius, Frame, Margin, RichText, Stroke, BORDER, PURPLE, SURFACE};
+use eframe::egui;
+
+pub(super) fn primary_button(label: &str) -> egui::Button<'_> {
+    egui::Button::new(label).fill(PURPLE)
+}
+
+pub(super) fn destructive_button(label: &str) -> egui::Button<'_> {
+    egui::Button::new(label).fill(Color32::from_rgb(100, 30, 42))
+}
+
+pub(super) fn panel() -> Frame {
+    Frame::new()
+        .fill(SURFACE)
+        .stroke(Stroke::new(1.0, BORDER))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::same(14))
+}
+
+pub(super) fn tab_group<R>(
+    ui: &mut egui::Ui,
+    add_tabs: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<R> {
+    Frame::new()
+        .fill(Color32::from_rgb(25, 28, 37))
+        .stroke(Stroke::new(1.0, BORDER))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::same(3))
+        .show(ui, |ui| ui.horizontal_wrapped(add_tabs).inner)
+}
+
+pub(super) fn tab(selected: bool, label: &str) -> egui::Button<'_> {
+    egui::Button::selectable(selected, label).fill(if selected {
+        Color32::from_rgb(60, 46, 91)
+    } else {
+        Color32::TRANSPARENT
+    })
+}
+
+pub(super) fn rating_badge(ui: &mut egui::Ui, rating: &str) {
+    let color = match rating.to_ascii_lowercase().as_str() {
+        "platinum" => Color32::from_rgb(192, 132, 252),
+        "gold" => Color32::from_rgb(250, 204, 21),
+        "silver" => Color32::from_rgb(203, 213, 225),
+        "bronze" => Color32::from_rgb(251, 146, 60),
+        "native" => Color32::from_rgb(74, 222, 128),
+        "borked" => Color32::from_rgb(248, 113, 113),
+        _ => Color32::from_rgb(167, 139, 250),
+    };
+    Frame::new()
+        .fill(Color32::from_rgba_unmultiplied(
+            color.r(),
+            color.g(),
+            color.b(),
+            28,
+        ))
+        .stroke(Stroke::new(
+            1.0,
+            Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 80),
+        ))
+        .corner_radius(CornerRadius::same(20))
+        .inner_margin(Margin::symmetric(8, 3))
+        .show(ui, |ui| {
+            ui.label(RichText::new(rating).size(10.0).strong().color(color));
+        });
+}

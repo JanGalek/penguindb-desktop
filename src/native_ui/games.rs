@@ -1,6 +1,6 @@
 use super::{
-    Color32, CornerRadius, Frame, Margin, NativeApp, RichText, Stroke, BORDER, MUTED, PURPLE,
-    SURFACE,
+    components::{self, GameCard, StatusKind},
+    grid_columns, NativeApp, RichText, MUTED,
 };
 use eframe::egui;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -102,21 +102,15 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     }
 
     ui.add_space(16.0);
-    ui.heading(
-        RichText::new("Games")
-            .size(28.0)
-            .strong()
-            .color(Color32::WHITE),
-    );
-    ui.label(
-        RichText::new("Search PenguinDB and browse community compatibility reports.")
-            .size(13.0)
-            .color(MUTED),
+    components::page_heading(
+        ui,
+        "Games",
+        "Search PenguinDB and browse community compatibility reports.",
     );
     ui.add_space(14.0);
 
     let mut submit = false;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let response = ui.add(
             egui::TextEdit::singleline(&mut state.query)
                 .hint_text("Search games…")
@@ -153,11 +147,11 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
 
     if state.loading {
         ui.add_space(12.0);
-        ui.label(RichText::new("Loading games…").color(MUTED));
+        components::status_message(ui, "Loading games…", StatusKind::Info);
     }
     if let Some(error) = &state.error {
         ui.add_space(10.0);
-        ui.label(RichText::new(error).color(Color32::LIGHT_RED));
+        components::status_message(ui, error, StatusKind::Error);
     }
 
     if let Some(results) = state.results.clone() {
@@ -182,59 +176,27 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             ui.add_space(8.0);
             let mut open_slug = None;
             let available_width = ui.available_width();
-            let columns = if available_width >= 820.0 {
-                3
-            } else if available_width >= 500.0 {
-                2
-            } else {
-                1
-            };
+            let columns = grid_columns(ui, 165.0, 5);
             let gap = ui.spacing().item_spacing.x;
             let card_width = (available_width - gap * (columns - 1) as f32) / columns as f32;
-            let content_width = card_width - 28.0;
             for row in results.games.chunks(columns) {
                 ui.horizontal(|ui| {
                     for game in row {
-                        Frame::new()
-                            .fill(SURFACE)
-                            .stroke(Stroke::new(1.0, BORDER))
-                            .corner_radius(CornerRadius::same(12))
-                            .inner_margin(Margin::same(14))
-                            .show(ui, |ui| {
-                                ui.set_min_width(content_width);
-                                ui.set_max_width(content_width);
-                                ui.horizontal(|ui| {
-                                    app.cover_art.show(
-                                        ui,
-                                        game.cover.as_deref(),
-                                        egui::vec2(72.0, 96.0),
-                                    );
-                                    ui.vertical(|ui| {
-                                        ui.label(
-                                            RichText::new(&game.title)
-                                                .strong()
-                                                .color(Color32::WHITE),
-                                        );
-                                        ui.add_space(8.0);
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "{} reports{}",
-                                                game.report_count,
-                                                game.rating
-                                                    .as_deref()
-                                                    .map(|rating| format!(" · {rating}"))
-                                                    .unwrap_or_default()
-                                            ))
-                                            .size(11.0)
-                                            .color(PURPLE),
-                                        );
-                                        ui.add_space(8.0);
-                                        if ui.button("View details").clicked() {
-                                            open_slug = Some(game.slug.clone());
-                                        }
-                                    });
-                                });
-                            });
+                        let response = GameCard {
+                            title: &game.title,
+                            cover: game.cover.as_deref(),
+                            rating: game.rating.as_deref(),
+                            report_count: game.report_count,
+                        }
+                        .show(
+                            ui,
+                            &mut app.cover_art,
+                            egui::IdSalt::new(("game-catalogue-card", game.slug.as_str())),
+                            card_width,
+                        );
+                        if response.clicked() {
+                            open_slug = Some(game.slug.clone());
+                        }
                     }
                 });
             }

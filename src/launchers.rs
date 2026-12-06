@@ -201,6 +201,50 @@ const STEAM_TOOLS: [&str; 4] = [
     "Steam Controller",
 ];
 
+pub(crate) fn steam_libraries(root: &Path) -> Result<Vec<PathBuf>, String> {
+    use crate::vdf::Node;
+    let mut libraries = vec![root.join("steamapps")];
+    let path = root.join("steamapps/libraryfolders.vdf");
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(libraries),
+        Err(error) => return Err(format!("Cannot read {}: {error}", path.display())),
+    };
+    let tree = crate::vdf::parse(&text)
+        .map_err(|error| format!("Cannot parse {}: {error}", path.display()))?;
+    let folders = tree
+        .iter()
+        .find_map(|(key, value)| match value {
+            Node::Object(folders) if key.eq_ignore_ascii_case("libraryfolders") => Some(folders),
+            _ => None,
+        })
+        .ok_or_else(|| format!("Missing libraryfolders object in {}.", path.display()))?;
+    for (index, folder) in folders
+        .iter()
+        .filter(|(index, _)| index.parse::<u32>().is_ok())
+    {
+        let location = match folder {
+            Node::Value(location) => Some(location),
+            Node::Object(fields) => fields.iter().find_map(|(key, value)| match value {
+                Node::Value(location) if key.eq_ignore_ascii_case("path") => Some(location),
+                _ => None,
+            }),
+        }
+        .filter(|location| Path::new(location).is_absolute())
+        .ok_or_else(|| {
+            format!(
+                "Invalid Steam library path for {index} in {}.",
+                path.display()
+            )
+        })?;
+        let dir = Path::new(location).join("steamapps");
+        if !libraries.contains(&dir) {
+            libraries.push(dir);
+        }
+    }
+    Ok(libraries)
+}
+
 pub(crate) fn scan_steam() -> LauncherInfo {
     let mut info = LauncherInfo {
         kind: "steam".into(),
@@ -216,15 +260,13 @@ pub(crate) fn scan_steam() -> LauncherInfo {
     info.root = Some(root.display().to_string());
     info.flatpak = is_flatpak;
 
-    let mut libraries = vec![root.join("steamapps")];
-    if let Ok(text) = fs::read_to_string(root.join("steamapps/libraryfolders.vdf")) {
-        for path in vdf_values(&text, "path") {
-            let dir = Path::new(&path).join("steamapps");
-            if !libraries.contains(&dir) {
-                libraries.push(dir);
-            }
+    let libraries = match steam_libraries(&root) {
+        Ok(libraries) => libraries,
+        Err(error) => {
+            info.error = Some(error);
+            vec![root.join("steamapps")]
         }
-    }
+    };
 
     let mut installed = std::collections::HashSet::new();
     for dir in libraries {
@@ -576,78 +618,5 @@ pub(crate) fn scan_all() -> Vec<LauncherInfo> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{data_home_for, vdf_values};
-    use std::path::{Path, PathBuf};
-
-    #[test]
-    fn reads_vdf_values() {
-        let text = "\"AppState\"\n{\n\t\"appid\"\t\t\"480\"\n\t\"name\"\t\t\"Spacewar\"\n}";
-        assert_eq!(vdf_values(text, "appid").next().as_deref(), Some("480"));
-        assert_eq!(vdf_values(text, "name").next().as_deref(), Some("Spacewar"));
-        assert!(vdf_values(text, "missing").next().is_none());
-    }
-
-    #[test]
-    fn flatpak_uses_host_data_home_for_native_steam_and_shared_runners() {
-        assert_eq!(
-            data_home_for(
-                Path::new("/home/deck"),
-                Some(PathBuf::from("/app/data")),
-                true
-            ),
-            PathBuf::from("/home/deck/.local/share")
-        );
-        assert_eq!(
-            data_home_for(
-                Path::new("/home/deck"),
-                Some(PathBuf::from("/custom/data")),
-                false
-            ),
-            PathBuf::from("/custom/data")
-        );
-    }
-
-    #[test]
-    fn converts_iso_dates() {
-        assert_eq!(super::iso_to_epoch("1970-01-02T00:00:01.5Z"), Some(86_401));
-        assert_eq!(
-            super::iso_to_epoch("2026-04-29T05:16:53.676Z"),
-            Some(1_777_439_813)
-        );
-        assert_eq!(super::iso_to_epoch("nonsense"), None);
-    }
-
-    #[test]
-    fn parses_shortcuts() {
-        let mut d = b"\0shortcuts\0\x000\0\x02appid\0".to_vec();
-        d.extend_from_slice(&0x8000_0001u32.to_le_bytes());
-        d.extend_from_slice(b"\x01AppName\0My Game\0\x08\x08");
-        assert_eq!(
-            super::parse_shortcuts(&d),
-            vec![(0x8000_0001, "My Game".to_string())]
-        );
-    }
-
-    #[test]
-    #[ignore = "reads the launchers installed on this machine"]
-    fn scans_this_machine() {
-        for l in [
-            super::scan_steam(),
-            super::scan_lutris(),
-            super::scan_heroic(),
-            super::scan_bottles(),
-        ] {
-            println!(
-                "{}: root={:?} games={} installed={} nonsteam={} err={:?} first={:?}",
-                l.kind,
-                l.root,
-                l.games.len(),
-                l.games.iter().filter(|g| g.installed).count(),
-                l.games.iter().filter(|g| g.nonsteam).count(),
-                l.error,
-                l.games.first().map(|g| &g.title)
-            );
-        }
-    }
-}
+#[path = "../tests/unit/launchers.rs"]
+mod tests;

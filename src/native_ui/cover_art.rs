@@ -2,7 +2,8 @@ use super::{BORDER, MUTED, PANEL};
 use eframe::egui::{self, ColorImage, Context, CornerRadius, Frame, Margin, RichText, Stroke};
 use futures_util::stream::{self, StreamExt};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::io::Cursor;
+use std::io::{Cursor, Read};
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::Duration;
@@ -156,6 +157,46 @@ impl CoverArt {
         });
     }
 
+    pub(super) fn request_local_many(
+        &mut self,
+        context: &Context,
+        paths: impl IntoIterator<Item = String>,
+    ) {
+        let mut seen = HashSet::new();
+        let mut paths_to_load = Vec::new();
+        for path in paths {
+            if !seen.insert(path.clone())
+                || self.textures.contains_key(&path)
+                || self.pending.contains(&path)
+                || self.failures.contains_key(&path)
+            {
+                continue;
+            }
+            match validate_local_cover_path(&path) {
+                Ok(()) => {
+                    self.pending.insert(path.clone());
+                    paths_to_load.push(path);
+                }
+                Err(error) => self.remember_failure(path, error),
+            }
+        }
+        if paths_to_load.is_empty() {
+            return;
+        }
+
+        let sender = self.tx.clone();
+        let context = context.clone();
+        thread::spawn(move || {
+            for path in paths_to_load {
+                let result = load_local_cover(&path);
+                if sender.send(LoadedCover { url: path, result }).is_err() {
+                    return;
+                }
+                context.request_repaint();
+            }
+        });
+    }
+
     pub(super) fn show(&mut self, ui: &mut egui::Ui, url: Option<&str>, bounds: egui::Vec2) {
         let Some(url) = url else {
             self.show_placeholder(ui, bounds, "No cover", None);
@@ -251,7 +292,24 @@ async fn download_cover(
         return Err("Cover image exceeds the 4 MiB download limit".into());
     }
 
-    let mut reader = image::ImageReader::new(Cursor::new(bytes))
+    decode_cover(bytes)
+}
+
+fn load_local_cover(path: &str) -> Result<(ColorImage, [usize; 2]), String> {
+    let file = std::fs::File::open(path)
+        .map_err(|error| format!("Cannot open local cover image: {error}"))?;
+    let mut bytes = Vec::new();
+    file.take(MAX_COVER_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Cannot read local cover image: {error}"))?;
+    if bytes.len() as u64 > MAX_COVER_BYTES {
+        return Err("Cover image exceeds the 4 MiB limit".into());
+    }
+    decode_cover(bytes)
+}
+
+fn decode_cover(bytes: impl Into<Vec<u8>>) -> Result<(ColorImage, [usize; 2]), String> {
+    let mut reader = image::ImageReader::new(Cursor::new(bytes.into()))
         .with_guessed_format()
         .map_err(|error| format!("Cannot identify cover image format: {error}"))?;
     let mut limits = image::Limits::default();
@@ -308,6 +366,26 @@ fn validate_cover_url(raw: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_local_cover_path(raw: &str) -> Result<(), String> {
+    let path = Path::new(raw);
+    if !path.is_absolute() {
+        return Err("Local cover paths must be absolute".into());
+    }
+    let supported_extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "jpg" | "jpeg" | "png" | "webp"
+            )
+        });
+    if !supported_extension {
+        return Err("Local cover must be a JPEG, PNG or WebP image".into());
+    }
+    Ok(())
+}
+
 fn fit_size(image_size: [usize; 2], bounds: egui::Vec2) -> egui::Vec2 {
     let image_aspect = image_size[0] as f32 / image_size[1] as f32;
     let bounds_aspect = bounds.x / bounds.y;
@@ -319,37 +397,5 @@ fn fit_size(image_size: [usize; 2], bounds: egui::Vec2) -> egui::Vec2 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{fit_size, validate_cover_url};
-    use eframe::egui::vec2;
-
-    #[test]
-    fn accepts_https_igdb_and_steam_cover_urls() {
-        assert!(validate_cover_url(
-            "https://images.igdb.com/igdb/image/upload/t_cover_small_2x/co1.webp"
-        )
-        .is_ok());
-        assert!(validate_cover_url(
-            "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1/header.jpg"
-        )
-        .is_ok());
-    }
-
-    #[test]
-    fn rejects_non_https_and_untrusted_cover_urls() {
-        assert!(validate_cover_url("http://images.igdb.com/igdb/image/upload/cover.webp").is_err());
-        assert!(validate_cover_url("https://example.com/cover.jpg").is_err());
-        assert!(validate_cover_url("https://127.0.0.1/cover.jpg").is_err());
-    }
-
-    #[test]
-    fn fits_landscape_and_portrait_covers_without_distortion() {
-        let landscape = fit_size([460, 215], vec2(88.0, 104.0));
-        assert!((landscape.x - 88.0).abs() < 0.01);
-        assert!((landscape.y - 41.13).abs() < 0.01);
-
-        let portrait = fit_size([264, 374], vec2(88.0, 104.0));
-        assert!((portrait.x - 73.41).abs() < 0.01);
-        assert!((portrait.y - 104.0).abs() < 0.01);
-    }
-}
+#[path = "../../tests/unit/native_ui/cover_art.rs"]
+mod tests;
