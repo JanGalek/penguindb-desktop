@@ -91,7 +91,7 @@ pub(super) fn rating_color(rating: &str) -> Color32 {
         "silver" => Color32::from_rgb(203, 213, 225),
         "bronze" => Color32::from_rgb(251, 146, 60),
         "native" => Color32::from_rgb(74, 222, 128),
-        "borked" => Color32::from_rgb(248, 113, 113),
+        "broken" | "borked" => Color32::from_rgb(248, 113, 113),
         _ => Color32::from_rgb(167, 139, 250),
     }
 }

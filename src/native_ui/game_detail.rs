@@ -8,6 +8,8 @@ use std::thread;
 
 use super::report;
 
+const REPORT_CARD_MIN_WIDTH: f32 = 720.0;
+
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct GameDetail {
@@ -129,6 +131,7 @@ struct Report {
     runner: Option<String>,
     notes: Option<String>,
     launch_args: Option<String>,
+    launch_explanation: Option<Vec<LaunchExplanation>>,
     distro: Option<String>,
     gpu: Option<Value>,
     driver: Option<Value>,
@@ -141,6 +144,13 @@ struct Report {
     #[serde(default)]
     votes: ReportVotes,
     winetricks: Option<String>,
+}
+
+#[derive(Clone, Deserialize)]
+struct LaunchExplanation {
+    token: String,
+    kind: String,
+    text: String,
 }
 
 #[derive(Clone, Deserialize)]
@@ -878,101 +888,120 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                             .color(Color32::LIGHT_RED),
                     );
                 }
-                for (index, report) in reports.into_iter().enumerate() {
-                    if !state.report_filters.matches(&report) {
-                        continue;
-                    }
-                    super::components::column_panel(
-                        ui,
-                        super::components::panel().stroke(egui::Stroke::new(
-                            1.0,
-                            super::components::rating_color(&report.rating).gamma_multiply(0.35),
-                        )),
-                        ui.available_width(),
-                        |ui| {
-                            report_metadata(ui, &report, egui::IdSalt::new((&state.slug, index)));
-                            if ui.link("Vote or comment on the web").clicked() {
-                                open_external(&format!("{}#reports", game.url), &mut link_error);
-                            }
-                            let local_target = local_game_target(
-                                &game,
-                                &report,
-                                local_launchers,
-                                state.launcher_target.as_ref(),
-                            );
-                            if let Some(runner_name) = &report.runner {
-                                if let Some(target) = runner_target(
-                                    &game,
-                                    &report,
-                                    local_launchers,
-                                    runner_dirs.as_ref().and_then(|result| result.as_ref().ok()),
-                                    state.launcher_target.as_ref(),
-                                ) {
-                                    if ui
-                                        .add_enabled(
-                                            state.runner_busy.is_none(),
-                                            egui::Button::new(format!(
-                                                "Use this runner: {runner_name}"
-                                            )),
-                                        )
-                                        .clicked()
-                                    {
-                                        runner_request = Some(target);
-                                    }
-                                } else if state.runner_loading {
-                                    super::components::loading_message(
-                                        ui,
-                                        RichText::new("Checking installed runners…")
-                                            .size(10.0)
-                                            .color(MUTED),
+                let visible_reports: Vec<_> = reports
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, report)| state.report_filters.matches(report))
+                    .collect();
+                super::components::card_grid(
+                    ui,
+                    &visible_reports,
+                    REPORT_CARD_MIN_WIDTH,
+                    f32::INFINITY,
+                    |(index, _)| egui::IdSalt::new(*index),
+                    |ui, (index, report), width| {
+                        super::components::column_panel(
+                            ui,
+                            super::components::panel().stroke(egui::Stroke::new(
+                                1.0,
+                                super::components::rating_color(&report.rating)
+                                    .gamma_multiply(0.35),
+                            )),
+                            width,
+                            |ui| {
+                                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                                report_metadata(
+                                    ui,
+                                    report,
+                                    egui::IdSalt::new((&state.slug, *index)),
+                                );
+                                if ui.link("Vote or comment on the web").clicked() {
+                                    open_external(
+                                        &format!("{}#reports", game.url),
+                                        &mut link_error,
                                     );
-                                } else if matches!(
-                                    report.launcher.as_deref().and_then(supported_launcher),
-                                    Some("steam" | "lutris" | "heroic")
-                                ) {
-                                    ui.label(
+                                }
+                                let local_target = local_game_target(
+                                    &game,
+                                    report,
+                                    local_launchers,
+                                    state.launcher_target.as_ref(),
+                                );
+                                if let Some(runner_name) = &report.runner {
+                                    if let Some(target) = runner_target(
+                                        &game,
+                                        report,
+                                        local_launchers,
+                                        runner_dirs
+                                            .as_ref()
+                                            .and_then(|result| result.as_ref().ok()),
+                                        state.launcher_target.as_ref(),
+                                    ) {
+                                        if ui
+                                            .add_enabled(
+                                                state.runner_busy.is_none(),
+                                                egui::Button::new(format!(
+                                                    "Use this runner: {runner_name}"
+                                                )),
+                                            )
+                                            .clicked()
+                                        {
+                                            runner_request = Some(target);
+                                        }
+                                    } else if state.runner_loading {
+                                        super::components::loading_message(
+                                            ui,
+                                            RichText::new("Checking installed runners…")
+                                                .size(10.0)
+                                                .color(MUTED),
+                                        );
+                                    } else if matches!(
+                                        report.launcher.as_deref().and_then(supported_launcher),
+                                        Some("steam" | "lutris" | "heroic")
+                                    ) {
+                                        ui.label(
                                 RichText::new(format!(
                                     "Runner {runner_name} is not installed for a matching local game."
                                 ))
                                 .size(10.0)
                                 .color(MUTED),
                             );
-                                }
-                            }
-                            if let Some((launcher, id)) = local_target {
-                                if let Some(args) = report
-                                    .launch_args
-                                    .as_deref()
-                                    .filter(|args| !args.trim().is_empty())
-                                {
-                                    if ui
-                                        .add_enabled(
-                                            app.profile_error.is_none(),
-                                            egui::Button::new("Try this"),
-                                        )
-                                        .clicked()
-                                    {
-                                        import_profile_request = Some((
-                                            launcher,
-                                            id,
-                                            format!(
-                                                "{} ({})",
-                                                game.title,
-                                                report
-                                                    .runner
-                                                    .as_deref()
-                                                    .or(report.launcher.as_deref())
-                                                    .unwrap_or("report")
-                                            ),
-                                            args.to_string(),
-                                        ));
                                     }
                                 }
-                            }
-                        },
-                    );
-                    ui.add_space(12.0);
-                }
+                                if let Some((launcher, id)) = local_target {
+                                    if let Some(args) = report
+                                        .launch_args
+                                        .as_deref()
+                                        .filter(|args| !args.trim().is_empty())
+                                    {
+                                        if ui
+                                            .add_enabled(
+                                                app.profile_error.is_none(),
+                                                egui::Button::new("Try this"),
+                                            )
+                                            .clicked()
+                                        {
+                                            import_profile_request = Some((
+                                                launcher,
+                                                id,
+                                                format!(
+                                                    "{} ({})",
+                                                    game.title,
+                                                    report
+                                                        .runner
+                                                        .as_deref()
+                                                        .or(report.launcher.as_deref())
+                                                        .unwrap_or("report")
+                                                ),
+                                                args.to_string(),
+                                            ));
+                                        }
+                                    }
+                                }
+                            },
+                        );
+                    },
+                );
             }
         }
         Some(Err(error)) => {
@@ -1511,19 +1540,227 @@ fn compatibility_details(ui: &mut egui::Ui, game: &GameDetail, action: &mut Opti
     });
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum ReportStatus {
+    TweaksRequired,
+    Broken,
+    OutOfTheBox,
+}
+
+fn report_status(report: &Report) -> ReportStatus {
+    if let Some(survey) = &report.survey {
+        if survey.tweaks.as_deref() == Some("needed") {
+            ReportStatus::TweaksRequired
+        } else if survey.starts == "no" {
+            ReportStatus::Broken
+        } else {
+            ReportStatus::OutOfTheBox
+        }
+    } else if [&report.launch_args, &report.winetricks]
+        .into_iter()
+        .any(|value| {
+            value
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty())
+        })
+    {
+        ReportStatus::TweaksRequired
+    } else if ["broken", "borked"]
+        .iter()
+        .any(|rating| report.rating.eq_ignore_ascii_case(rating))
+    {
+        ReportStatus::Broken
+    } else {
+        ReportStatus::OutOfTheBox
+    }
+}
+
+fn report_system_specs(report: &Report) -> Vec<(&'static str, String, super::components::WebIcon)> {
+    use super::components::WebIcon;
+    let system = report.system.as_ref();
+    let nonempty = |value: Option<&String>| value.filter(|value| !value.trim().is_empty()).cloned();
+    let legacy = |value: Option<&Value>| {
+        value
+            .filter(|value| !value.is_null())
+            .map(value_text)
+            .filter(|value| !value.trim().is_empty())
+    };
+    [
+        (
+            "OS",
+            nonempty(system.and_then(|s| s.distro.as_ref()))
+                .or_else(|| nonempty(report.distro.as_ref())),
+            WebIcon::Linux,
+        ),
+        (
+            "Kernel",
+            nonempty(system.and_then(|s| s.kernel.as_ref())),
+            WebIcon::Gears,
+        ),
+        (
+            "CPU",
+            nonempty(system.and_then(|s| s.cpu.as_ref())),
+            WebIcon::Cpu,
+        ),
+        (
+            "GPU",
+            nonempty(system.and_then(|s| s.gpu_model.as_ref()))
+                .or_else(|| legacy(report.gpu.as_ref()))
+                .or_else(|| nonempty(system.and_then(|s| s.gpu_vendor.as_ref()))),
+            WebIcon::Display,
+        ),
+        (
+            "Driver",
+            nonempty(system.and_then(|s| s.driver_version.as_ref()))
+                .or_else(|| legacy(report.driver.as_ref())),
+            WebIcon::Gears,
+        ),
+        (
+            "RAM",
+            system.and_then(|s| s.ram_gb).map(|ram| format!("{ram} GB")),
+            WebIcon::Memory,
+        ),
+        (
+            "DE",
+            nonempty(system.and_then(|s| s.desktop.as_ref())),
+            WebIcon::Computer,
+        ),
+        (
+            "Session",
+            nonempty(system.and_then(|s| s.display_server.as_ref())).map(|value| {
+                match value.as_str() {
+                    "wayland" => "Wayland".to_owned(),
+                    "x11" => "X11".to_owned(),
+                    _ => value,
+                }
+            }),
+            WebIcon::Display,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(label, value, icon)| value.map(|value| (label, value, icon)))
+    .collect()
+}
+
 fn report_metadata(ui: &mut egui::Ui, report: &Report, id_salt: egui::IdSalt) {
     use super::components::WebIcon;
+    let color = super::components::rating_color(&report.rating);
+    let rating_icon = match report.rating.to_ascii_lowercase().as_str() {
+        "platinum" => WebIcon::Gem,
+        "gold" => WebIcon::Coins,
+        "silver" => WebIcon::Medal,
+        "bronze" => WebIcon::Award,
+        "broken" | "borked" => WebIcon::Skull,
+        _ => WebIcon::Star,
+    };
+    let (status, status_icon, status_color) = match report_status(report) {
+        ReportStatus::TweaksRequired => (
+            "Tweaks required",
+            WebIcon::Wrench,
+            Color32::from_rgb(253, 224, 71),
+        ),
+        ReportStatus::Broken => (
+            "Broken",
+            WebIcon::CircleXmark,
+            Color32::from_rgb(252, 165, 165),
+        ),
+        ReportStatus::OutOfTheBox => (
+            "Out of the box",
+            WebIcon::CircleCheck,
+            Color32::from_rgb(110, 231, 183),
+        ),
+    };
+    super::components::column_panel(
+        ui,
+        super::components::panel()
+            .fill(Color32::from_rgba_unmultiplied(
+                color.r(),
+                color.g(),
+                color.b(),
+                22,
+            ))
+            .stroke(egui::Stroke::NONE)
+            .inner_margin(12),
+        ui.available_width(),
+        |ui| {
+            let author = |ui: &mut egui::Ui| {
+                ui.horizontal_top(|ui| {
+                    egui::Frame::new()
+                        .fill(super::BACKGROUND)
+                        .corner_radius(20)
+                        .inner_margin(10)
+                        .show(ui, |ui| {
+                            ui.label(WebIcon::User.text(17.0, MUTED));
+                        });
+                    ui.vertical(|ui| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                        ui.label(
+                            RichText::new(
+                                report
+                                    .author
+                                    .as_ref()
+                                    .map_or("Anonymous", |author| author.name.as_str()),
+                            )
+                            .strong()
+                            .color(Color32::WHITE),
+                        );
+                        if let Some(date) = &report.created_at {
+                            let day = date.split('T').next().unwrap_or(date);
+                            ui.label(WebIcon::Calendar.label(ui.style(), day, 11.0, MUTED))
+                                .on_hover_text(date);
+                        }
+                    });
+                });
+            };
+            let rating = |ui: &mut egui::Ui| {
+                ui.horizontal_top(|ui| {
+                    egui::Frame::new()
+                        .fill(Color32::from_rgba_unmultiplied(
+                            color.r(),
+                            color.g(),
+                            color.b(),
+                            30,
+                        ))
+                        .stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.5)))
+                        .corner_radius(10)
+                        .inner_margin(10)
+                        .show(ui, |ui| {
+                            ui.label(rating_icon.text(18.0, color));
+                        });
+                    ui.vertical(|ui| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                        ui.label(
+                            RichText::new(report.rating.to_ascii_uppercase())
+                                .strong()
+                                .color(color),
+                        );
+                        ui.label(status_icon.label(ui.style(), status, 11.0, status_color));
+                    });
+                });
+            };
+            if ui.available_width() >= 420.0 {
+                ui.columns(2, |columns| {
+                    author(&mut columns[0]);
+                    rating(&mut columns[1]);
+                });
+            } else {
+                author(ui);
+                ui.add_space(6.0);
+                rating(ui);
+            }
+        },
+    );
+    ui.add_space(12.0);
     ui.horizontal_wrapped(|ui| {
-        super::components::rating_badge(ui, &report.rating);
         if let Some(launcher) = &report.launcher {
             metadata_chip(
                 ui,
-                launcher,
+                &format!("Launcher: {launcher}"),
                 (launcher == "steam").then_some(WebIcon::Steam),
             );
         }
         if let Some(runner) = &report.runner {
-            metadata_chip(ui, runner, Some(WebIcon::Gears));
+            metadata_chip(ui, &format!("Runner: {runner}"), Some(WebIcon::Gears));
         }
         if let Some(storefront) = &report.storefront {
             metadata_chip(ui, &format!("Store: {storefront}"), None);
@@ -1531,15 +1768,7 @@ fn report_metadata(ui: &mut egui::Ui, report: &Report, id_salt: egui::IdSalt) {
         for code in &report.client_types {
             let label = crate::game_clients::ClientKind::parse(code)
                 .map_or(code.as_str(), |kind| kind.label());
-            metadata_chip(ui, label, None);
-        }
-    });
-    ui.horizontal_wrapped(|ui| {
-        if let Some(author) = &report.author {
-            metadata_chip(ui, &format!("By {}", author.name), None);
-        }
-        if let Some(date) = &report.created_at {
-            metadata_chip(ui, date, None);
+            metadata_chip(ui, &format!("Client: {label}"), None);
         }
         if report.runner.is_none() {
             if let Some(name) = &report.runner_name {
@@ -1555,31 +1784,92 @@ fn report_metadata(ui: &mut egui::Ui, report: &Report, id_salt: egui::IdSalt) {
                 );
             }
         }
-        ui.label(
-            RichText::new(format!(
-                "Helpful: {} · Not helpful: {}",
-                report.votes.up, report.votes.down
-            ))
-            .small()
-            .color(MUTED),
+    });
+    if let Some(notes) = report
+        .notes
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+    {
+        ui.add_space(10.0);
+        super::components::column_panel(
+            ui,
+            super::components::panel()
+                .fill(Color32::from_rgba_unmultiplied(
+                    PURPLE.r(),
+                    PURPLE.g(),
+                    PURPLE.b(),
+                    14,
+                ))
+                .stroke(egui::Stroke::new(1.0, PURPLE.gamma_multiply(0.35)))
+                .inner_margin(12),
+            ui.available_width(),
+            |ui| {
+                ui.label(
+                    RichText::new(notes)
+                        .line_height(Some(22.0))
+                        .color(Color32::from_rgb(209, 213, 219)),
+                );
+            },
         );
-    });
-    ui.add_space(10.0);
-    ui.horizontal_wrapped(|ui| {
-        for (icon, label, value) in [
-            (WebIcon::Linux, "OS", report.distro.clone()),
-            (WebIcon::Display, "GPU", report.gpu.as_ref().map(value_text)),
-            (
-                WebIcon::Gears,
-                "Driver",
-                report.driver.as_ref().map(value_text),
-            ),
-        ] {
-            if let Some(value) = value {
-                metadata_chip(ui, &format!("{label}: {value}"), Some(icon));
-            }
+    }
+    let specs = report_system_specs(report);
+    if !specs.is_empty() {
+        ui.add_space(12.0);
+        ui.label(WebIcon::Computer.label(ui.style(), "SYSTEM", 12.0, PURPLE));
+        super::components::card_grid(
+            ui,
+            &specs,
+            160.0,
+            f32::INFINITY,
+            |(label, _, _)| egui::IdSalt::new(*label),
+            |ui, (label, value, icon), width| {
+                super::components::column_panel(
+                    ui,
+                    super::components::panel()
+                        .fill(super::BACKGROUND)
+                        .inner_margin(10),
+                    width,
+                    |ui| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                        ui.label(icon.label(ui.style(), label, 11.0, PURPLE));
+                        ui.label(
+                            RichText::new(value)
+                                .monospace()
+                                .size(12.0)
+                                .color(Color32::from_rgb(229, 231, 235)),
+                        );
+                    },
+                );
+            },
+        );
+    }
+    if let Some(system) = &report.system {
+        if [
+            &system.cpu_vendor,
+            &system.gpu_vendor,
+            &system.architecture,
+            &system.cpu_features,
+        ]
+        .iter()
+        .any(|value| {
+            value
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty())
+        }) {
+            egui::CollapsingHeader::new("System details")
+                .id_salt(id_salt)
+                .show(ui, |ui| {
+                    for (label, value) in [
+                        ("CPU vendor", &system.cpu_vendor),
+                        ("GPU vendor", &system.gpu_vendor),
+                        ("Architecture", &system.architecture),
+                        ("CPU features", &system.cpu_features),
+                    ] {
+                        fact(ui, label, value.clone());
+                    }
+                });
         }
-    });
+    }
     if let Some(survey) = &report.survey {
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
@@ -1633,28 +1923,6 @@ fn report_metadata(ui: &mut egui::Ui, report: &Report, id_salt: egui::IdSalt) {
             }
         });
     }
-    if let Some(system) = &report.system {
-        egui::CollapsingHeader::new("System details")
-            .id_salt(id_salt)
-            .show(ui, |ui| {
-                for (label, value) in [
-                    ("Distribution", &system.distro),
-                    ("Kernel", &system.kernel),
-                    ("CPU", &system.cpu),
-                    ("CPU vendor", &system.cpu_vendor),
-                    ("GPU", &system.gpu_model),
-                    ("GPU vendor", &system.gpu_vendor),
-                    ("Driver", &system.driver_version),
-                    ("Desktop", &system.desktop),
-                    ("Architecture", &system.architecture),
-                    ("Display server", &system.display_server),
-                    ("CPU features", &system.cpu_features),
-                ] {
-                    fact(ui, label, value.clone());
-                }
-                fact(ui, "RAM", system.ram_gb.map(|ram| format!("{ram} GB")));
-            });
-    }
     if let Some(args) = &report.launch_args {
         ui.add_space(10.0);
         super::components::column_panel(
@@ -1670,19 +1938,63 @@ fn report_metadata(ui: &mut egui::Ui, report: &Report, id_salt: egui::IdSalt) {
                         .monospace()
                         .color(Color32::from_rgb(209, 213, 219)),
                 );
+                if !args.trim().is_empty() {
+                    egui::CollapsingHeader::new("Explain these options")
+                        .id_salt((id_salt, "launch-explanation"))
+                        .show(ui, |ui| match &report.launch_explanation {
+                            Some(parts) if !parts.is_empty() => {
+                                for part in parts {
+                                    ui.separator();
+                                    let token = |ui: &mut egui::Ui| {
+                                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                                        ui.label(RichText::new(&part.token).monospace().color(PURPLE));
+                                        let kind = match part.kind.as_str() {
+                                            "env" => "Environment variable",
+                                            "wrapper" => "Wrapper",
+                                            "placeholder" => "Placeholder",
+                                            "gamescope" => "Gamescope option",
+                                            "argument" => "Game argument",
+                                            _ => &part.kind,
+                                        };
+                                        ui.label(RichText::new(kind).small().color(MUTED));
+                                    };
+                                    let description = |ui: &mut egui::Ui| {
+                                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                                        ui.label(RichText::new(&part.text).color(Color32::from_rgb(209, 213, 219)));
+                                    };
+                                    if ui.available_width() >= 520.0 {
+                                        ui.columns(2, |columns| {
+                                            token(&mut columns[0]);
+                                            description(&mut columns[1]);
+                                        });
+                                    } else {
+                                        token(ui);
+                                        description(ui);
+                                    }
+                                }
+                            }
+                            Some(_) => {
+                                ui.label(RichText::new("No explanation is available for these options.").color(MUTED));
+                            }
+                            None => {
+                                ui.label(RichText::new("Explanation is unavailable in this server response or cached report. Open the report on the web.").color(MUTED));
+                            }
+                        });
+                }
             },
-        );
-    }
-    if let Some(notes) = &report.notes {
-        ui.add_space(10.0);
-        ui.label(
-            RichText::new(notes)
-                .line_height(Some(22.0))
-                .color(Color32::from_rgb(209, 213, 219)),
         );
     }
     fact(ui, "Winetricks", report.winetricks.clone());
     ui.add_space(8.0);
+    ui.separator();
+    ui.label(
+        RichText::new(format!(
+            "Helpful: {} · Not helpful: {}",
+            report.votes.up, report.votes.down
+        ))
+        .small()
+        .color(MUTED),
+    );
 }
 
 fn report_filters(ui: &mut egui::Ui, filters: &mut ReportFilters, reports: &[Report]) {

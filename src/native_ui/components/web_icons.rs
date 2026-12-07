@@ -40,6 +40,14 @@ pub(in crate::native_ui) enum WebIcon {
     CircleQuestion,
     CircleExclamation,
     Laptop,
+    User,
+    Calendar,
+    Gem,
+    Coins,
+    Medal,
+    Award,
+    Skull,
+    Wrench,
 }
 
 impl WebIcon {
@@ -83,6 +91,14 @@ impl WebIcon {
             Self::CircleQuestion => ("web-solid", "\u{f059}"),
             Self::CircleExclamation => ("web-solid", "\u{f06a}"),
             Self::Laptop => ("web-solid", "\u{f109}"),
+            Self::User => ("web-solid", "\u{f007}"),
+            Self::Calendar => ("web-solid", "\u{f073}"),
+            Self::Gem => ("web-solid", "\u{f3a5}"),
+            Self::Coins => ("web-solid", "\u{f51e}"),
+            Self::Medal => ("web-solid", "\u{f5a2}"),
+            Self::Award => ("web-solid", "\u{f559}"),
+            Self::Skull => ("web-solid", "\u{f54c}"),
+            Self::Wrench => ("web-solid", "\u{f0ad}"),
         };
         egui::RichText::new(glyph)
             .font(egui::FontId::new(

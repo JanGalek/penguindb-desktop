@@ -484,7 +484,7 @@ fn platforms_use_the_web_brand_glyphs_without_replacing_their_labels() {
 
 #[test]
 fn report_panels_bound_long_metadata_and_separate_readable_notes_from_launch_options() {
-    for width in [450.0, 1200.0] {
+    for width in [320.0, 450.0, 1200.0] {
         let context = egui::Context::default();
         super::super::configure_style(&context);
         let report = Report {
@@ -540,10 +540,274 @@ fn report_panels_bound_long_metadata_and_separate_readable_notes_from_launch_opt
             .iter()
             .find(|text| Some(text.galley.text()) == report.launch_args.as_deref())
             .unwrap();
-        assert!(notes.visual_bounding_rect().top() > args.visual_bounding_rect().bottom());
+        assert!(notes.visual_bounding_rect().bottom() < args.visual_bounding_rect().top());
         assert!(notes.galley.rows.len() >= 2);
         for rows in notes.galley.rows.windows(2) {
             assert!(rows[1].pos.y - rows[0].pos.y >= 22.0);
+        }
+        output.drop_without_applying_deltas();
+    }
+}
+
+#[test]
+fn report_status_matches_web_survey_and_legacy_rules() {
+    let mut report = Report {
+        rating: "broken".into(),
+        ..Report::default()
+    };
+    assert_eq!(report_status(&report), ReportStatus::Broken);
+    report.launch_args = Some("  ".into());
+    assert_eq!(report_status(&report), ReportStatus::Broken);
+    report.winetricks = Some("dxvk".into());
+    assert_eq!(report_status(&report), ReportStatus::TweaksRequired);
+    report.survey = Some(ReportSurvey {
+        starts: "no".into(),
+        tweaks: None,
+        impact: None,
+        performance: None,
+        issues: vec![],
+    });
+    assert_eq!(report_status(&report), ReportStatus::Broken);
+    report.survey.as_mut().unwrap().tweaks = Some("needed".into());
+    assert_eq!(report_status(&report), ReportStatus::TweaksRequired);
+    let survey = report.survey.as_mut().unwrap();
+    survey.starts = "yes".into();
+    survey.tweaks = Some("none".into());
+    assert_eq!(report_status(&report), ReportStatus::OutOfTheBox);
+}
+
+#[test]
+fn launch_explanations_expand_per_report_and_handle_old_responses() {
+    let reports: Vec<Report> = vec![
+        serde_json::from_value(serde_json::json!({
+            "rating": "gold", "launchArgs": "MANGOHUD=1 %command% -novid",
+            "launchExplanation": [
+                {"token": "MANGOHUD=1", "kind": "env", "text": "Enables the overlay."},
+                {"token": "%command%", "kind": "placeholder", "text": "Starts the game."},
+                {"token": "-novid", "kind": "argument", "text": "Skips intro videos."}
+            ]
+        }))
+        .unwrap(),
+        serde_json::from_value(serde_json::json!({
+            "rating": "silver", "launchArgs": "gamemoderun %command%"
+        }))
+        .unwrap(),
+    ];
+    for width in [320.0, 900.0] {
+        let context = egui::Context::default();
+        super::super::configure_style(&context);
+        let time = std::cell::Cell::new(0.0);
+        let render = |events: Vec<egui::Event>, filtered: bool| {
+            time.set(time.get() + 0.1);
+            let output = context.run_ui(
+                egui::RawInput {
+                    time: Some(time.get()),
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 2000.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    for (index, report) in reports.iter().enumerate() {
+                        if filtered && index == 0 {
+                            continue;
+                        }
+                        super::super::components::column_panel(
+                            ui,
+                            super::super::components::panel(),
+                            ui.available_width(),
+                            |ui| report_metadata(ui, report, egui::IdSalt::new(("game", index))),
+                        );
+                    }
+                },
+            );
+            let texts = detail_text(&output);
+            for (text, rect) in &texts {
+                assert!(
+                    rect.left() >= 0.0 && rect.right() <= width,
+                    "{width}: {text}: {rect:?}"
+                );
+            }
+            output.drop_without_applying_deltas();
+            texts
+        };
+        let mut texts = Vec::new();
+        for _ in 0..5 {
+            texts = render(vec![], false);
+        }
+        assert!(!texts.iter().any(|(text, _)| text == "Enables the overlay."));
+        let position = texts
+            .iter()
+            .find(|(text, _)| text == "Explain these options")
+            .unwrap()
+            .1
+            .center();
+        for pressed in [true, false] {
+            render(
+                vec![
+                    egui::Event::PointerMoved(position),
+                    egui::Event::PointerButton {
+                        pos: position,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                false,
+            );
+        }
+        let mut texts = Vec::new();
+        for _ in 0..5 {
+            texts = render(vec![], false);
+        }
+        for required in [
+            "MANGOHUD=1",
+            "Environment variable",
+            "Enables the overlay.",
+            "Starts the game.",
+            "Skips intro videos.",
+        ] {
+            assert!(
+                texts.iter().any(|(text, _)| text == required),
+                "Missing {required}"
+            );
+        }
+        let position = texts
+            .iter()
+            .filter(|(text, _)| text == "Explain these options")
+            .nth(1)
+            .unwrap()
+            .1
+            .center();
+        for pressed in [true, false] {
+            render(
+                vec![
+                    egui::Event::PointerMoved(position),
+                    egui::Event::PointerButton {
+                        pos: position,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                false,
+            );
+        }
+        let mut texts = Vec::new();
+        for _ in 0..5 {
+            texts = render(vec![], true);
+        }
+        assert!(texts
+            .iter()
+            .any(|(text, _)| text.contains("Explanation is unavailable")));
+        assert!(!texts.iter().any(|(text, _)| text == "Enables the overlay."));
+    }
+}
+
+#[test]
+fn report_system_specs_prefer_detailed_data_and_support_legacy_reports() {
+    let report: Report = serde_json::from_value(serde_json::json!({
+        "rating": "gold", "distro": "Legacy OS", "gpu": "Legacy GPU", "driver": "Legacy driver",
+        "system": {"distro": "", "cpu": "Example CPU", "gpuModel": "New GPU", "ramGb": 32, "displayServer": "wayland"}
+    })).unwrap();
+    let specs = report_system_specs(&report);
+    let values: Vec<_> = specs
+        .iter()
+        .map(|(label, value, _)| (*label, value.as_str()))
+        .collect();
+    assert_eq!(
+        values,
+        vec![
+            ("OS", "Legacy OS"),
+            ("CPU", "Example CPU"),
+            ("GPU", "New GPU"),
+            ("Driver", "Legacy driver"),
+            ("RAM", "32 GB"),
+            ("Session", "Wayland"),
+        ]
+    );
+    let legacy: Report = serde_json::from_value(serde_json::json!({
+        "rating": "silver", "distro": "Linux", "gpu": "GPU", "driver": "Driver"
+    }))
+    .unwrap();
+    assert_eq!(report_system_specs(&legacy).len(), 3);
+}
+
+#[test]
+fn report_cards_and_system_tiles_reflow_without_overflow() {
+    let reports: Vec<Report> = (0..2)
+        .map(|index| serde_json::from_value(serde_json::json!({
+            "rating": if index == 0 { "broken" } else { "gold" },
+            "author": {"name": format!("Reporter {index} {}", "Unbroken".repeat(12))},
+            "createdAt": "2026-12-06T12:30:00+00:00",
+            "notes": "A note before the system information.",
+            "launchArgs": "gamemoderun %command%",
+            "system": {"distro": "A long Linux distribution name", "kernel": "6.12", "cpu": "Example CPU", "gpuModel": "Example GPU", "ramGb": 32, "desktop": "KDE", "displayServer": "Wayland"}
+        })).unwrap())
+        .collect();
+    for width in [320.0, 800.0, 1500.0] {
+        let context = egui::Context::default();
+        super::super::configure_style(&context);
+        let indexed: Vec<_> = reports.iter().enumerate().collect();
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 3000.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                super::super::components::card_grid(
+                    ui,
+                    &indexed,
+                    REPORT_CARD_MIN_WIDTH,
+                    f32::INFINITY,
+                    |(index, _)| egui::IdSalt::new(*index),
+                    |ui, (index, report), card_width| {
+                        super::super::components::column_panel(
+                            ui,
+                            super::super::components::panel(),
+                            card_width,
+                            |ui| report_metadata(ui, report, egui::IdSalt::new(*index)),
+                        );
+                    },
+                );
+            },
+        );
+        let texts = detail_text(&output);
+        for (text, rect) in &texts {
+            assert!(
+                rect.left() >= 0.0 && rect.right() <= width,
+                "{width}: {text}: {rect:?}"
+            );
+        }
+        let author = |index| {
+            texts
+                .iter()
+                .find(|(text, _)| text.starts_with(&format!("Reporter {index}")))
+                .unwrap()
+                .1
+        };
+        if width == 1500.0 {
+            assert!(author(1).left() > author(0).right());
+        } else {
+            assert!(author(1).top() > author(0).bottom());
+        }
+        for text in [
+            "Example CPU",
+            "Example GPU",
+            "32 GB",
+            "Wayland",
+            "BROKEN",
+            "Tweaks required",
+        ] {
+            assert!(
+                texts.iter().any(|(label, _)| label.contains(text)),
+                "Missing {text} at {width}"
+            );
         }
         output.drop_without_applying_deltas();
     }
@@ -1010,7 +1274,7 @@ fn enriched_details_render_prices_links_metadata_and_public_report_information()
             "9.99 EUR",
             "14.99 EUR",
             "Community wiki",
-            "By Example reporter",
+            "Example reporter",
             "Helpful: 3 · Not helpful: 1",
             "Tweaks needed",
         ] {
@@ -1088,7 +1352,7 @@ fn report_system_sections_have_independent_ids_and_keep_state_when_filtered() {
         .map(|index| {
             serde_json::from_value(serde_json::json!({
                 "rating": "gold",
-                "system": {"cpu": format!("Report {index} CPU")}
+                "system": {"cpuFeatures": format!("Report {index} features")}
             }))
             .unwrap()
         })
@@ -1153,8 +1417,8 @@ fn report_system_sections_have_independent_ids_and_keep_state_when_filtered() {
         for _ in 0..3 {
             texts = render(vec![], filtered);
         }
-        assert!(texts.iter().any(|(text, _)| text == "Report 1 CPU"));
-        assert!(!texts.iter().any(|(text, _)| text == "Report 0 CPU"));
+        assert!(texts.iter().any(|(text, _)| text == "Report 1 features"));
+        assert!(!texts.iter().any(|(text, _)| text == "Report 0 features"));
     }
 }
 
