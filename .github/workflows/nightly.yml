@@ -92,12 +92,13 @@ jobs:
           key: fedora44
 
       - name: Build native RPM
+        shell: bash
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           version="0.0.0~nightly.${{ needs.changes.outputs.sha }}"
           top="$RUNNER_TEMP/rpmbuild"
           mkdir -p "$top/BUILD" "$top/BUILDROOT" "$top/RPMS" "$top/SOURCES" "$top/SPECS" "$top/SRPMS"
-          git archive --format=tar --prefix="penguindb-${version}/" HEAD | gzip > "$top/SOURCES/penguindb-${version}.tar.gz"
+          git -c safe.directory="$GITHUB_WORKSPACE" archive --format=tar --prefix="penguindb-${version}/" HEAD | gzip > "$top/SOURCES/penguindb-${version}.tar.gz"
           sed "s/@VERSION@/$version/g" packaging/penguindb.spec.in > "$top/SPECS/penguindb.spec"
           rpmbuild -bb --define "_topdir $top" "$top/SPECS/penguindb.spec"
           mkdir -p out

@@ -1,14 +1,158 @@
 # PenguinDB Desktop
 
-Native Rust/egui desktop companion for [PenguinDB](https://penguindb.jangalek.dev).
+**Your Linux game library, community compatibility reports and gaming tools in one native app.**
+
+PenguinDB Desktop is the native Rust/egui companion for
+[PenguinDB](https://penguindb.jangalek.dev). Find settings that worked for other
+players, compare games with your hardware, and manage your local launchers,
+game clients and Wine/Proton runners.
+
+**Linux x86_64 · Rust + egui · [MIT licensed](LICENSE)**
+
+[Download](https://penguindb.jangalek.dev/download) ·
+[GitHub releases](https://github.com/JanGalek/penguindb-desktop/releases/latest) ·
+[Nightly builds](https://github.com/JanGalek/penguindb-desktop/releases/tag/nightly) ·
+[Contributing](#contributing)
+
+> This README describes the current source branch. Published releases can lag
+> behind; check their release notes for available features. Nightly builds are
+> development snapshots and may be unstable.
+
+## Features
+
+- **Games and compatibility:** browse the catalogue, community reports, ProtonDB
+  information, anti-cheat notes, system requirements, screenshots and videos.
+- **Your library:** discover Steam, Lutris and Heroic libraries, match games to
+  PenguinDB, and open supported installation flows in their launchers.
+- **Game clients:** browse Steam, Battle.net, EA app, Ubisoft Connect, Epic Games,
+  GOG Galaxy and more; register local installations and review verified per-game
+  launch recipes.
+- **Runners:** install and manage compatible builds, inspect detected usage,
+  maintain GE-Proton Latest aliases, and optionally share runners across launchers.
+- **Profiles and installers:** manage environment variables, launch arguments and
+  wrappers, apply report settings, run trusted Windows installers, and create
+  custom launchers.
+- **Your hardware:** detect the current system, compare it with game requirements,
+  and manage saved system profiles.
+- **Community and account:** submit compatibility reports, suggest missing games,
+  sync supported account data, and back up native settings.
+- **Gaming tools:** review installation and update actions for GameMode, MangoHud,
+  Gamescope and other tools on supported distributions. Host package installation
+  is disabled in the Flatpak build.
+
+Browsing public information does not require an account. Submitting reports,
+syncing account data and managing saved account systems require a PenguinDB login.
+Some moderation, account-management and community actions open the website.
+Windows and macOS platform filters describe catalogue metadata; this application
+runs on Linux, not Windows or macOS.
+
+## Screenshots
+
+![PenguinDB game catalogue with community compatibility ratings](https://penguindb.jangalek.dev/desktop/games.png)
+
+![Detected launcher libraries and game cards](https://penguindb.jangalek.dev/desktop/launchers.png)
+
+More screenshots are available on the [download page](https://penguindb.jangalek.dev/download).
+The interface can differ between releases.
+
+## Install
+
+Download a package from [GitHub Releases](https://github.com/JanGalek/penguindb-desktop/releases/latest)
+or the [PenguinDB download page](https://penguindb.jangalek.dev/download).
+Official packages target Linux x86_64.
+
+| System | Package |
+| --- | --- |
+| Debian, Ubuntu and derivatives | `.deb` |
+| Fedora | `.rpm` built for your Fedora release |
+| openSUSE Tumbleweed | Tumbleweed `.rpm` |
+| Arch Linux, CachyOS and compatible systems | `.pkg.tar.zst` |
+| SteamOS / Steam Deck | `.flatpak` bundle |
+| Other Linux distributions | `.AppImage`, subject to host runtime requirements |
+
+Use the package manager or graphical installer for your distribution. Do not mix
+RPMs built for different distributions. Not every format is available in every
+release or nightly build.
+
+In a directory containing just the AppImage you downloaded, make it executable
+and run it:
 
 ```bash
-make dev       # run the native app
-make build     # build the native binary
-make check     # format-check, test and check the native app
+chmod +x PenguinDB_*.AppImage
+./PenguinDB_*.AppImage
 ```
 
-Native Linux builds need Rust plus development packages for DBus, OpenGL, Wayland and X11. `make dev` uses the local website at `http://127.0.0.1:8080`, including matching, authentication and submissions. Override it with `make dev DEV_API_BASE=http://127.0.0.1:8081`. The address is selected at compile time via `PENGUINDB_API_BASE`; plain `cargo run` defaults to production when that variable is absent. `make build` explicitly builds for production (`https://penguindb.jangalek.dev`). API calls go through the shared Rust client (`src/api.rs`).
+If the directory contains multiple AppImages, use the exact filename instead of
+the wildcard.
+
+For the SteamOS Flatpak bundle, select the downloaded file in your file manager
+or, in a directory with just that bundle, run
+`flatpak install --user ./PenguinDB_*.flatpak`.
+This is a downloadable bundle, not a claim that PenguinDB is published on Flathub.
+AppImages and Flatpak bundles need a newer package installed manually for updates;
+the native app has no in-app self-updater.
+
+Embedded video playback additionally needs libmpv and yt-dlp. Typical runtime
+packages are `mpv-libs` and `yt-dlp` on Fedora, `libmpv2` and `yt-dlp` on recent
+Debian/Ubuntu (`libmpv1` on older Ubuntu), or `mpv` and `yt-dlp` on Arch.
+The Flatpak bundles its video dependencies. Account sign-in uses a Linux Secret
+Service keyring, such as GNOME Keyring or a compatible desktop service.
+
+### First steps
+
+1. Open **Launchers** and scan your existing libraries.
+2. Match a game to PenguinDB or browse the **Games** catalogue.
+3. Read compatibility reports and compare requirements with your system.
+4. Review a report's **Try this** settings in **Environment** before applying them.
+5. Optionally sign in to submit your own reports and sync supported account data.
+
+Close games and affected launchers before changing runners, migrating shared
+installations or applying Steam configuration. Runner migrations retain backups;
+keep them until you have checked that the new setup works.
+
+## Build from source
+
+Install a current stable [Rust toolchain](https://rustup.rs/), Git, Make, and the
+development packages for DBus, OpenGL, Wayland and X11.
+For Debian/Ubuntu, the native build dependencies used by CI are:
+
+```bash
+sudo apt-get install build-essential pkg-config libdbus-1-dev libgl1-mesa-dev \
+  libwayland-dev libx11-dev libxcursor-dev libxi-dev libxkbcommon-dev libxrandr-dev
+```
+
+Clone the public repository and run against the production API:
+
+```bash
+git clone https://github.com/JanGalek/penguindb-desktop.git
+cd penguindb-desktop
+cargo run --locked
+```
+
+`cargo run` defaults to `https://penguindb.jangalek.dev` when
+`PENGUINDB_API_BASE` is unset. You do not need to run the website locally to use or
+work on the desktop application. The embedded-video runtime requirements above
+also apply to source builds.
+
+```bash
+make build     # production release binary: target/release/penguindb-desktop
+make check     # format-check, test and check the native app
+make lint      # Clippy with warnings treated as errors
+```
+
+### Local backend development
+
+Use `make dev` only when you want the local PenguinDB backend:
+
+```bash
+make dev
+make dev DEV_API_BASE=http://127.0.0.1:8081
+```
+
+The default development address is `http://127.0.0.1:8080`, including matching,
+authentication and submissions. The address is selected at compile time through
+`PENGUINDB_API_BASE`; `make build` explicitly clears that override and builds for
+production. API calls go through the shared Rust client in [src/api.rs](src/api.rs).
 
 Development servers have separate system-keyring token accounts, so local sign-in/sign-out cannot read, replace or delete the existing production token. Public API cache entries are also keyed by server address. Native profiles, launcher configuration and other local preferences remain shared; development mode is not a sandbox for launcher actions.
 
@@ -24,7 +168,26 @@ cargo test --locked -- --ignored       # explicit checks against this machine
 
 The ignored checks read local launcher libraries, hardware and Steam configuration; they do not modify Steam configuration. Keep new unit tests in the corresponding external test module rather than adding inline test bodies to production files.
 
-## Native Rust UI
+## Contributing
+
+Bug reports, focused pull requests and documentation improvements are welcome.
+Use [GitHub Issues](https://github.com/JanGalek/penguindb-desktop/issues) for
+reproducible bugs and feature proposals. Include the app version, distribution,
+package format, affected launcher/client and steps to reproduce. Redact tokens,
+account information and private paths from logs or screenshots.
+
+Before submitting a pull request, run `make check` and `make lint`. Keep changes
+focused, add regression tests for changed behavior, and document user-visible
+changes. New native UI should reuse [src/native_ui/components](src/native_ui/components)
+and keep background work off the UI thread. Do not add credentials or private
+configuration to the repository.
+
+For project-specific behavior and troubleshooting, expand the notes below.
+
+## Feature details
+
+<details>
+<summary>Detailed feature behavior and troubleshooting</summary>
 
 ### Gaming clients
 
@@ -243,7 +406,7 @@ The game detail's Where to buy section shows store names without affiliate badge
 
 System requirements mirror the website's platform and Minimum/Recommended tabs, source caption and responsive OS/CPU/RAM/GPU/storage tiles with Font Awesome icons. Linux is selected first when available. The current computer and all saved account system profiles are compared through the existing `/games/<slug>/requirements-check` API, using the same benchmark/estimate rules as the website. Select a system for tile details; all systems also have summary cards, CPU/GPU/RAM checks, Far below–Ultra grades and explanations, plus integrated/dedicated GPU details where provided. Unknown parts are not shown as passing, missing detected RAM is not sent as zero, and request/profile errors are explicit. Refresh comparison re-detects hardware and reloads profiles; stale results cannot replace a newly opened game's checks. Account profiles require sign-in, but the current computer can be compared anonymously. Comparison posts send only the hardware fields needed by the API and are not cached. Suggest requirements opens the corresponding website form.
 
-## Shared runners
+### Shared runners
 
 On first launch, the app offers to enable shared runners and import existing copies; choosing later leaves sharing disabled and the wizard accessible from Runners. Enabling sharing again opens the wizard. When enabled, selecting the shared installation folder uses `$XDG_DATA_HOME/penguindb/runners` (normally `~/.local/share/penguindb/runners`) and links compatible detected launchers; other selected folders receive independent installs. In Flatpak, the host-visible default is `~/.local/share/penguindb/runners` so native Steam can use the same files. Disabling sharing offers to retain existing links or replace them with verified independent copies; the shared originals remain. New installs then go to one selected launcher.
 
@@ -267,13 +430,15 @@ GE-Proton installs refresh `Proton-GE Latest` to the newest installed build in t
 
 For matched installed versions in the selected folder, Verify downloads the available release archive and compares its extracted contents and permissions to the installed files; it is not a signature check. Reinstall also downloads that archive and keeps the original as a hidden backup. Close games and launchers before reinstalling. Versions without a matching available release cannot be verified this way.
 
-## Gaming tools
+### Gaming tools
 
 The Gaming tools wizard groups GameMode, MangoHud, Gamescope, Goverlay, vkBasalt, nvtop, CoreCtrl, LACT, Protontricks and OBS VkCapture by purpose under Gaming, Monitoring & GPU, and Other tabs. Selections persist across tabs and are shown together for review. It uses the Fedora, Debian/Ubuntu or Arch-family package manager (including CachyOS) after confirmation and polkit authentication (`pkexec`). Package availability depends on the distribution and enabled repositories. For example, Fedora's LACT package requires its COPR repository or a manually installed upstream RPM, while OBS VkCapture may require manual installation. The wizard does not add repositories. Immutable and unsupported systems require manual installation. This manages host packages only; Flatpak launchers, Flatpak OBS and 32-bit games may need additional setup. LACT needs its service configured separately; GPU tuning with LACT or CoreCtrl can cause instability. GameMode, MangoHud, Gamescope and OBS Game Capture can be enabled in an Environment profile; vkBasalt needs separate configuration.
 
 The wizard can reinstall packages and check for updates. Fedora checks refresh repository metadata; Debian/Ubuntu and Arch-family (including CachyOS) checks use existing package metadata, which may be stale. On Debian/Ubuntu, refresh it with the system package manager. On Arch-family systems, refresh package databases only as part of a full system upgrade outside PenguinDB to avoid partial upgrades; reinstalling is blocked when the local databases show an update or the package is outside configured repositories. The wizard does not manage AUR packages or add repositories.
 
-## Security checks before publishing
+</details>
+
+## Security and dependencies
 
 The Security workflow scans all available branch/tag history with the existing redacted `scripts/check-secrets.sh` and audits `Cargo.lock` against RustSec advisories on pushes, pull requests, weekly schedules and manual runs. It has read-only repository permissions and immutable action references. Dependabot proposes weekly Cargo and GitHub Actions updates; updates are not merged automatically.
 
@@ -284,12 +449,29 @@ cargo install cargo-audit --locked --version 0.23.0
 cargo audit --file Cargo.lock
 ```
 
-Before changing repository visibility, run these checks successfully while the repository is still private. Fetch all branches/tags and use a non-shallow clone for a local history scan (`bash scripts/check-secrets.sh`, with Gitleaks 8.30.1 installed). This only covers locally available history, not deleted/unfetched remote refs or uncommitted files. Rotate any genuine exposed credentials even if they have since been removed. Enable GitHub secret scanning, push protection and private vulnerability reporting where available; adding the workflow does not enable these repository settings or change visibility.
+Before publishing changes or releases, fetch all branches/tags and use a non-shallow clone for a local history scan (`bash scripts/check-secrets.sh`, with Gitleaks 8.30.1 installed). This only covers locally available history, not deleted/unfetched remote refs or uncommitted files. Rotate any genuine exposed credentials even if they have since been removed. Do not disclose credentials or exploitable vulnerability details in a public issue; use GitHub's private vulnerability reporting if available. GitHub secret scanning, push protection and private vulnerability reporting are repository settings; adding a workflow does not enable them.
 
 ## Releases and updates
 
-Run `make release V=0.2.0` (or `scripts/release.sh 0.2.0`): it bumps the Cargo version and lockfile, commits, tags `v0.2.0` and pushes. Pushing a tag runs `.github/workflows/release.yml`, which builds the native AppImage, deb, per-distribution RPM, Arch package and Flatpak bundle. The pacman package also supports CachyOS. Install updates with the package manager or by downloading a new package; Flatpak bundles and AppImages must be updated manually. Existing Tauri/webview installs cannot update themselves into the native app; install the matching native package manually. On SteamOS, install the Flatpak bundle with `flatpak install --user ./PenguinDB_<version>_x86_64.flatpak`; install newer bundles manually from the same page. Its runner manager uses the host-visible `~/.local/share/penguindb/runners` folder and can see Steam libraries in the home directory and `/run/media` (including the Deck's SD card). The app needs home, `/run/media`, and supported launchers' Flatpak data directories to manage those files. When applying settings to Steam, close it manually first and restart it after; the sandbox cannot inspect or restart host Steam. Flatpak gaming-tool installation is disabled because it cannot safely manage host packages. Release tags must match the Cargo package version.
+Maintainers can run `make release V=x.y.z` (replace `x.y.z` with the intended new version): it bumps the Cargo version and lockfile, commits, tags `vx.y.z` and pushes. This publishes a release; it is not a local build command. Pushing a tag runs [.github/workflows/release.yml](.github/workflows/release.yml), which builds the native AppImage, deb, per-distribution RPM, Arch package and Flatpak bundle. The pacman package also supports CachyOS. Install updates with the package manager or by downloading a new package; Flatpak bundles and AppImages must be updated manually. Existing Tauri/webview installs cannot update themselves into the native app; install the matching native package manually. On SteamOS, install the Flatpak bundle with `flatpak install --user ./PenguinDB_<version>_x86_64.flatpak`; install newer bundles manually from the same page. Its runner manager uses the host-visible `~/.local/share/penguindb/runners` folder and can see Steam libraries in the home directory and `/run/media` (including the Deck's SD card). The app needs home, `/run/media`, and supported launchers' Flatpak data directories to manage those files. When applying settings to Steam, close it manually first and restart it after; the sandbox cannot inspect or restart host Steam. Flatpak gaming-tool installation is disabled because it cannot safely manage host packages. Release tags must match the Cargo package version.
 
-The repository is private, so the app does not access GitHub directly. The website reads releases with a GitHub token (a fine-grained token with read access to *Contents* of this repository, set in Admin → Settings → Desktop app releases, or in the `DESKTOP_RELEASES_TOKEN` environment variable) and serves packages from `/desktop/download/<file>` and `/download`.
+Container RPM jobs use Bash with pipeline failure checking and trust only their
+checkout path for Git source archiving. An archive failure stops the job before
+`rpmbuild` can attempt to unpack an empty source tarball.
 
-Fedora COPR packaging, optional GitHub Actions publishing, and the complete release procedure are documented in [packaging/COPR.md](packaging/COPR.md). Releases scan available Git history for potential secrets before publishing. COPR publishing is disabled until explicitly configured. COPR publishes the source RPM, including the desktop application's source, even if this repository is private. COPR builds use DNF for updates.
+The source and release packages are public. Users can download directly from
+[GitHub Releases](https://github.com/JanGalek/penguindb-desktop/releases) without
+repository access or a GitHub token, or use the website's
+[download page](https://penguindb.jangalek.dev/download).
+[Nightly builds](https://github.com/JanGalek/penguindb-desktop/releases/tag/nightly)
+are prereleases for testing and do not update themselves.
+
+Fedora COPR packaging, optional GitHub Actions publishing, and the complete release procedure are documented in [packaging/COPR.md](packaging/COPR.md). Releases scan available Git history for potential secrets before publishing. COPR publishing is disabled until explicitly configured. Published COPR source RPMs include the application's source and bundled dependencies. COPR builds use DNF for updates.
+
+## License
+
+PenguinDB Desktop is released under the [MIT License](LICENSE).
+Bundled Font Awesome Free fonts have their own
+[SIL Open Font License 1.1 notice](assets/fonts/fontawesome-OFL.txt).
+Game artwork, videos and other third-party content are not covered by the
+application's MIT license.

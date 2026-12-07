@@ -177,12 +177,13 @@ jobs:
           key: ${{ matrix.name }}
 
       - name: Build native RPM against this distribution
+        shell: bash
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
           top="$RUNNER_TEMP/rpmbuild"
           mkdir -p "$top/BUILD" "$top/BUILDROOT" "$top/RPMS" "$top/SOURCES" "$top/SPECS" "$top/SRPMS"
-          git archive --format=tar --prefix="penguindb-${version}/" HEAD | gzip > "$top/SOURCES/penguindb-${version}.tar.gz"
+          git -c safe.directory="$GITHUB_WORKSPACE" archive --format=tar --prefix="penguindb-${version}/" HEAD | gzip > "$top/SOURCES/penguindb-${version}.tar.gz"
           sed "s/@VERSION@/$version/g" packaging/penguindb.spec.in > "$top/SPECS/penguindb.spec"
           rpmbuild -bb --define "_topdir $top" "$top/SPECS/penguindb.spec"
           mkdir -p out
