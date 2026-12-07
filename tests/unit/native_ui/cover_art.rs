@@ -425,8 +425,8 @@ fn real_api_article_cover_downloads_and_decodes() {
 }
 
 #[test]
-fn article_and_guide_covers_allow_only_supported_image_origins_and_routes() {
-    for prefix in ["post-cover", "guide-cover"] {
+fn web_covers_allow_only_supported_image_origins_and_routes() {
+    for prefix in ["post-cover", "guide-cover", "game-client-covers"] {
         assert!(
             validate_cover_url(&format!("{}/{prefix}/fixture?v=123", crate::api::BASE_URL)).is_ok()
         );
@@ -452,6 +452,81 @@ fn article_and_guide_covers_allow_only_supported_image_origins_and_routes() {
     ] {
         assert!(validate_cover_url(url).is_err(), "{url}");
     }
+}
+
+#[test]
+fn client_covers_are_queued_once_instead_of_being_rejected_by_the_loader() {
+    let url = format!(
+        "{}/game-client-covers/f5c1a884-c7c9-5ded-9776-f78d49fc4e91",
+        crate::api::BASE_URL
+    );
+    let context = egui::Context::default();
+    let mut covers = super::CoverArt::default();
+    for _ in 0..2 {
+        context
+            .run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(800.0, 600.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| covers.show(ui, Some(&url), vec2(160.0, 90.0)),
+            )
+            .drop_without_applying_deltas();
+    }
+    assert!(covers.failures.is_empty(), "{:?}", covers.failures);
+    assert_eq!(covers.visible_requests, vec![url]);
+}
+
+#[test]
+#[ignore = "Requires a running PenguinDB API with published client covers"]
+fn live_client_covers_validate_download_and_decode() {
+    let root =
+        crate::runner_migration::unique_dir(&std::env::temp_dir(), "client-cover-smoke").unwrap();
+    let paths = crate::native_ui::image_cache::Paths {
+        database: root.join("images.sqlite"),
+        preferences: root.join("preferences.json"),
+    };
+    let result = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let client = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(12))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .unwrap();
+            let base = reqwest::Url::parse(crate::api::BASE_URL).unwrap();
+            let catalogue: serde_json::Value = client
+                .get(base.join("/api/v1/clients").unwrap())
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            let mut loaded = 0;
+            for definition in catalogue["clients"].as_array().unwrap() {
+                if let Some(cover) = definition["coverUrl"].as_str() {
+                    let url = base.join(cover).unwrap().to_string();
+                    validate_cover_url(&url)?;
+                    let image = super::download_cover_cached(&client, &url, false, &paths).await?;
+                    if image.size[0] == 0 || image.size[1] == 0 {
+                        return Err(format!("Empty client cover: {url}"));
+                    }
+                    loaded += 1;
+                }
+            }
+            println!("Downloaded and decoded {loaded} client covers.");
+            Ok::<_, String>(loaded)
+        });
+    std::fs::remove_dir_all(root).unwrap();
+    assert!(result.unwrap() > 0);
 }
 
 #[test]

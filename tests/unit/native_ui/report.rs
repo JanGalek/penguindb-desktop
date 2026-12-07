@@ -480,6 +480,67 @@ fn setup_validation_blocks_missing_runner_versions_but_native_reports_can_contin
 }
 
 #[test]
+fn report_client_checkboxes_update_the_payload_without_changing_the_manager() {
+    let context = egui::Context::default();
+    super::super::configure_style(&context);
+    let mut state = report_state();
+    state.setup.as_mut().unwrap().options.clients = vec![LauncherOption {
+        value: "ea_app".into(),
+        label: "EA App".into(),
+    }];
+    state.draft.storefront = "steam".into();
+    let setup = state.setup.clone().unwrap();
+    let manager = state.draft.launcher.clone();
+    let mut target = egui::Pos2::ZERO;
+    for frame in 0..5 {
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 1000.0),
+                )),
+                events: if frame < 3 {
+                    vec![]
+                } else {
+                    vec![
+                        egui::Event::PointerMoved(target),
+                        egui::Event::PointerButton {
+                            pos: target,
+                            button: egui::PointerButton::Primary,
+                            pressed: frame == 3,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ]
+                },
+                ..Default::default()
+            },
+            |ui| state.render_setup(ui, &setup),
+        );
+        let label = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "EA App" => {
+                Some(text.visual_bounding_rect())
+            }
+            _ => None,
+        });
+        output.drop_without_applying_deltas();
+        if frame == 2 {
+            target = label.unwrap().center();
+        }
+    }
+    assert_eq!(state.draft.client_types, ["ea_app"]);
+    assert_eq!(state.draft.launcher, manager);
+    let body = report_body(
+        &state.draft,
+        setup.system,
+        false,
+        "Wine".into(),
+        "10".into(),
+    );
+    assert_eq!(body["clientTypes"], json!(["ea_app"]));
+    assert_eq!(body["storefront"], "steam");
+}
+
+#[test]
 fn questionnaire_icons_use_web_fonts_without_replacing_answer_text() {
     for (step, label, glyph) in [
         (Step::Starts, "Yes", '\u{f058}'),
@@ -583,4 +644,34 @@ fn native_report_omits_runner_and_unset_optional_fields() {
     assert_eq!(body["survey"], json!({ "starts": "no" }));
     assert!(body.get("notes").is_none());
     assert!(body.get("launchArgs").is_none());
+    assert!(body.get("storefront").is_none());
+    assert!(body.get("clientTypes").is_none());
+}
+
+#[test]
+fn report_keeps_storefront_and_required_clients_separate_from_installation_manager() {
+    let original = report_options();
+    let options: ReportOptions = serde_json::from_value(json!({
+        "launchers":[{"value":"lutris","label":"Lutris"}],
+        "runners":[], "survey": {"starts":{},"tweaks":{},"impact":{},"performance":{},"issues":{}},
+        "system":{"cpuVendors":{},"gpuVendors":{},"architectures":{},"displayServers":{}},
+        "storefronts": [{"value":"steam","label":"Steam"}],
+        "clients": [{"value":"ea_app","label":"EA App"}]
+    }))
+    .unwrap();
+    assert_eq!(options.clients[0].value, "ea_app");
+    assert!(original.clients.is_empty());
+    let draft = Draft {
+        launcher: "lutris".into(),
+        storefront: "steam".into(),
+        client_types: vec!["ea_app".into()],
+        starts: "yes".into(),
+        rating: "gold".into(),
+        ..Draft::default()
+    };
+    let system = ReportSystem::from(crate::system::SystemInfo::default());
+    let body = report_body(&draft, system, false, "Wine".into(), "10".into());
+    assert_eq!(body["launcher"], "lutris");
+    assert_eq!(body["storefront"], "steam");
+    assert_eq!(body["clientTypes"], json!(["ea_app"]));
 }

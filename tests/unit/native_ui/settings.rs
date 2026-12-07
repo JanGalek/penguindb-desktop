@@ -124,6 +124,7 @@ fn library_game(
         installed: false,
         cover: None,
         nonsteam,
+        heroic_runner: None,
         playtime,
         last_played,
     }

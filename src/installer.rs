@@ -151,6 +151,10 @@ pub async fn run_installer(request: InstallRequest) -> Result<InstallOutcome, St
             .unwrap_or_else(home);
         let status = Command::new("sh")
             .args(["-c", &line])
+            .env_remove("WINEPREFIX")
+            .env_remove("WINE")
+            .env_remove("STEAM_COMPAT_DATA_PATH")
+            .env_remove("STEAM_COMPAT_CLIENT_INSTALL_PATH")
             .envs(plan.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .current_dir(dir)
             .stdin(Stdio::null())

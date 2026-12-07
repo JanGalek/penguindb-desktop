@@ -585,6 +585,20 @@ pub async fn apply_heroic(setup: Setup) -> Result<String, String> {
     .await
     .map_err(|e| e.to_string())?
 }
+pub fn open_steam_native() -> Result<(), String> {
+    let found = find_steam().ok_or("Steam was not detected. Rescan after installing it.")?;
+    launcher_url_command(
+        "steam://open/main",
+        Some(found),
+        "steam",
+        "com.valvesoftware.Steam",
+        crate::system::running_in_flatpak(),
+    )
+    .spawn()
+    .map(|_| ())
+    .map_err(|error| format!("Cannot open Steam: {error}"))
+}
+
 /// Starts a game through its launcher's URL handler (the launcher opens itself if needed).
 pub fn launch_game_native(launcher: &str, id: &str, nonsteam: bool) -> Result<(), String> {
     if launcher.starts_with(crate::custom::PREFIX) {
@@ -645,23 +659,125 @@ pub fn launch_game_native(launcher: &str, id: &str, nonsteam: bool) -> Result<()
     .map_err(|error| format!("Cannot start the game: {error}"))
 }
 
-pub fn install_steam_game_native(id: &str) -> Result<(), String> {
-    let url = steam_install_url(id)?;
-    if matches!(find_steam(), Some((_, false))) && steam_clients() == (true, true) {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum GameInstallTarget {
+    Steam(String),
+    Lutris(String),
+    Heroic { id: String, runner: String },
+}
+
+impl GameInstallTarget {
+    pub(crate) fn label(&self) -> &'static str {
+        match self {
+            Self::Steam(_) => "Steam",
+            Self::Lutris(_) => "Lutris",
+            Self::Heroic { runner, .. } => match runner.as_str() {
+                "legendary" => "Heroic (Epic Games)",
+                "gog" => "Heroic (GOG)",
+                "nile" => "Heroic (Amazon Games)",
+                _ => "Heroic",
+            },
+        }
+    }
+
+    pub(crate) fn url(&self) -> Result<String, String> {
+        let (id, prefix) = match self {
+            Self::Steam(id) => return steam_install_url(id),
+            Self::Lutris(id) => (id, "lutris:install/".to_string()),
+            Self::Heroic { id, runner }
+                if matches!(runner.as_str(), "legendary" | "gog" | "nile") =>
+            {
+                (id, format!("heroic://launch/{runner}/"))
+            }
+            Self::Heroic { .. } => {
+                return Err("This Heroic source does not support game installation".into())
+            }
+        };
+        if !id
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphanumeric())
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+        {
+            return Err("Invalid installer game id".into());
+        }
+        Ok(format!("{prefix}{id}"))
+    }
+}
+
+pub(crate) fn library_install_target(
+    launcher: &str,
+    game: &crate::launchers::LibraryGame,
+) -> Option<GameInstallTarget> {
+    if game.installed || game.nonsteam {
+        return None;
+    }
+    let target = match launcher {
+        "steam" => GameInstallTarget::Steam(game.id.clone()),
+        "lutris" => GameInstallTarget::Lutris(game.id.clone()),
+        "heroic" => GameInstallTarget::Heroic {
+            id: game.id.clone(),
+            runner: game.heroic_runner.clone()?,
+        },
+        _ => return None,
+    };
+    target.url().ok().map(|_| target)
+}
+
+fn check_heroic_install_target(
+    id: &str,
+    runner: &str,
+    library: &crate::launchers::LauncherInfo,
+) -> Result<(), String> {
+    if let Some(error) = &library.error {
+        return Err(format!("Cannot verify Heroic installation state: {error}"));
+    }
+    let game = library
+        .games
+        .iter()
+        .find(|game| game.id == id && game.heroic_runner.as_deref() == Some(runner))
+        .ok_or(
+            "This game is not in the detected Heroic store library. Refresh Heroic and rescan.",
+        )?;
+    if game.installed {
+        return Err(
+            "This Heroic game is already installed. Rescan the library before continuing.".into(),
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn install_game_native(target: &GameInstallTarget) -> Result<(), String> {
+    let url = target.url()?;
+    let (found, native, app_id) = match target {
+        GameInstallTarget::Steam(_) => (find_steam(), "steam", "com.valvesoftware.Steam"),
+        GameInstallTarget::Lutris(_) => (find_lutris(), "lutris", "net.lutris.Lutris"),
+        GameInstallTarget::Heroic { id, runner } => {
+            let library = crate::launchers::scan_heroic();
+            check_heroic_install_target(id, runner, &library)?;
+            (find_heroic(), "heroic", "com.heroicgameslauncher.hgl")
+        }
+    };
+    if matches!(target, GameInstallTarget::Steam(_))
+        && matches!(found, Some((_, false)))
+        && steam_clients() == (true, true)
+    {
         return Err(
             "Native and Flatpak Steam are both running. Close one before installing a game.".into(),
         );
     }
     launcher_url_command(
         &url,
-        find_steam(),
-        "steam",
-        "com.valvesoftware.Steam",
+        found,
+        native,
+        app_id,
         crate::system::running_in_flatpak(),
     )
     .spawn()
     .map(|_| ())
-    .map_err(|error| format!("Cannot open the Steam installer: {error}"))
+    .map_err(|error| format!("Cannot open the {} installer: {error}", target.label()))
 }
 
 pub(crate) fn steam_install_url(id: &str) -> Result<String, String> {

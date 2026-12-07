@@ -2,6 +2,8 @@ mod api;
 mod apply;
 mod credentials;
 mod custom;
+pub mod desktop_protocol;
+pub mod game_clients;
 mod installer;
 mod launchers;
 mod matching;

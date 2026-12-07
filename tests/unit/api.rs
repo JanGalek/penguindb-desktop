@@ -93,7 +93,7 @@ fn report_versions_are_fetched_fresh_even_with_query_parameters() {
 }
 
 #[test]
-fn game_detail_revalidates_fresh_cache_and_keeps_search_cached() {
+fn game_detail_and_client_catalogue_revalidate_fresh_cache_and_keep_search_cached() {
     use std::io::{Read, Write};
     let folder =
         crate::runner_migration::unique_dir(&std::env::temp_dir(), "detail-cache-test").unwrap();
@@ -104,6 +104,20 @@ fn game_detail_revalidates_fresh_cache_and_keeps_search_cached() {
         entries: BTreeMap::from([
             (
                 format!("{base}/games/example"),
+                CacheEntry {
+                    saved_at_ms: now_ms().unwrap(),
+                    value: serde_json::json!({"version": 1}),
+                },
+            ),
+            (
+                format!("{base}/clients"),
+                CacheEntry {
+                    saved_at_ms: now_ms().unwrap(),
+                    value: serde_json::json!({"version": 1}),
+                },
+            ),
+            (
+                format!("{base}/clients/community?page=2"),
                 CacheEntry {
                     saved_at_ms: now_ms().unwrap(),
                     value: serde_json::json!({"version": 1}),
@@ -121,32 +135,36 @@ fn game_detail_revalidates_fresh_cache_and_keeps_search_cached() {
     };
     assert!(API_CACHE.set(Mutex::new(cache)).is_ok());
     let server = std::thread::spawn(move || {
-        for version in [2, 3] {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut bytes = [0; 2048];
-            let size = stream.read(&mut bytes).unwrap();
-            assert!(std::str::from_utf8(&bytes[..size])
-                .unwrap()
-                .starts_with("GET /api/v1/games/example "));
-            let body = format!("{{\"version\":{version}}}");
-            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        for path in ["/games/example", "/clients", "/clients/community?page=2"] {
+            for version in [2, 3] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut bytes = [0; 2048];
+                let size = stream.read(&mut bytes).unwrap();
+                assert!(std::str::from_utf8(&bytes[..size])
+                    .unwrap()
+                    .starts_with(&format!("GET /api/v1{path} ")));
+                let body = format!("{{\"version\":{version}}}");
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
         }
     });
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
-    for version in [2, 3] {
-        let value = runtime
-            .block_on(request(
-                reqwest::Method::GET,
-                base.clone(),
-                "/games/example".into(),
-                None,
-                None,
-            ))
-            .unwrap();
-        assert_eq!(value["version"], version);
+    for path in ["/games/example", "/clients", "/clients/community?page=2"] {
+        for version in [2, 3] {
+            let value = runtime
+                .block_on(request(
+                    reqwest::Method::GET,
+                    base.clone(),
+                    path.into(),
+                    None,
+                    None,
+                ))
+                .unwrap();
+            assert_eq!(value["version"], version);
+        }
     }
     assert_eq!(
         runtime

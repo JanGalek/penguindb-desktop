@@ -154,6 +154,7 @@ pub fn scan() -> Vec<LauncherInfo> {
                         installed: true,
                         cover,
                         nonsteam: false,
+                        heroic_runner: None,
                         playtime: (p.seconds / 60) as u32,
                         last_played: p.last,
                     }

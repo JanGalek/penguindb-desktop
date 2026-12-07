@@ -356,7 +356,7 @@ fn render_settings(
 }
 
 #[test]
-fn clear_completion_resets_ram_failures_and_error_completion_is_visible_without_a_spinner() {
+fn clear_completion_revalidates_invalid_previews_and_reports_errors_without_a_spinner() {
     let context = egui::Context::default();
     crate::native_ui::configure_style(&context);
     let mut settings = Settings {
@@ -381,8 +381,9 @@ fn clear_completion_resets_ram_failures_and_error_completion_is_visible_without_
     settings.poll(&mut covers);
     let text = render_settings(&context, &mut settings, &mut covers);
     assert!(text.contains("Image cache cleared."));
-    assert!(text.contains("Open media"));
-    assert!(!text.contains("Preview unavailable"));
+    // Visible invalid URLs are rejected again immediately after the cache is cleared.
+    assert!(text.contains("Preview unavailable"));
+    assert!(!text.contains("Loading preview"));
     settings.busy = true;
     settings.notice = None;
     settings

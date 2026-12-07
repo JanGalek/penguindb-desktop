@@ -446,9 +446,31 @@ fn every_navigation_item_is_clickable_including_icon_only_mode() {
                 );
                 output.drop_without_applying_deltas();
             }
+
             assert_eq!(clicked, 1, "{target:?}, compact: {compact}");
         }
     }
+}
+
+#[test]
+fn gaming_clients_have_a_distinct_icon_from_launchers_and_games() {
+    let render_icon = |page| {
+        let context = egui::Context::default();
+        let output = context.run_ui(egui::RawInput::default(), |ui| {
+            super::super::paint_page_icon(
+                ui.painter(),
+                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(24.0, 24.0)),
+                page,
+                egui::Color32::WHITE,
+            );
+        });
+        let shapes = format!("{:?}", output.shapes);
+        output.drop_without_applying_deltas();
+        shapes
+    };
+    let clients = render_icon(Page::GameClients);
+    assert_ne!(clients, render_icon(Page::Launchers));
+    assert_ne!(clients, render_icon(Page::Games));
 }
 
 #[test]

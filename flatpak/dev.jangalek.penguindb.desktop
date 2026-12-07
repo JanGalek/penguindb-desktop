@@ -2,7 +2,8 @@
 Type=Application
 Name=PenguinDB
 Comment=Linux gaming compatibility companion
-Exec=penguindb-desktop
+Exec=penguindb-desktop %U
 Icon=dev.jangalek.penguindb
 Categories=Game;
+MimeType=x-scheme-handler/penguindb;
 Terminal=false

@@ -26,6 +26,116 @@ The ignored checks read local launcher libraries, hardware and Steam configurati
 
 ## Native Rust UI
 
+### Gaming clients
+
+**Game clients** in the sidebar (application-window icon with Play) reads the database-backed, administrator-maintained
+client catalogue. Battle.net, EA App, Ubisoft Connect, Epic Games, GOG Galaxy,
+itch, legacy Origin and Steam are initial entries, not a closed list. New catalogue codes
+can be registered locally through the generic client adapter; adding metadata never
+introduces remotely supplied commands or executable paths.
+The searchable catalogue includes cached covers, descriptions and Windows/Linux/macOS
+filters in a responsive game-card-style grid, with landscape covers above names and
+platforms. The cover and metadata open client detail; descriptions are also available on hover.
+Registered installations and their open/edit/link/scan/remove actions appear inside
+their matching client card, including multiple installations of the same client.
+Local-only clients remain accessible as cards when catalogue metadata is unavailable.
+Steam's card and detail reuse the existing native/Flatpak launcher scan and library,
+with **Open Steam**, an installed Steam-game count, **View installed games** and
+**Rescan Steam**. Steam is not duplicated in the Wine-client registry and has no
+generic registration or Windows-installer wizard. The library shortcut selects
+installed Steam games, excluding Non-Steam entries; those remain accessible through
+the existing launcher filters. A detected Steam installation also gets an offline
+fallback card if its catalogue metadata is unavailable. Proton remains a runtime.
+Shared import, registration and installation controls stay above the catalogue and its filters.
+Client detail lists unique connected games with pagination
+and the client's local installations. **View game** opens the native game detail;
+**Link with…** prepares the existing binding editor scoped to that client.
+Client detail uses a responsive cover-and-information header and a grid of game cards.
+The linked-games section is spaced separately below local installations.
+**View game**, game titles and covers open the native detail and return to Game clients
+with its Back action. Links started from a known game keep its identity read-only;
+only optional verified launch metadata is editable under **Advanced launch settings**.
+**Register existing client** and **Install Windows client** reuse the existing
+registration and trusted-installer workflows. The management panel also remains
+available under **Launchers → Gaming clients**.
+macOS is catalogue metadata only: this Linux app cannot execute Mac binaries,
+and Mac-only/Linux-only clients cannot use the Windows installer wizard.
+Client metadata and linked-game pages load network-first with persistent offline
+fallback; root-relative client cover URLs resolve against the website origin and
+use the shared disk/texture cache with visible-image scheduling.
+The image loader accepts `/game-client-covers/<id>` only from the configured
+website origin or the HTTPS production website, just like article/guide covers.
+Import detected installations or register
+an existing absolute prefix and client executable. Multiple instances of the same
+client are supported; each keeps its own Wine/Proton runner and environment profile.
+Client import also reads Steam Non-Steam shortcuts and their existing compatibility
+prefixes. A Steam-managed client opens through its original shortcut, retaining
+Steam's selected Proton build, launch options and environment even when its EXE is
+outside the Steam prefix. Its runtime fields are read-only in the registration
+editor; change them in Steam. Removed or changed shortcuts are revalidated before
+opening, and ambiguous prefixes require manual review. Such registrations offer
+**Open client**, not a guessed direct game launch or a system-Wine fallback.
+**Refresh client catalogue** loads added entries. Custom catalogue codes can also
+be entered explicitly when offline. Native Linux apps, including itch, are registered
+with their executable and profile without a Wine prefix; Windows clients use Wine/Proton.
+GOG is the storefront, while GOG Galaxy is its optional client: DRM-free GOG games
+do not automatically require Galaxy. Likewise, itch is both a storefront and an
+optional app, recorded as separate metadata.
+Removing a registration removes only its local game links, never its prefix or files.
+Changing a shared runtime requires acknowledging its impact on linked games.
+Epic installations also offer **Scan installed games** for manifest-backed entries.
+Detected titles and catalogue IDs require an explicit manual PenguinDB link; they
+are not treated as verified product-launch targets.
+
+**Install a client** opens the official download site and runs a user-selected,
+explicitly trusted local `.exe`/`.msi` installer in a new Wine/Proton environment.
+After the installer exits successfully, select the actual installed client executable
+and save its registration. The selected folder must not contain an existing prefix.
+Installer profiles currently support environment variables only; profiles containing
+wrappers or arguments are rejected explicitly instead of silently ignoring them.
+Full profiles can be assigned to the registered client afterward.
+Origin is legacy: existing registrations are supported,
+but new Origin installations are not offered.
+
+Game details show directly connected clients, without distribution or requirement status.
+The API's top-level client list is authoritative, including an empty list; old offline
+responses fall back to deduplicated legacy clients without guessing conflicting product IDs.
+**Link this game** selects a particular installed client and records its local scope,
+optional verified product ID and in-prefix game executable. **Play** is enabled only
+for a supported, validated target; otherwise use **Open client** and install or start
+the game inside that client. No client ownership, product IDs or unsupported
+per-game installation links are guessed. Steam, Lutris and Heroic installation
+actions continue to use their existing supported workflows.
+
+Client definitions can supply a sourced `launch` recipe: an executable **basename**,
+an array of separate arguments with `{productId}`, and an HTTPS verification source.
+The link dialog previews the resolved arguments and requires **I reviewed these
+arguments and want to enable Play** before saving them into the local binding.
+Unreviewed links remain **Open client** only. The registered executable, prefix,
+runner and environment profile are reused; the recipe cannot supply a path, runner,
+environment or shell command. The executable basename must match, product IDs use
+safe ASCII identifier characters, and Steam-managed shortcuts remain Steam-managed.
+Saved recipes work offline and are never replaced automatically by catalogue changes;
+**Load current catalogue launch recipe** prepares an update for review. Old bindings
+without a recipe must be reviewed through **Edit link** before Play becomes available.
+There is no game-slug-specific launch adapter.
+
+Initial recipes cover Battle.net (`--exec=launch {productId}`), EA app
+(`origin2://game/launch?offerIds={productId}&autoDownload=1`) and Ubisoft Connect
+(`uplay://launch/{productId}`). The website migration fills missing product IDs on
+existing Battle.net connections for WoW, Diablo III, Diablo IV and Diablo II:
+Resurrected. Other clients/unknown IDs remain **Open client** only, while Steam
+continues to use its existing library integration.
+
+Compatibility reports can additionally record the storefront and clients used,
+independently of the installation manager and runner. These optional fields remain
+compatible with older API responses and reports.
+
+The website's **Open in PenguinDB Desktop** link uses `penguindb://game/<slug>`.
+It opens the native game detail only: it cannot install, launch or supply local paths
+or commands. Linux packages register this protocol, and links are forwarded to the
+running app through a private per-user Unix socket.
+
 The clean-gaming design uses charcoal surfaces, violet accents, consistent typography and shared controls throughout the app. Navigation is grouped into Library, Play & Tools and Workspace; below 1100 points it becomes an icon rail with tooltips, leaving more room for the content. The contextual toolbar's **Find a game** opens the catalogue and shows a pointing-hand cursor on hover. Each page has its own scroll position. Content is centered up to 1600 points, with Install and Settings forms limited to 1040. Home uses responsive metrics, a library/catalogue hero and fully clickable shortcut cards. Game details have a larger artwork header, and runner releases use separated cards with the newest release highlighted.
 
 Enabled buttons and click-only controls share a pointing-hand hover cursor, including back buttons, selectors, dialog close icons and custom titlebar controls. Button styling supplies the normal cursor; a shared egui plugin covers custom controls that bypass it. Disabled controls do not show a hand, and text editing, dragging, resizing and explicitly chosen cursors keep their own behavior.
@@ -86,7 +196,9 @@ Uninstalled Steam games read their names from the local `appcache/appinfo.vdf` (
 
 Steam's library metadata cache also contains Non-Steam shortcut IDs, including deleted shortcuts. IDs with the shortcut high bit set are excluded from Steam-game discovery and installation; current Non-Steam entries come only from `shortcuts.vdf`. Their cached metadata therefore cannot create duplicate uninstalled Steam entries or phantom entries for removed shortcuts.
 
-Game-detail headers also offer **Install via Steam** for a valid Steam app ID not detected as installed, from the catalogue's launcher IDs or the originating uninstalled library entry. This uses the same Steam installation dialog as the library, with visible success/error messages; games without a Steam ID and Non-Steam shortcut IDs do not offer it. Rescan the library after installation.
+Game-detail headers and uninstalled library cards offer installation through **Steam**, **Lutris**, and **Heroic (Epic Games / GOG / Amazon Games)** where supported. Details use valid catalogue launcher IDs or the originating uninstalled library entry; Heroic additionally requires the exact game and store in its detected library, while Lutris requires a detected launcher and an installer slug. Already-installed entries, unsupported sources, and Non-Steam shortcut IDs do not offer installation. Buttons open the launcher's own installation UI, with visible success/error messages; rescan the library afterwards.
+
+Lutris uses `lutris:install/<slug>`. Heroic's supported `heroic://launch/<runner>/<app-id>` protocol prompts to install uninstalled games; there is no invented `heroic://install` link. Heroic store identity is retained from its library cache, including Amazon's `nile_config/nile/installed.json` state, and is rechecked immediately before opening the link. Installed games, unknown ownership/store, or metadata errors are refused instead of risking a launch or the wrong store. Native/Flatpak routing and sandbox host handlers match Steam's existing behavior. Bottles environments and custom launchers have no supported per-game install deep link and do not receive a misleading button; the separate Windows-installer workflow remains available.
 
 Launcher artwork accepts both local image paths and supported CDN URLs; Steam uses its local cache when available and otherwise its CDN, including older `/steam/apps/` URLs. Missing or failed launcher images automatically fall back to PenguinDB API covers, using Steam app IDs or exact normalized titles (and existing manual links), without fuzzy guesses. Lookups run in bounded background batches for visible cards and do not repeat completed or failed lookups every frame. Automatic cover lookup is separate from report matching and does not create or change game links. Manual matches take precedence, and outdated lookup results are ignored after a link changes. The shared `LibraryCard` keeps covers and left-aligned titles inset, shows loading while queued or awaiting the API, and preserves lookup errors with full details on hover; pages retain all game actions.
 

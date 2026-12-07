@@ -51,6 +51,10 @@ struct SystemOptions {
 #[derive(Clone, Deserialize)]
 struct ReportOptions {
     launchers: Vec<LauncherOption>,
+    #[serde(default)]
+    storefronts: Vec<LauncherOption>,
+    #[serde(default)]
+    clients: Vec<LauncherOption>,
     runners: Vec<RunnerOption>,
     survey: SurveyOptions,
     system: SystemOptions,
@@ -104,6 +108,8 @@ impl From<crate::system::SystemInfo> for ReportSystem {
 #[derive(Default)]
 struct Draft {
     launcher: String,
+    storefront: String,
+    client_types: Vec<String>,
     runner_choice: String,
     runner_custom: String,
     version_choice: String,
@@ -631,6 +637,34 @@ impl State {
                 launcher.label.as_str()
             });
         summary_row(ui, "Launcher", launcher);
+        if !self.draft.storefront.is_empty() {
+            let label = setup
+                .options
+                .storefronts
+                .iter()
+                .find(|option| option.value == self.draft.storefront)
+                .map_or(self.draft.storefront.as_str(), |option| {
+                    option.label.as_str()
+                });
+            summary_row(ui, "Storefront", label);
+        }
+        if !self.draft.client_types.is_empty() {
+            let labels = self
+                .draft
+                .client_types
+                .iter()
+                .map(|code| {
+                    setup
+                        .options
+                        .clients
+                        .iter()
+                        .find(|option| &option.value == code)
+                        .map_or(code.as_str(), |option| option.label.as_str())
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            summary_row(ui, "Gaming clients", &labels);
+        }
         if self.draft.launcher == "native" {
             summary_row(ui, "Build", "Native Linux");
         } else {
@@ -716,6 +750,30 @@ impl State {
                 );
             }
         });
+        if !setup.options.storefronts.is_empty() {
+            let mut storefronts = vec![(String::new(), egui::WidgetText::from("Not specified"))];
+            storefronts.extend(setup.options.storefronts.iter().map(|option| {
+                (
+                    option.value.clone(),
+                    egui::WidgetText::from(option.label.clone()),
+                )
+            }));
+            combo_vec(ui, "Storefront", &mut self.draft.storefront, storefronts);
+        }
+        if !setup.options.clients.is_empty() {
+            ui.label("Gaming clients used (optional)");
+            ui.horizontal_wrapped(|ui| {
+                for option in &setup.options.clients {
+                    let mut selected = self.draft.client_types.contains(&option.value);
+                    if ui.checkbox(&mut selected, &option.label).changed() {
+                        self.draft.client_types.retain(|code| code != &option.value);
+                        if selected {
+                            self.draft.client_types.push(option.value.clone());
+                        }
+                    }
+                }
+            });
+        }
         if self.draft.launcher != "native" {
             if previous_runner != self.draft.runner_choice {
                 self.draft.version_choice.clear();
@@ -1243,6 +1301,12 @@ fn report_body(
     });
     if !draft.launch_args.trim().is_empty() {
         body["launchArgs"] = json!(draft.launch_args.trim());
+    }
+    if !draft.storefront.is_empty() {
+        body["storefront"] = json!(draft.storefront);
+    }
+    if !draft.client_types.is_empty() {
+        body["clientTypes"] = json!(draft.client_types);
     }
     if !draft.notes.trim().is_empty() {
         body["notes"] = json!(draft.notes.trim());

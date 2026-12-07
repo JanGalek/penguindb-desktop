@@ -14,6 +14,68 @@ fn detail_fixture() -> GameDetail {
     .unwrap()
 }
 
+#[test]
+fn direct_clients_are_authoritative_and_work_without_launchers() {
+    let mut game = detail_fixture();
+    game.clients = Some(vec![ClientRequirement {
+        code: "ea_app".into(),
+        product_id: Some("verified".into()),
+    }]);
+    assert_eq!(
+        game.client_connections(),
+        vec![("ea_app".into(), "ea_app".into(), Some("verified".into()))]
+    );
+    game.launchers = vec![GameLauncher {
+        kind: "steam".into(),
+        app_id: "123".into(),
+        clients: vec![ClientRequirement {
+            code: "old".into(),
+            product_id: None,
+        }],
+    }];
+    game.clients = Some(vec![]);
+    assert!(game.client_connections().is_empty());
+}
+
+#[test]
+fn old_cached_clients_are_deduplicated_without_guessing_conflicting_ids() {
+    let mut game = detail_fixture();
+    game.launchers = ["one", "two"]
+        .map(|id| GameLauncher {
+            kind: "lutris".into(),
+            app_id: id.into(),
+            clients: vec![ClientRequirement {
+                code: "battle_net".into(),
+                product_id: Some(id.into()),
+            }],
+        })
+        .into();
+    assert_eq!(
+        game.client_connections(),
+        vec![("battle_net".into(), "battle_net".into(), None)]
+    );
+}
+
+fn install_targets_fixture() -> Vec<crate::apply::GameInstallTarget> {
+    use crate::apply::GameInstallTarget;
+    vec![
+        GameInstallTarget::Steam("10".into()),
+        GameInstallTarget::Lutris("example-game".into()),
+        GameInstallTarget::Heroic {
+            id: "EpicGame".into(),
+            runner: "legendary".into(),
+        },
+        GameInstallTarget::Heroic {
+            id: "1234".into(),
+            runner: "gog".into(),
+        },
+        GameInstallTarget::Heroic {
+            id: "amazon-id".into(),
+            runner: "nile".into(),
+        },
+    ]
+}
+
 fn detail_text(output: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
     output
         .shapes
@@ -503,7 +565,7 @@ fn web_style_header_reflows_score_panel_and_keeps_long_titles_and_controls_insid
                 ..Default::default()
             },
             |ui| {
-                game_header(ui, &game, &mut covers, Some("10"));
+                game_header(ui, &game, &mut covers, &install_targets_fixture());
             },
         );
         let labels = detail_text(&output);
@@ -537,7 +599,17 @@ fn web_style_header_reflows_score_panel_and_keeps_long_titles_and_controls_insid
 #[test]
 fn header_actions_remain_independent_and_missing_scores_are_not_fabricated() {
     for (label, expected) in [
-        ("Install via Steam", HeaderAction::InstallSteam),
+        ("Install via Steam", HeaderAction::InstallGame(0)),
+        ("Install via Lutris", HeaderAction::InstallGame(1)),
+        (
+            "Install via Heroic (Epic Games)",
+            HeaderAction::InstallGame(2),
+        ),
+        ("Install via Heroic (GOG)", HeaderAction::InstallGame(3)),
+        (
+            "Install via Heroic (Amazon Games)",
+            HeaderAction::InstallGame(4),
+        ),
         ("Add compatibility report", HeaderAction::AddReport),
         ("View reports", HeaderAction::Reports),
         ("Open on PenguinDB", HeaderAction::Web),
@@ -576,7 +648,7 @@ fn header_actions_remain_independent_and_missing_scores_are_not_fabricated() {
                     ..Default::default()
                 },
                 |ui| {
-                    action = game_header(ui, &game, &mut covers, Some("10"));
+                    action = game_header(ui, &game, &mut covers, &install_targets_fixture());
                 },
             );
             let labels = detail_text(&output);
@@ -613,6 +685,7 @@ fn detail_installation_uses_real_uninstalled_steam_ids_from_catalogue_or_library
     game.launchers = vec![GameLauncher {
         kind: "steam".into(),
         app_id: "10".into(),
+        clients: Vec::new(),
     }];
     assert_eq!(steam_install_target(&game, None, None), Some("10"));
     assert!(steam_install_target(&game, None, Some(&installed_context)).is_none());
@@ -640,6 +713,92 @@ fn detail_installation_uses_real_uninstalled_steam_ids_from_catalogue_or_library
         game.launchers[0].app_id = id.into();
         assert!(steam_install_target(&game, None, None).is_none());
     }
+}
+
+#[test]
+fn detail_installs_offer_detected_lutris_and_owned_heroic_stores_without_guessing() {
+    let mut game = detail_fixture();
+    game.launchers = [
+        ("steam", "10"),
+        ("lutris_standalone", "example-game"),
+        ("epic", "EpicGame"),
+        ("gog", "1234"),
+        ("amazon", "amazon-id"),
+    ]
+    .into_iter()
+    .map(|(kind, id)| GameLauncher {
+        kind: kind.into(),
+        app_id: id.into(),
+        clients: Vec::new(),
+    })
+    .collect();
+    let mut local = vec![
+        crate::launchers::LauncherInfo {
+            kind: "lutris".into(),
+            name: "Lutris".into(),
+            root: Some("/fixture/lutris".into()),
+            flatpak: false,
+            error: None,
+            games: vec![crate::launchers::LibraryGame::new(
+                "example-game".into(),
+                "Game".into(),
+                false,
+                None,
+            )],
+        },
+        crate::launchers::LauncherInfo {
+            kind: "heroic".into(),
+            name: "Heroic".into(),
+            root: Some("/fixture/heroic".into()),
+            flatpak: false,
+            error: None,
+            games: [
+                ("EpicGame", "legendary"),
+                ("1234", "gog"),
+                ("amazon-id", "nile"),
+            ]
+            .into_iter()
+            .map(|(id, runner)| {
+                let mut game =
+                    crate::launchers::LibraryGame::new(id.into(), "Owned".into(), false, None);
+                game.heroic_runner = Some(runner.into());
+                game
+            })
+            .collect(),
+        },
+    ];
+    assert_eq!(
+        game_install_targets(&game, Some(&local), None),
+        install_targets_fixture()
+    );
+    assert_eq!(
+        game_install_targets(&game, None, None),
+        vec![crate::apply::GameInstallTarget::Steam("10".into())]
+    );
+    for launcher in &mut local {
+        for game in &mut launcher.games {
+            game.installed = true;
+        }
+    }
+    assert_eq!(
+        game_install_targets(&game, Some(&local), None),
+        vec![crate::apply::GameInstallTarget::Steam("10".into())]
+    );
+    game.launchers.clear();
+    local[1].games[0].installed = false;
+    let context = ("heroic".into(), "EpicGame".into(), false);
+    assert_eq!(
+        game_install_targets(&game, Some(&local), Some(&context)),
+        vec![install_targets_fixture()[2].clone()]
+    );
+    let installed_context = ("heroic".into(), "EpicGame".into(), true);
+    assert!(game_install_targets(&game, Some(&local), Some(&installed_context)).is_empty());
+    game.launchers.push(GameLauncher {
+        kind: "gog".into(),
+        app_id: "EpicGame".into(),
+        clients: Vec::new(),
+    });
+    assert!(game_install_targets(&game, Some(&local), None).is_empty());
 }
 
 #[test]

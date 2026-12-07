@@ -727,6 +727,7 @@ fn validate_cover_url(raw: &str) -> Result<(), String> {
         .path()
         .strip_prefix("/post-cover/")
         .or_else(|| url.path().strip_prefix("/guide-cover/"))
+        .or_else(|| url.path().strip_prefix("/game-client-covers/"))
         .is_some_and(|id| !id.is_empty() && !id.contains('/'));
     if app_cover && url.username().is_empty() && url.password().is_none() {
         let base = reqwest::Url::parse(crate::api::BASE_URL)

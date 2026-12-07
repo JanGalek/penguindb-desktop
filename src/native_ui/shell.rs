@@ -173,9 +173,12 @@ fn toolbar(ui: &mut egui::Ui, page: &mut Page) {
 
 fn page_group(page: Page) -> &'static str {
     match page {
-        Page::Home | Page::Games | Page::GameDetail | Page::Launchers | Page::CustomLaunchers => {
-            "LIBRARY"
-        }
+        Page::Home
+        | Page::Games
+        | Page::GameDetail
+        | Page::Launchers
+        | Page::GameClients
+        | Page::CustomLaunchers => "LIBRARY",
         Page::Install | Page::Runners | Page::Environment | Page::GamingTools => "PLAY & TOOLS",
         Page::MySystem | Page::Settings => "WORKSPACE",
     }
@@ -187,6 +190,7 @@ pub(super) fn page_title(page: Page) -> &'static str {
         Page::Home => "Home",
         Page::Games => "Games",
         Page::Launchers => "Launchers",
+        Page::GameClients => "Game clients",
         Page::CustomLaunchers => "Custom launchers",
         Page::Install => "Install",
         Page::Runners => "Runners",

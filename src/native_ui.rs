@@ -5,6 +5,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 mod bulk_match;
+mod clients;
 mod components;
 mod cover_art;
 mod custom_launchers;
@@ -43,6 +44,7 @@ enum Page {
     Games,
     GameDetail,
     Launchers,
+    GameClients,
     Install,
     CustomLaunchers,
     Runners,
@@ -53,10 +55,11 @@ enum Page {
 }
 
 impl Page {
-    const ALL: [(Self, &'static str); 10] = [
+    const ALL: [(Self, &'static str); 11] = [
         (Self::Home, "Home"),
         (Self::Games, "Games"),
         (Self::Launchers, "Launchers"),
+        (Self::GameClients, "Game clients"),
         (Self::CustomLaunchers, "Custom launchers"),
         (Self::Install, "Install"),
         (Self::Runners, "Runners"),
@@ -147,7 +150,7 @@ pub struct NativeApp {
     launch_conflict: Option<LaunchRequest>,
     launch_busy: Option<String>,
     launch_notice: Option<(String, Result<(), String>)>,
-    steam_install_notice: Option<Result<String, String>>,
+    install_notice: Option<Result<String, String>>,
     profiles: crate::profiles::ProfileStore,
     selected_profile: Option<String>,
     profile_error: Option<String>,
@@ -172,6 +175,8 @@ pub struct NativeApp {
     window_title: String,
     games: games::State,
     game_detail: game_detail::State,
+    clients: clients::State,
+    desktop_links: Option<crate::desktop_protocol::DesktopLinkSession>,
     video: video::Player,
     install: install::State,
     custom_launchers: custom_launchers::State,
@@ -253,7 +258,7 @@ impl NativeApp {
             launch_conflict: None,
             launch_busy: None,
             launch_notice: None,
-            steam_install_notice: None,
+            install_notice: None,
             profiles,
             selected_profile: None,
             profile_error,
@@ -278,6 +283,8 @@ impl NativeApp {
             window_title: "PenguinDB".into(),
             games: games::State::default(),
             game_detail: game_detail::State::default(),
+            clients: clients::State::default(),
+            desktop_links: None,
             video: video::Player::new(context),
             install: install::State::default(),
             custom_launchers: custom_launchers::State::default(),
@@ -294,6 +301,37 @@ impl NativeApp {
     fn reload_home(&mut self) {
         self.home = None;
         self.home_rx = load_in_background();
+    }
+
+    fn client_catalogue_action(
+        &mut self,
+        action: clients::CatalogueAction,
+        context: &egui::Context,
+    ) {
+        match action {
+            clients::CatalogueAction::Game(slug) => {
+                self.game_detail.set_back_page(Page::GameClients);
+                self.game_detail.open(slug, context);
+                self.page = Page::GameDetail;
+            }
+            clients::CatalogueAction::SteamLibrary => {
+                self.selected_launcher = self
+                    .home
+                    .as_ref()
+                    .and_then(|home| home.launchers.as_ref().ok())
+                    .and_then(|launchers| {
+                        launchers
+                            .iter()
+                            .position(|launcher| launcher.kind == "steam")
+                    });
+                self.launcher_installed = true;
+                self.launcher_source = components::SteamFilter::Steam;
+                self.launcher_query.clear();
+                self.launcher_limit = 90;
+                self.page = Page::Launchers;
+            }
+            clients::CatalogueAction::RescanSteam => self.reload_home(),
+        }
     }
 
     fn request_launch(&mut self, request: LaunchRequest) {
@@ -945,6 +983,23 @@ impl NativeApp {
             });
     }
 
+    pub fn set_desktop_links(&mut self, links: crate::desktop_protocol::DesktopLinkSession) {
+        self.desktop_links = Some(links);
+    }
+
+    fn poll_desktop_links(&mut self, context: &egui::Context) {
+        let Some(links) = &self.desktop_links else {
+            return;
+        };
+        while let Ok(slug) = links.receiver.try_recv() {
+            if self.page != Page::GameDetail {
+                self.game_detail.set_back_page(self.page);
+            }
+            self.game_detail.open(slug, context);
+            self.page = Page::GameDetail;
+        }
+    }
+
     fn poll_home(&mut self, context: &egui::Context) {
         if self.home.is_none() {
             if let Ok(home) = self.home_rx.try_recv() {
@@ -1132,6 +1187,7 @@ impl NativeApp {
             },
         );
         self.bulk_match_status(ui);
+        self.clients.section(ui, &self.profiles.profiles);
         if let Some(title) = &self.launch_busy {
             components::loading_message(
                 ui,
@@ -1170,7 +1226,7 @@ impl NativeApp {
         if let Some(error) = &self.matching_error {
             ui.label(RichText::new(error).color(Color32::LIGHT_RED));
         }
-        if let Some(result) = &self.steam_install_notice {
+        if let Some(result) = &self.install_notice {
             match result {
                 Ok(message) => {
                     components::status_message(ui, message, components::StatusKind::Success);
@@ -1284,7 +1340,7 @@ impl NativeApp {
                 .color(MUTED),
         );
         let mut launch_request = None;
-        let mut steam_install_request = None;
+        let mut game_install_request = None;
         let mut profile_apply_request = None;
         let mut automatic_match_request = None;
         let mut cover_match_requests = Vec::new();
@@ -1378,18 +1434,21 @@ impl NativeApp {
                                         nonsteam: game.nonsteam,
                                     });
                                 }
-                            } else if launcher.kind == "steam" && !game.nonsteam && !game.installed
+                            } else if let Some(target) =
+                                crate::apply::library_install_target(&launcher.kind, game)
                             {
                                 if ui
                                     .add_enabled(
                                         self.launch_busy.is_none(),
                                         egui::Button::new("Install"),
                                     )
-                                    .on_hover_text("Open the Steam installation dialog")
+                                    .on_hover_text(format!(
+                                        "Open the {} installation dialog",
+                                        target.label()
+                                    ))
                                     .clicked()
                                 {
-                                    steam_install_request =
-                                        Some((game.id.clone(), game_title.clone()));
+                                    game_install_request = Some((target, game_title.clone()));
                                 }
                             }
                             ui.label(
@@ -1654,8 +1713,8 @@ impl NativeApp {
         if let Some(request) = launch_request {
             self.request_launch(request);
         }
-        if let Some((id, title)) = steam_install_request {
-            self.request_steam_install(&id, &title);
+        if let Some((target, title)) = game_install_request {
+            self.request_game_install(&target, &title);
         }
         if let Some((kind, id, title, profile)) = profile_apply_request {
             self.request_profile_apply(kind, id, title, profile, &context);
@@ -1672,9 +1731,12 @@ impl NativeApp {
         }
     }
 
-    fn request_steam_install(&mut self, id: &str, title: &str) {
-        self.steam_install_notice = Some(crate::apply::install_steam_game_native(id).map(|()| {
-            format!("Opened Steam installation for {title}. Rescan the library after installation.")
+    fn request_game_install(&mut self, target: &crate::apply::GameInstallTarget, title: &str) {
+        self.install_notice = Some(crate::apply::install_game_native(target).map(|()| {
+            format!(
+                "Opened {} installation for {title}. Rescan the library after installation.",
+                target.label()
+            )
         }));
     }
 }
@@ -1690,6 +1752,8 @@ impl eframe::App for NativeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let context = ui.ctx().clone();
         self.poll_home(&context);
+        self.clients.poll();
+        self.poll_desktop_links(&context);
         self.cover_art.poll(&context);
         self.settings.image_cache.poll(&mut self.cover_art);
         self.poll_launch();
@@ -1710,6 +1774,17 @@ impl eframe::App for NativeApp {
                         Page::Games => games::page(self, ui),
                         Page::GameDetail => game_detail::page(self, ui),
                         Page::Launchers => self.launchers_page(ui),
+                        Page::GameClients => {
+                            let action = self.clients.catalogue_page(
+                                ui,
+                                &mut self.cover_art,
+                                &self.profiles.profiles,
+                                self.home.as_ref().map(|home| &home.launchers),
+                            );
+                            if let Some(action) = action {
+                                self.client_catalogue_action(action, ui.ctx());
+                            }
+                        }
                         Page::CustomLaunchers => {
                             if custom_launchers::page(&mut self.custom_launchers, ui) {
                                 self.reload_home();
@@ -1734,6 +1809,7 @@ impl eframe::App for NativeApp {
         self.launch_dialog(&context);
         self.matching_dialog(&context);
         self.bulk_match_dialog(&context);
+        self.clients.dialogs(&context, &self.profiles.profiles);
         if let Some(action) = self.game_suggestion.render(&context) {
             match action {
                 game_suggestion::Action::Settings => self.page = Page::Settings,
@@ -1815,6 +1891,32 @@ fn paint_page_icon(painter: &egui::Painter, rect: egui::Rect, page: Page, color:
             );
             painter.circle_filled(egui::pos2(right - 6.0, center.y - 2.0), 1.4, color);
             painter.circle_filled(egui::pos2(right - 9.0, center.y + 2.0), 1.4, color);
+        }
+        Page::GameClients => {
+            painter.rect_stroke(
+                rect.shrink(2.0),
+                CornerRadius::same(3),
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(left + 3.0, top + 7.0),
+                    egui::pos2(right - 3.0, top + 7.0),
+                ],
+                stroke,
+            );
+            painter.circle_filled(egui::pos2(left + 5.0, top + 4.5), 0.7, color);
+            painter.circle_filled(egui::pos2(left + 8.0, top + 4.5), 0.7, color);
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    egui::pos2(center.x - 2.5, top + 10.0),
+                    egui::pos2(center.x - 2.5, bottom - 4.0),
+                    egui::pos2(center.x + 3.5, (top + 10.0 + bottom - 4.0) / 2.0),
+                ],
+                color,
+                Stroke::NONE,
+            ));
         }
         Page::Launchers => {
             painter.circle_stroke(center, 7.0, stroke);

@@ -18,6 +18,7 @@ pub(super) struct GameDetail {
     anticheat: Option<String>,
     #[serde(default)]
     launchers: Vec<GameLauncher>,
+    clients: Option<Vec<ClientRequirement>>,
     summary: Option<String>,
     storyline: Option<String>,
     release_date: Option<String>,
@@ -58,6 +59,50 @@ struct GameLauncher {
     #[serde(rename = "type")]
     kind: String,
     app_id: String,
+    #[serde(default)]
+    clients: Vec<ClientRequirement>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClientRequirement {
+    code: String,
+    product_id: Option<String>,
+}
+
+impl GameDetail {
+    fn client_connections(&self) -> Vec<(String, String, Option<String>)> {
+        if let Some(clients) = &self.clients {
+            return clients
+                .iter()
+                .map(|client| {
+                    (
+                        client.code.clone(),
+                        client.code.clone(),
+                        client.product_id.clone(),
+                    )
+                })
+                .collect();
+        }
+        let mut products = BTreeMap::<&str, std::collections::BTreeSet<&str>>::new();
+        for client in self.launchers.iter().flat_map(|launcher| &launcher.clients) {
+            let ids = products.entry(&client.code).or_default();
+            if let Some(product) = &client.product_id {
+                ids.insert(product);
+            }
+        }
+        products
+            .into_iter()
+            .map(|(code, ids)| {
+                let product = if ids.len() == 1 {
+                    ids.first().map(|id| (*id).to_owned())
+                } else {
+                    None
+                };
+                (code.to_owned(), code.to_owned(), product)
+            })
+            .collect()
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -78,6 +123,9 @@ pub(super) struct RequirementSelection {
 struct Report {
     rating: String,
     launcher: Option<String>,
+    storefront: Option<String>,
+    #[serde(default)]
+    client_types: Vec<String>,
     runner: Option<String>,
     notes: Option<String>,
     launch_args: Option<String>,
@@ -653,12 +701,14 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     let mut open_game = None;
     let mut runner_request = None;
     let mut import_profile_request = None;
-    let mut steam_install_request = None;
+    let mut game_install_request = None;
+    let mut client_action = None;
     let mut link_error = state.link_error.clone();
     ui.add_space(16.0);
     let back_label = match state.back_page {
         super::Page::Launchers => "Back to Launchers",
         super::Page::Home => "Back to Home",
+        super::Page::GameClients => "Back to Game clients",
         _ => "Back to Games",
     };
     if ui.button(back_label).clicked() {
@@ -672,7 +722,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
         );
     }
 
-    if let Some(result) = &app.steam_install_notice {
+    if let Some(result) = &app.install_notice {
         let (message, kind) = match result {
             Ok(message) => (message, super::components::StatusKind::Success),
             Err(error) => (error, super::components::StatusKind::Error),
@@ -696,13 +746,15 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             app.cover_art
                 .request_many(&context, game.cover.clone().into_iter().collect::<Vec<_>>());
             ui.add_space(12.0);
-            let install_app_id =
-                steam_install_target(&game, local_launchers, state.launcher_target.as_ref())
-                    .filter(|_| app.launch_busy.is_none());
-            match game_header(ui, &game, &mut app.cover_art, install_app_id) {
-                Some(HeaderAction::InstallSteam) => {
-                    if let Some(id) = install_app_id {
-                        steam_install_request = Some((id.to_string(), game.title.clone()));
+            let install_targets = if app.launch_busy.is_none() {
+                game_install_targets(&game, local_launchers, state.launcher_target.as_ref())
+            } else {
+                Vec::new()
+            };
+            match game_header(ui, &game, &mut app.cover_art, &install_targets) {
+                Some(HeaderAction::InstallGame(index)) => {
+                    if let Some(target) = install_targets.get(index) {
+                        game_install_request = Some((target.clone(), game.title.clone()));
                     }
                 }
                 Some(HeaderAction::AddReport) => state.report.open(
@@ -730,6 +782,15 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             ui.add_space(14.0);
             detail_tabs(ui, &mut state.detail_tab, game.report_count);
             if state.detail_tab == DetailTab::Overview {
+                let client_requirements = game.client_connections();
+                client_action = app.clients.detail_controls(
+                    ui,
+                    &state.slug,
+                    &game.title,
+                    &client_requirements,
+                    &app.profiles.profiles,
+                    app.home.as_ref().map(|home| &home.launchers),
+                );
                 game_overview(ui, &game);
                 match &extras {
                     Ok(extras) => render_supplementary(
@@ -1055,14 +1116,17 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     if let Some(error) = &state.link_error {
         ui.label(RichText::new(error).color(Color32::LIGHT_RED));
     }
-    if let Some((id, title)) = steam_install_request {
-        app.request_steam_install(&id, &title);
+    if let Some((target, title)) = game_install_request {
+        app.request_game_install(&target, &title);
+    }
+    if let Some(action) = client_action {
+        app.client_catalogue_action(action, &context);
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HeaderAction {
-    InstallSteam,
+    InstallGame(usize),
     AddReport,
     Reports,
     Web,
@@ -1073,7 +1137,7 @@ fn game_header(
     ui: &mut egui::Ui,
     game: &GameDetail,
     covers: &mut super::cover_art::CoverArt,
-    install_app_id: Option<&str>,
+    install_targets: &[crate::apply::GameInstallTarget],
 ) -> Option<HeaderAction> {
     let mut action = None;
     let background = ui.painter().add(egui::Shape::Noop);
@@ -1159,15 +1223,16 @@ fn game_header(
                     });
                     ui.add_space(12.0);
                     ui.horizontal_wrapped(|ui| {
-                        if let Some(id) = install_app_id {
+                        for (index, target) in install_targets.iter().enumerate() {
                             if ui
-                                .button("Install via Steam")
+                                .button(format!("Install via {}", target.label()))
                                 .on_hover_text(format!(
-                                    "Open the Steam installation dialog for app {id}"
+                                    "Open the {} installation dialog",
+                                    target.label()
                                 ))
                                 .clicked()
                             {
-                                action = Some(HeaderAction::InstallSteam);
+                                action = Some(HeaderAction::InstallGame(index));
                             }
                         }
                         if ui.button("Open on PenguinDB").clicked() {
@@ -1459,6 +1524,14 @@ fn report_metadata(ui: &mut egui::Ui, report: &Report, id_salt: egui::IdSalt) {
         }
         if let Some(runner) = &report.runner {
             metadata_chip(ui, runner, Some(WebIcon::Gears));
+        }
+        if let Some(storefront) = &report.storefront {
+            metadata_chip(ui, &format!("Store: {storefront}"), None);
+        }
+        for code in &report.client_types {
+            let label = crate::game_clients::ClientKind::parse(code)
+                .map_or(code.as_str(), |kind| kind.label());
+            metadata_chip(ui, label, None);
         }
     });
     ui.horizontal_wrapped(|ui| {
@@ -2246,6 +2319,79 @@ fn find_installed_runner<'a>(
                 .find(|runner| runner_key(&runner.name) == requested)
                 .map(|runner| (dir, runner))
         })
+}
+
+fn game_install_targets(
+    game: &GameDetail,
+    local_launchers: Option<&Vec<crate::launchers::LauncherInfo>>,
+    context: Option<&(String, String, bool)>,
+) -> Vec<crate::apply::GameInstallTarget> {
+    use crate::apply::{library_install_target, GameInstallTarget};
+    let mut targets = Vec::new();
+    if let Some(id) = steam_install_target(game, local_launchers, context) {
+        targets.push(GameInstallTarget::Steam(id.into()));
+    }
+    if let Some((kind, id, false)) = context {
+        for local in local_launchers
+            .into_iter()
+            .flatten()
+            .filter(|local| &local.kind == kind)
+        {
+            if let Some(game) = local.games.iter().find(|game| &game.id == id) {
+                if let Some(target) = library_install_target(kind, game) {
+                    if !targets.contains(&target) {
+                        targets.push(target);
+                    }
+                }
+            }
+        }
+    }
+    for entry in &game.launchers {
+        for local in local_launchers
+            .into_iter()
+            .flatten()
+            .filter(|local| local.root.is_some() && local.error.is_none())
+        {
+            if local.kind == "lutris"
+                && matches!(entry.kind.as_str(), "lutris" | "lutris_standalone")
+                && !local
+                    .games
+                    .iter()
+                    .any(|game| game.id == entry.app_id && game.installed)
+                && !context.is_some_and(|(kind, id, installed)| {
+                    kind == "lutris" && id == &entry.app_id && *installed
+                })
+            {
+                let target = GameInstallTarget::Lutris(entry.app_id.clone());
+                if target.url().is_ok() && !targets.contains(&target) {
+                    targets.push(target);
+                }
+            }
+            if local.kind == "heroic" {
+                for game in local.games.iter().filter(|game| game.id == entry.app_id) {
+                    let source_matches = match entry.kind.as_str() {
+                        "heroic" => true,
+                        "epic" | "legendary" => game.heroic_runner.as_deref() == Some("legendary"),
+                        "gog" => game.heroic_runner.as_deref() == Some("gog"),
+                        "amazon" | "nile" => game.heroic_runner.as_deref() == Some("nile"),
+                        _ => false,
+                    };
+                    if source_matches
+                        && !context.is_some_and(|(kind, id, installed)| {
+                            kind == "heroic" && id == &game.id && *installed
+                        })
+                    {
+                        if let Some(target) = library_install_target("heroic", game) {
+                            if !targets.contains(&target) {
+                                targets.push(target);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    targets
 }
 
 fn steam_install_target<'a>(

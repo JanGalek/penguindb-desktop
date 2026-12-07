@@ -10,6 +10,8 @@ pub struct LibraryGame {
     pub installed: bool,
     pub cover: Option<String>,
     pub nonsteam: bool,
+    #[serde(skip)]
+    pub heroic_runner: Option<String>,
     /// Total time played in minutes, as the launcher or this app recorded it.
     pub playtime: u32,
     /// Unix time of the last session, 0 when unknown.
@@ -25,6 +27,7 @@ impl LibraryGame {
             installed,
             cover,
             nonsteam: false,
+            heroic_runner: None,
             playtime: 0,
             last_played: 0,
         }
@@ -408,6 +411,60 @@ fn steam_cover(root: &Path, id: &str) -> Option<String> {
 
 /// Extracts `(appid, AppName)` pairs from Steam's binary `shortcuts.vdf`.
 fn parse_shortcuts(data: &[u8]) -> Vec<(u32, String)> {
+    parse_shortcut_records(data)
+        .into_iter()
+        .map(|shortcut| (shortcut.appid, shortcut.title))
+        .collect()
+}
+
+pub(crate) struct SteamShortcut {
+    pub appid: u32,
+    pub title: String,
+    pub executable: Option<String>,
+}
+
+pub(crate) fn steam_shortcuts_at(root: &Path) -> Result<Vec<SteamShortcut>, String> {
+    let users = match fs::read_dir(root.join("userdata")) {
+        Ok(users) => users,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("Cannot read Steam shortcuts: {error}")),
+    };
+    let mut shortcuts = Vec::new();
+    for (index, user) in users.enumerate() {
+        if index >= 4096 {
+            return Err("Too many Steam user directories".into());
+        }
+        let user = user.map_err(|error| format!("Cannot read Steam user directory: {error}"))?;
+        if user
+            .file_name()
+            .to_str()
+            .is_none_or(|name| name.parse::<u64>().is_err())
+        {
+            continue;
+        }
+        let path = user.path().join("config/shortcuts.vdf");
+        let metadata = match fs::metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("Cannot inspect {}: {error}", path.display())),
+        };
+        if !metadata.is_file() || metadata.len() > 16 * 1024 * 1024 {
+            return Err(format!(
+                "Invalid or oversized Steam shortcuts file: {}",
+                path.display()
+            ));
+        }
+        let data =
+            fs::read(&path).map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+        if data.len() > 16 * 1024 * 1024 || !data.starts_with(b"\0shortcuts\0") {
+            return Err(format!("Invalid Steam shortcuts file: {}", path.display()));
+        }
+        shortcuts.extend(parse_shortcut_records(&data));
+    }
+    Ok(shortcuts)
+}
+
+fn parse_shortcut_records(data: &[u8]) -> Vec<SteamShortcut> {
     let find = |needle: &[u8], from: usize| {
         data.get(from..)
             .and_then(|d| {
@@ -431,10 +488,18 @@ fn parse_shortcuts(data: &[u8]) -> Vec<(u32, String)> {
                 .iter()
                 .position(|b| *b == 0)
                 .map_or(data.len(), |e| from + e);
-            out.push((
+            let executable = find(b"\x01exe\0", start)
+                .filter(|n| *n < next)
+                .and_then(|n| {
+                    let from = n + 5;
+                    let end = data.get(from..next)?.iter().position(|b| *b == 0)? + from;
+                    Some(String::from_utf8_lossy(&data[from..end]).into_owned())
+                });
+            out.push(SteamShortcut {
                 appid,
-                String::from_utf8_lossy(&data[from..end]).into_owned(),
-            ));
+                title: String::from_utf8_lossy(&data[from..end]).into_owned(),
+                executable,
+            });
         }
         pos = next;
     }
@@ -497,6 +562,10 @@ fn scan_lutris() -> LauncherInfo {
 }
 
 pub(crate) fn scan_heroic() -> LauncherInfo {
+    scan_heroic_at(find_heroic())
+}
+
+fn scan_heroic_at(installation: Option<(PathBuf, bool)>) -> LauncherInfo {
     let mut info = LauncherInfo {
         kind: "heroic".into(),
         name: "Heroic".into(),
@@ -505,21 +574,31 @@ pub(crate) fn scan_heroic() -> LauncherInfo {
         games: vec![],
         error: None,
     };
-    let found = first_existing(vec![
-        (config_home().join("heroic"), false),
-        (
-            flatpak("com.heroicgameslauncher.hgl").join("config/heroic"),
-            true,
-        ),
-    ]);
-    let Some((root, is_flatpak)) = found else {
+    let Some((root, is_flatpak)) = installation else {
         return info;
     };
     info.root = Some(root.display().to_string());
     info.flatpak = is_flatpak;
 
-    let read = |rel: &str| -> Option<serde_json::Value> {
-        serde_json::from_str(&fs::read_to_string(root.join(rel)).ok()?).ok()
+    let mut read = |rel: &str| -> Option<serde_json::Value> {
+        let path = root.join(rel);
+        let result = match fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text)
+                .map(Some)
+                .map_err(|error| format!("Cannot parse {}: {error}", path.display())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("Cannot read {}: {error}", path.display())),
+        };
+        match result {
+            Ok(value) => value,
+            Err(error) => {
+                info.error = Some(match info.error.take() {
+                    Some(previous) => format!("{previous}; {error}"),
+                    None => error,
+                });
+                None
+            }
+        }
     };
     let str_of =
         |g: &serde_json::Value, key: &str| g.get(key).and_then(|v| v.as_str()).map(str::to_string);
@@ -528,21 +607,33 @@ pub(crate) fn scan_heroic() -> LauncherInfo {
     if let Some(epic) =
         read("legendaryConfig/legendary/installed.json").and_then(|v| v.as_object().cloned())
     {
-        installed.extend(epic.keys().cloned());
+        installed.extend(epic.keys().map(|id| ("legendary", id.clone())));
     }
     if let Some(gog) = read("gog_store/installed.json")
         .and_then(|v| v.get("installed").and_then(|i| i.as_array().cloned()))
     {
-        installed.extend(gog.iter().filter_map(|g| str_of(g, "appName")));
+        installed.extend(
+            gog.iter()
+                .filter_map(|g| str_of(g, "appName"))
+                .map(|id| ("gog", id)),
+        );
+    }
+    if let Some(nile) = read("nile_config/nile/installed.json").and_then(|v| v.as_array().cloned())
+    {
+        installed.extend(
+            nile.iter()
+                .filter_map(|g| str_of(g, "id"))
+                .map(|id| ("nile", id)),
+        );
     }
 
     let mut seen = std::collections::HashSet::new();
-    for rel in [
-        "store_cache/legendary_library.json",
-        "store_cache/gog_library.json",
-        "store_cache/nile_library.json",
-        "gog_store/library.json",
-        "sideload_apps/library.json",
+    for (rel, runner) in [
+        ("store_cache/legendary_library.json", "legendary"),
+        ("store_cache/gog_library.json", "gog"),
+        ("store_cache/nile_library.json", "nile"),
+        ("gog_store/library.json", "gog"),
+        ("sideload_apps/library.json", "sideload"),
     ] {
         let Some(value) = read(rel) else { continue };
         let list = match &value {
@@ -560,15 +651,16 @@ pub(crate) fn scan_heroic() -> LauncherInfo {
             if !seen.insert(id.clone()) {
                 continue;
             }
-            let is_installed = installed.contains(&id)
+            let is_installed = installed.contains(&(runner, id.clone()))
                 || g.get("is_installed")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
             let cover = str_of(&g, "art_cover")
                 .or_else(|| str_of(&g, "art_square"))
                 .filter(|c| c.starts_with("http"));
-            info.games
-                .push(LibraryGame::new(id, title, is_installed, cover));
+            let mut game = LibraryGame::new(id, title, is_installed, cover);
+            game.heroic_runner = Some(runner.into());
+            info.games.push(game);
         }
     }
     // Installed games missing from the library cache are still listed.
@@ -578,7 +670,9 @@ pub(crate) fn scan_heroic() -> LauncherInfo {
         for (id, game) in epic {
             if seen.insert(id.clone()) {
                 let title = str_of(&game, "title").unwrap_or_else(|| id.clone());
-                info.games.push(LibraryGame::new(id, title, true, None));
+                let mut game = LibraryGame::new(id, title, true, None);
+                game.heroic_runner = Some("legendary".into());
+                info.games.push(game);
             }
         }
     }

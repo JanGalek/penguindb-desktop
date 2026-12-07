@@ -230,7 +230,9 @@ fn cached_value(key: &str, stale: bool) -> Result<Option<Value>, String> {
 
 fn network_first(path: &str) -> bool {
     let segments: Vec<_> = path.split('?').next().unwrap_or(path).split('/').collect();
-    matches!(segments.as_slice(), ["", "games", slug] | ["", "games", slug, "extras" | "reports"] if !slug.is_empty())
+    segments.as_slice() == ["", "clients"]
+        || matches!(segments.as_slice(), ["", "clients", code] if !code.is_empty())
+        || matches!(segments.as_slice(), ["", "games", slug] | ["", "games", slug, "extras" | "reports"] if !slug.is_empty())
 }
 
 pub(crate) fn cache_stats() -> Result<CacheStats, String> {

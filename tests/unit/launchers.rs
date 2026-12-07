@@ -202,3 +202,64 @@ fn scans_this_machine() {
         );
     }
 }
+
+#[test]
+fn heroic_scan_keeps_store_identity_and_reads_amazon_installation_state() {
+    let root =
+        std::env::temp_dir().join(format!("penguindb-heroic-installs-{}", std::process::id()));
+    for (rel, data) in [
+        (
+            "store_cache/legendary_library.json",
+            serde_json::json!({"library":[{"app_name":"epic-owned","title":"Epic game"},{"app_name":"epic-installed","title":"Installed Epic game"}]}),
+        ),
+        (
+            "store_cache/gog_library.json",
+            serde_json::json!({"games":[{"app_name":"gog-owned","title":"GOG game"},{"app_name":"gog-installed","title":"Installed GOG game"}]}),
+        ),
+        (
+            "store_cache/nile_library.json",
+            serde_json::json!({"library":[{"app_name":"amazon-owned","title":"Amazon game"},{"app_name":"amazon-installed","title":"Installed Amazon game","is_installed":false}]}),
+        ),
+        (
+            "legendaryConfig/legendary/installed.json",
+            serde_json::json!({"epic-installed":{}}),
+        ),
+        (
+            "gog_store/installed.json",
+            serde_json::json!({"installed":[{"appName":"gog-installed"}]}),
+        ),
+        (
+            "nile_config/nile/installed.json",
+            serde_json::json!([{"id":"amazon-installed","path":"/fixture/game"}]),
+        ),
+    ] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, serde_json::to_vec(&data).unwrap()).unwrap();
+    }
+    let info = super::scan_heroic_at(Some((root.clone(), false)));
+    assert!(info.error.is_none(), "{:?}", info.error);
+    assert_eq!(info.games.len(), 6);
+    for (id, runner, installed) in [
+        ("epic-owned", "legendary", false),
+        ("epic-installed", "legendary", true),
+        ("gog-owned", "gog", false),
+        ("gog-installed", "gog", true),
+        ("amazon-owned", "nile", false),
+        ("amazon-installed", "nile", true),
+    ] {
+        let game = info.games.iter().find(|game| game.id == id).unwrap();
+        assert_eq!(game.heroic_runner.as_deref(), Some(runner));
+        assert_eq!(game.installed, installed);
+        assert_eq!(
+            crate::apply::library_install_target("heroic", game).is_some(),
+            !installed
+        );
+    }
+    std::fs::write(root.join("nile_config/nile/installed.json"), b"{").unwrap();
+    assert!(super::scan_heroic_at(Some((root.clone(), false)))
+        .error
+        .unwrap()
+        .contains("Cannot parse"));
+    std::fs::remove_dir_all(&root).unwrap();
+}
