@@ -31,9 +31,24 @@ impl<'a> Reader<'a> {
     }
 }
 
-pub(super) fn platforms(
+pub(crate) fn platforms(
     bytes: &[u8],
     installed: &HashSet<String>,
+) -> Result<HashMap<String, String>, String> {
+    common_values(bytes, installed, "oslist")
+}
+
+pub(crate) fn titles(
+    bytes: &[u8],
+    selected: &HashSet<String>,
+) -> Result<HashMap<String, String>, String> {
+    common_values(bytes, selected, "name")
+}
+
+fn common_values(
+    bytes: &[u8],
+    selected: &HashSet<String>,
+    field: &str,
 ) -> Result<HashMap<String, String>, String> {
     let mut reader = Reader { bytes };
     let version = reader.u32()?;
@@ -73,7 +88,7 @@ pub(super) fn platforms(
         let length = reader.u32()? as usize;
         let entry = reader.take(length)?;
         let id = id.to_string();
-        if !installed.contains(&id) {
+        if !selected.contains(&id) {
             continue;
         }
         // Entries before format 28 lack the additional 20-byte data hash.
@@ -81,19 +96,23 @@ pub(super) fn platforms(
         let data = entry
             .get(header..)
             .ok_or("Truncated Steam app-info entry header")?;
-        if let Some(oslist) =
-            read_platforms(data, strings.as_deref())?.filter(|oslist| !oslist.trim().is_empty())
+        if let Some(value) = read_common_value(data, strings.as_deref(), field)?
+            .filter(|value| !value.trim().is_empty())
         {
-            result.insert(id, oslist);
+            result.insert(id, value);
         }
     }
     Ok(result)
 }
 
-fn read_platforms(bytes: &[u8], strings: Option<&[&str]>) -> Result<Option<String>, String> {
+fn read_common_value(
+    bytes: &[u8],
+    strings: Option<&[&str]>,
+    field: &str,
+) -> Result<Option<String>, String> {
     let mut reader = Reader { bytes };
     let mut path = Vec::new();
-    let mut oslist = None;
+    let mut result = None;
     loop {
         let kind = reader.take(1)?[0];
         if matches!(kind, 8 | 11) {
@@ -118,8 +137,8 @@ fn read_platforms(bytes: &[u8], strings: Option<&[&str]>) -> Result<Option<Strin
             }
             1 => {
                 let value = reader.string()?;
-                if path == ["appinfo", "common"] && name == "oslist" {
-                    oslist = Some(value.to_string());
+                if path == ["appinfo", "common"] && name == field {
+                    result = Some(value.to_string());
                 }
             }
             2 | 3 | 4 | 6 => {
@@ -131,9 +150,9 @@ fn read_platforms(bytes: &[u8], strings: Option<&[&str]>) -> Result<Option<Strin
             _ => return Err(format!("Unsupported Steam app-info value type: {kind}")),
         }
     }
-    Ok(oslist)
+    Ok(result)
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/runner_usage/steam_appinfo.rs"]
-pub(super) mod tests;
+#[path = "../tests/unit/runner_usage/steam_appinfo.rs"]
+pub(crate) mod tests;

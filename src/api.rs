@@ -47,7 +47,7 @@ pub(crate) struct CacheStats {
 
 static API_CACHE: OnceLock<Mutex<ApiCache>> = OnceLock::new();
 
-fn cache_path() -> Result<PathBuf, String> {
+pub(crate) fn cache_path() -> Result<PathBuf, String> {
     let xdg_cache = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute());
@@ -216,13 +216,21 @@ fn cache_key(
 ) -> Option<String> {
     (method == reqwest::Method::GET
         && token.is_none_or(str::is_empty)
-        && path.split('?').next() != Some("/game-requests"))
+        && !matches!(
+            path.split('?').next(),
+            Some("/game-requests" | "/report-options")
+        ))
     .then(|| format!("{base}{path}"))
 }
 
 fn cached_value(key: &str, stale: bool) -> Result<Option<Value>, String> {
     let now = now_ms()?;
     Ok(cache_lock()?.get(key, now, stale))
+}
+
+fn network_first(path: &str) -> bool {
+    let segments: Vec<_> = path.split('?').next().unwrap_or(path).split('/').collect();
+    matches!(segments.as_slice(), ["", "games", slug] | ["", "games", slug, "extras" | "reports"] if !slug.is_empty())
 }
 
 pub(crate) fn cache_stats() -> Result<CacheStats, String> {
@@ -251,7 +259,7 @@ pub(crate) async fn request(
     }
 
     let key = cache_key(&method, token.as_deref(), &base, &path);
-    if let Some(key) = &key {
+    if let Some(key) = key.as_ref().filter(|_| !network_first(&path)) {
         if let Some(value) = cached_value(key, false)? {
             return Ok(value);
         }

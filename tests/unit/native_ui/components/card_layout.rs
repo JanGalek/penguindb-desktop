@@ -83,6 +83,7 @@ fn responsive_grids_keep_gaps_and_do_not_stretch_cards_on_wide_screens() {
                             cover: None,
                             rating: None,
                             report_count: 0,
+                            kind: None,
                         }
                         .show(
                             ui,

@@ -84,3 +84,82 @@ fn game_title_checks_are_not_cached_before_submission() {
     )
     .is_none());
 }
+
+#[test]
+fn report_versions_are_fetched_fresh_even_with_query_parameters() {
+    for path in ["/report-options", "/report-options?refresh=1"] {
+        assert!(cache_key(&reqwest::Method::GET, None, "https://example.test", path).is_none());
+    }
+}
+
+#[test]
+fn game_detail_revalidates_fresh_cache_and_keeps_search_cached() {
+    use std::io::{Read, Write};
+    let folder =
+        crate::runner_migration::unique_dir(&std::env::temp_dir(), "detail-cache-test").unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let cache = ApiCache {
+        path: Some(folder.join("api-cache.json")),
+        entries: BTreeMap::from([
+            (
+                format!("{base}/games/example"),
+                CacheEntry {
+                    saved_at_ms: now_ms().unwrap(),
+                    value: serde_json::json!({"version": 1}),
+                },
+            ),
+            (
+                format!("{base}/games"),
+                CacheEntry {
+                    saved_at_ms: now_ms().unwrap(),
+                    value: serde_json::json!({"cached": true}),
+                },
+            ),
+        ]),
+        ..Default::default()
+    };
+    assert!(API_CACHE.set(Mutex::new(cache)).is_ok());
+    let server = std::thread::spawn(move || {
+        for version in [2, 3] {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut bytes = [0; 2048];
+            let size = stream.read(&mut bytes).unwrap();
+            assert!(std::str::from_utf8(&bytes[..size])
+                .unwrap()
+                .starts_with("GET /api/v1/games/example "));
+            let body = format!("{{\"version\":{version}}}");
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+    });
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    for version in [2, 3] {
+        let value = runtime
+            .block_on(request(
+                reqwest::Method::GET,
+                base.clone(),
+                "/games/example".into(),
+                None,
+                None,
+            ))
+            .unwrap();
+        assert_eq!(value["version"], version);
+    }
+    assert_eq!(
+        runtime
+            .block_on(request(
+                reqwest::Method::GET,
+                base,
+                "/games".into(),
+                None,
+                None
+            ))
+            .unwrap()["cached"],
+        true
+    );
+    server.join().unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+}

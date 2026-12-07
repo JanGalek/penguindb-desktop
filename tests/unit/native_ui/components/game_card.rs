@@ -11,6 +11,7 @@ fn cards_keep_vertical_layout_and_click_only_the_requested_game() {
             cover: None,
             rating: Some("Gold"),
             report_count: 12,
+            kind: None,
         };
         let screen =
             egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width * 2.0 + 60.0, 600.0));

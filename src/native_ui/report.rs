@@ -62,6 +62,7 @@ struct Setup {
     system: ReportSystem,
     installed_runners: Vec<String>,
     runner_warning: Option<String>,
+    configured_runner: Option<(String, String)>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -123,6 +124,30 @@ enum Task {
     Submitted(u64, Result<(), String>),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+enum Step {
+    #[default]
+    Setup,
+    Starts,
+    Tweaks,
+    Performance,
+    System,
+    Result,
+}
+
+impl Step {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Setup => "Setup",
+            Self::Starts => "Does it start?",
+            Self::Tweaks => "Tweaks and problems",
+            Self::Performance => "Performance",
+            Self::System => "Your system",
+            Self::Result => "Result",
+        }
+    }
+}
+
 pub(super) struct State {
     generation: u64,
     open: bool,
@@ -131,8 +156,10 @@ pub(super) struct State {
     slug: String,
     title: String,
     platforms: Vec<String>,
+    launcher_target: Option<(String, String)>,
     setup: Option<Setup>,
     draft: Draft,
+    step: Step,
     error: Option<String>,
     notice: Option<String>,
     submitted: bool,
@@ -151,8 +178,10 @@ impl Default for State {
             slug: String::new(),
             title: String::new(),
             platforms: Vec::new(),
+            launcher_target: None,
             setup: None,
             draft: Draft::default(),
+            step: Step::Setup,
             error: None,
             notice: None,
             submitted: false,
@@ -168,6 +197,7 @@ impl State {
         slug: String,
         title: String,
         platforms: Vec<String>,
+        launcher_target: Option<(String, String)>,
         context: &egui::Context,
     ) {
         self.generation = self.generation.wrapping_add(1);
@@ -175,11 +205,13 @@ impl State {
         self.slug = slug;
         self.title = title;
         self.platforms = platforms;
+        self.launcher_target = launcher_target.clone();
         self.open = true;
         self.loading = true;
         self.saving = false;
         self.setup = None;
         self.draft = Draft::default();
+        self.step = Step::Setup;
         self.error = None;
         self.notice = None;
         self.submitted = false;
@@ -202,29 +234,22 @@ impl State {
                                 None,
                             ),
                             crate::system::system_info(),
-                            crate::runners::list_runners(),
+                            crate::runner_usage::report_runners(launcher_target),
                         );
                         let options: ReportOptions = serde_json::from_value(options?)
                             .map_err(|error| format!("Invalid report options: {error}"))?;
-                        let (installed_runners, runner_warning) = match runners {
-                            Ok(dirs) => {
-                                let mut names = dirs
-                                    .into_iter()
-                                    .flat_map(|dir| {
-                                        dir.runners.into_iter().map(|runner| runner.name)
-                                    })
-                                    .collect::<Vec<_>>();
-                                names.sort();
-                                names.dedup();
-                                (names, None)
+                        let (installed_runners, configured_runner, warnings) = match runners {
+                            Ok(runners) => {
+                                (runners.installed, runners.configured, runners.warnings)
                             }
-                            Err(error) => (Vec::new(), Some(error)),
+                            Err(error) => (Vec::new(), None, vec![error]),
                         };
                         Ok(Setup {
                             options,
                             system: system.into(),
                             installed_runners,
-                            runner_warning,
+                            runner_warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
+                            configured_runner,
                         })
                     })
                 });
@@ -241,6 +266,10 @@ impl State {
                     match result {
                         Ok(setup) => {
                             self.draft = Draft::from_setup(&setup);
+                            if let Some((launcher, name)) = &setup.configured_runner {
+                                self.draft.launcher = launcher.clone();
+                                self.select_installed_runner(name, &setup.options.runners);
+                            }
                             self.setup = Some(setup);
                         }
                         Err(error) => self.error = Some(error),
@@ -275,16 +304,24 @@ impl State {
             return;
         }
         let mut open = self.open;
-        super::components::dialog(context, format!("Report compatibility · {}", self.title))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(true)
-            .default_width(760.0)
-            .default_height(620.0)
-            .max_height((context.content_rect().height() - 24.0).max(1.0))
-            .frame(components::panel().fill(super::PANEL).inner_margin(18))
-            .show(context, |ui| self.render_form(ui, context));
-        self.open = open;
+        super::components::dialog(
+            context,
+            components::WebIcon::Plus.label(
+                &context.global_style(),
+                &format!("Report compatibility · {}", self.title),
+                20.0,
+                super::PURPLE,
+            ),
+        )
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(true)
+        .default_width(760.0)
+        .default_height(620.0)
+        .max_height((context.content_rect().height() - 24.0).max(1.0))
+        .frame(components::panel().fill(super::PANEL).inner_margin(18))
+        .show(context, |ui| self.render_form(ui, context));
+        self.open = self.open && open;
     }
 
     fn render_form(&mut self, ui: &mut egui::Ui, context: &egui::Context) {
@@ -304,26 +341,46 @@ impl State {
                     self.slug.clone(),
                     self.title.clone(),
                     self.platforms.clone(),
+                    self.launcher_target.clone(),
                     context,
                 );
             }
             return;
         };
 
-        ui.label(
-            egui::RichText::new("Sign in from Settings before submitting a report.")
-                .color(super::MUTED)
-                .line_height(Some(22.0)),
+        let steps = self.steps();
+        let index = steps
+            .iter()
+            .position(|step| *step == self.step)
+            .expect("The current report step must be active");
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(self.step.title()).size(18.0).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    egui::RichText::new(format!("{} / {}", index + 1, steps.len()))
+                        .small()
+                        .color(super::MUTED),
+                );
+            });
+        });
+        ui.add(
+            egui::ProgressBar::new((index + 1) as f32 / steps.len() as f32)
+                .fill(super::PURPLE)
+                .desired_width(ui.available_width())
+                .desired_height(6.0),
         );
-        ui.add_space(8.0);
-        if let Some(warning) = &setup.runner_warning {
-            ui.colored_label(
-                egui::Color32::from_rgb(252, 211, 77),
-                format!("Could not list installed runners; select one manually: {warning}"),
-            );
+        ui.add_space(12.0);
+        if self.step == Step::Setup {
+            if let Some(warning) = &setup.runner_warning {
+                ui.colored_label(
+                    egui::Color32::from_rgb(252, 211, 77),
+                    format!("Runner detection needs attention; select missing details manually: {warning}"),
+                );
+            }
         }
+        ui.add_enabled_ui(!self.saving, |ui| {
         egui::ScrollArea::vertical()
-            .id_salt("report-form")
+            .id_salt(("report-wizard", self.generation, self.step))
             .max_height(
                 (ui.available_height() - 100.0)
                     .min(context.content_rect().height() - 240.0)
@@ -331,99 +388,70 @@ impl State {
             )
             .show(ui, |ui| {
                 components::column_panel(ui, components::panel(), ui.available_width(), |ui| {
-                    self.render_setup(ui, &setup);
-                });
-                ui.add_space(12.0);
-                components::column_panel(ui, components::panel(), ui.available_width(), |ui| {
-                    ui.label(
-                        egui::RichText::new("Game experience")
-                            .strong()
-                            .color(super::PURPLE),
-                    );
-                    ui.add_space(8.0);
-                    choice_group(
+                    match self.step {
+                    Step::Setup => self.render_setup(ui, &setup),
+                    Step::Starts => {
+                    if choice_group(
                         ui,
                         "Does it start?",
                         &mut self.draft.starts,
                         &setup.options.survey.starts,
-                    );
-                    if self.draft.starts != "no" {
-                        choice_group(
+                        &["yes", "no"],
+                    ) { self.error = None; }
+                    ui.label(egui::RichText::new(
+                        "If it does not start, we will skip the questions about problems and performance.")
+                        .color(super::MUTED).line_height(Some(22.0)));
+                    }
+                    Step::Tweaks => {
+                        if choice_group(
                             ui,
                             "Did you have to tweak anything?",
                             &mut self.draft.tweaks,
                             &setup.options.survey.tweaks,
-                        );
+                            &["none", "needed"],
+                        ) { self.error = None; }
                         ui.label(egui::RichText::new("Problems you noticed (optional)").strong());
                         for (key, label) in &setup.options.survey.issues {
-                            let mut selected = self.draft.issues.contains(key);
-                            if ui.checkbox(&mut selected, label).changed() {
-                                if selected {
+                            let selected = self.draft.issues.contains(key);
+                            if choice_card(ui, label, selected, choice_icon(key), egui::Color32::from_rgb(252, 211, 77)).clicked() {
+                                self.error = None;
+                                if !selected {
                                     self.draft.issues.push(key.clone());
                                 } else {
                                     self.draft.issues.retain(|issue| issue != key);
                                 }
                             }
                         }
-                        choice_group(
+                        if choice_group(
                             ui,
                             "How bad are the problems?",
                             &mut self.draft.impact,
                             &setup.options.survey.impact,
-                        );
-                        choice_group(
+                            &["none", "minor", "significant", "unplayable"],
+                        ) { self.error = None; }
+                    }
+                    Step::Performance => {
+                        if choice_group(
                             ui,
                             "How is performance?",
                             &mut self.draft.performance,
                             &setup.options.survey.performance,
-                        );
+                            &["smooth", "ok", "poor"],
+                        ) { self.error = None; }
+                    }
+                    Step::System => {
+                        ui.label(components::WebIcon::Computer.label(ui.style(), "System information", 16.0, super::PURPLE));
+                        ui.label(egui::RichText::new(
+                            "Detected automatically. Review or edit the details before continuing.")
+                            .color(super::MUTED).line_height(Some(22.0)));
+                        ui.add_space(8.0);
+                        self.render_system(ui, &setup.options.system);
+                    }
+                    Step::Result => self.render_result(ui, &setup),
                     }
                 });
-                ui.add_space(12.0);
-                components::column_panel(ui, components::panel(), ui.available_width(), |ui| {
-                    ui.label(
-                        egui::RichText::new("Detected automatically; expand to review or edit.")
-                            .small()
-                            .color(super::MUTED),
-                    );
-                    egui::CollapsingHeader::new("Your system")
-                        .id_salt("report-system")
-                        .show(ui, |ui| self.render_system(ui, &setup.options.system));
-                });
-                ui.add_space(12.0);
-                let allowed = allowed_ratings(&self.draft);
-                if !allowed
-                    .iter()
-                    .any(|(rating, _)| *rating == self.draft.rating)
-                {
-                    self.draft.rating = suggested_rating(&self.draft).to_string();
-                }
-                components::column_panel(ui, components::panel(), ui.available_width(), |ui| {
-                    ui.label(
-                        egui::RichText::new("Rating and notes")
-                            .strong()
-                            .color(super::PURPLE),
-                    );
-                    choice_group(
-                        ui,
-                        "Rating (suggested from your answers; adjustable by one tier)",
-                        &mut self.draft.rating,
-                        &allowed
-                            .into_iter()
-                            .map(|(key, label)| (key.to_string(), label.to_string()))
-                            .collect(),
-                    );
-                    components::form_field(
-                        ui,
-                        "Notes (optional)",
-                        egui::TextEdit::multiline(&mut self.draft.notes)
-                            .desired_width(f32::INFINITY)
-                            .desired_rows(4)
-                            .char_limit(5000)
-                            .hint_text("What worked, what did not, any fixes…"),
-                    );
-                });
             });
+        });
 
         ui.add_space(10.0);
         ui.separator();
@@ -434,17 +462,208 @@ impl State {
         if let Some(notice) = &self.notice {
             super::components::status_message(ui, notice, super::components::StatusKind::Success);
         }
-        ui.horizontal(|ui| {
-            if self.saving {
+        if self.saving {
+            ui.horizontal(|ui| {
                 ui.spinner();
                 ui.label("Submitting report…");
-            } else if ui
-                .add(components::primary_button("Submit report"))
-                .clicked()
+            });
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Cancel").clicked() {
+                    self.open = false;
+                }
+                if self.step != Step::Setup
+                    && ui
+                        .button(components::WebIcon::ArrowLeft.label(
+                            ui.style(),
+                            "Back",
+                            13.0,
+                            super::PURPLE,
+                        ))
+                        .clicked()
+                {
+                    self.back();
+                }
+                if self.step == Step::Result {
+                    if ui
+                        .add(components::primary_button("Submit report"))
+                        .clicked()
+                    {
+                        self.submit(context);
+                    }
+                } else if ui
+                    .add(
+                        egui::Button::new(components::WebIcon::ArrowRight.label(
+                            ui.style(),
+                            "Next",
+                            13.0,
+                            super::BACKGROUND,
+                        ))
+                        .fill(super::PURPLE),
+                    )
+                    .clicked()
+                {
+                    self.next();
+                }
+            });
+        }
+    }
+
+    fn steps(&self) -> Vec<Step> {
+        let mut steps = vec![Step::Setup, Step::Starts];
+        if self.draft.starts != "no" {
+            steps.extend([Step::Tweaks, Step::Performance]);
+        }
+        steps.extend([Step::System, Step::Result]);
+        steps
+    }
+
+    fn step_error(&self) -> Option<&'static str> {
+        let Some(setup) = &self.setup else {
+            return Some("Report options are not ready.");
+        };
+        match self.step {
+            Step::Setup if self.draft.launcher.is_empty() => Some("Choose a launcher."),
+            Step::Setup
+                if self.draft.launcher != "native"
+                    && (self.runner_name().is_empty() || self.runner_version().is_empty()) =>
             {
-                self.submit(context);
+                Some("Choose a runner and its version.")
             }
+            Step::Starts if !setup.options.survey.starts.contains_key(&self.draft.starts) => {
+                Some("Please answer the question to continue.")
+            }
+            Step::Tweaks
+                if !setup.options.survey.tweaks.contains_key(&self.draft.tweaks)
+                    || !setup.options.survey.impact.contains_key(&self.draft.impact) =>
+            {
+                Some("Please answer the questions about tweaks and impact to continue.")
+            }
+            Step::Performance
+                if !setup
+                    .options
+                    .survey
+                    .performance
+                    .contains_key(&self.draft.performance) =>
+            {
+                Some("Please answer the question to continue.")
+            }
+            Step::System if self.draft.system.is_none() => Some("System information is not ready."),
+            _ => None,
+        }
+    }
+
+    fn next(&mut self) {
+        if let Some(error) = self.step_error() {
+            self.error = Some(error.into());
+            return;
+        }
+        let steps = self.steps();
+        let index = steps
+            .iter()
+            .position(|step| *step == self.step)
+            .expect("The current report step must be active");
+        if let Some(step) = steps.get(index + 1) {
+            self.step = *step;
+            self.error = None;
+            if self.step == Step::Result {
+                self.draft.rating = suggested_rating(&self.draft).into();
+            }
+        }
+    }
+
+    fn back(&mut self) {
+        let steps = self.steps();
+        let index = steps
+            .iter()
+            .position(|step| *step == self.step)
+            .expect("The current report step must be active");
+        if index > 0 {
+            self.step = steps[index - 1];
+            self.error = None;
+        }
+    }
+
+    fn render_result(&mut self, ui: &mut egui::Ui, setup: &Setup) {
+        let suggestion = suggested_rating(&self.draft);
+        let allowed = allowed_ratings(&self.draft);
+        if !allowed
+            .iter()
+            .any(|(rating, _)| *rating == self.draft.rating)
+        {
+            self.draft.rating = suggestion.into();
+        }
+        ui.vertical_centered(|ui| {
+            ui.label(
+                egui::RichText::new("Suggested rating")
+                    .small()
+                    .color(super::MUTED),
+            );
+            ui.label(
+                egui::RichText::new(RATING_LABELS[rating_index(suggestion)])
+                    .size(22.0)
+                    .strong()
+                    .color(components::rating_color(suggestion)),
+            );
+            ui.label(
+                egui::RichText::new("You can change the rating by one tier if you disagree.")
+                    .color(super::MUTED),
+            );
         });
+        ui.add_space(12.0);
+        combo_vec(
+            ui,
+            "Rating",
+            &mut self.draft.rating,
+            allowed
+                .into_iter()
+                .map(|(key, label)| (key.to_string(), label.to_string()))
+                .collect(),
+        );
+        ui.add_space(12.0);
+        ui.label(egui::RichText::new("Report summary").strong());
+        let launcher = setup
+            .options
+            .launchers
+            .iter()
+            .find(|launcher| launcher.value == self.draft.launcher)
+            .map_or(self.draft.launcher.as_str(), |launcher| {
+                launcher.label.as_str()
+            });
+        summary_row(ui, "Launcher", launcher);
+        if self.draft.launcher == "native" {
+            summary_row(ui, "Build", "Native Linux");
+        } else {
+            summary_row(
+                ui,
+                "Runner",
+                &format!("{} · {}", self.runner_name(), self.runner_version()),
+            );
+        }
+        if let Some(system) = &self.draft.system {
+            summary_row(ui, "Distribution", &system.distro);
+            summary_row(ui, "CPU", &system.cpu);
+            summary_row(ui, "GPU", &system.gpu_model);
+        }
+        if !self.draft.launch_args.trim().is_empty() {
+            summary_row(ui, "Launch options", &self.draft.launch_args);
+        }
+        ui.add_space(12.0);
+        components::form_field(
+            ui,
+            "Notes (optional)",
+            egui::TextEdit::multiline(&mut self.draft.notes)
+                .desired_width(f32::INFINITY)
+                .desired_rows(4)
+                .char_limit(5000)
+                .hint_text("What worked, what did not, any fixes…"),
+        );
+        ui.add_space(8.0);
+        ui.label(
+            egui::RichText::new("Sign in from Settings before submitting a report.")
+                .small()
+                .color(super::MUTED),
+        );
     }
 
     fn render_setup(&mut self, ui: &mut egui::Ui, setup: &Setup) {
@@ -453,19 +672,32 @@ impl State {
         let previous_runner = self.draft.runner_choice.clone();
         let columns = if ui.available_width() >= 580.0 { 2 } else { 1 };
         ui.columns(columns, |columns| {
-            combo(
+            let launchers = setup
+                .options
+                .launchers
+                .iter()
+                .filter(|launcher| launcher.value != "native" || supports_linux(&self.platforms))
+                .map(|launcher| {
+                    (
+                        launcher.value.clone(),
+                        if launcher.value == "native" {
+                            components::WebIcon::Linux.label(
+                                columns[0].style(),
+                                &launcher.label,
+                                13.0,
+                                egui::Color32::from_rgb(250, 204, 21),
+                            )
+                        } else {
+                            egui::WidgetText::from(launcher.label.clone())
+                        },
+                    )
+                })
+                .collect();
+            combo_vec(
                 &mut columns[0],
                 "Launcher",
                 &mut self.draft.launcher,
-                setup
-                    .options
-                    .launchers
-                    .iter()
-                    .filter(|launcher| {
-                        launcher.value != "native" || supports_linux(&self.platforms)
-                    })
-                    .map(|launcher| (launcher.value.clone(), launcher.label.clone()))
-                    .collect(),
+                launchers,
             );
             if self.draft.launcher != "native" {
                 let runner_ui = columns.last_mut().expect("At least one setup column");
@@ -492,28 +724,8 @@ impl State {
             if self.draft.runner_choice == OTHER {
                 text_field(ui, "Runner name", &mut self.draft.runner_custom, 100);
             }
-            let runner_name = self.runner_name();
-            let runner = setup
-                .options
-                .runners
-                .iter()
-                .find(|runner| runner.name == runner_name);
-            let mut version_options = vec![(String::new(), "Choose a version…".into())];
-            if let Some(runner) = runner {
-                version_options.extend(
-                    runner
-                        .versions
-                        .iter()
-                        .map(|version| (version.clone(), version.clone())),
-                );
-            }
-            version_options.push((OTHER.into(), "Other…".into()));
-            combo_vec(
-                ui,
-                "Version",
-                &mut self.draft.version_choice,
-                version_options,
-            );
+            let versions = version_options(setup, &self.runner_name());
+            combo_vec(ui, "Version", &mut self.draft.version_choice, versions);
             if self.draft.version_choice == OTHER || self.draft.version_choice.is_empty() {
                 text_field(ui, "Custom version", &mut self.draft.version_custom, 100);
             }
@@ -557,37 +769,47 @@ impl State {
         let Some(system) = &mut self.draft.system else {
             return;
         };
-        text_field(ui, "Distribution", &mut system.distro, 200);
-        text_field(ui, "Kernel", &mut system.kernel, 100);
-        text_field(ui, "CPU", &mut system.cpu, 200);
-        combo(
-            ui,
-            "CPU vendor",
-            &mut system.cpu_vendor,
-            values_as_options(&options.cpu_vendors),
-        );
-        text_field(ui, "GPU", &mut system.gpu_model, 200);
-        combo(
-            ui,
-            "GPU vendor",
-            &mut system.gpu_vendor,
-            values_as_options(&options.gpu_vendors),
-        );
-        text_field(ui, "Driver version", &mut system.driver_version, 100);
-        text_field(ui, "Desktop", &mut system.desktop, 100);
-        combo(
-            ui,
-            "Architecture",
-            &mut system.architecture,
-            options.architectures.clone(),
-        );
-        combo(
-            ui,
-            "Display server",
-            &mut system.display_server,
-            options.display_servers.clone(),
-        );
-        text_field(ui, "RAM (GB)", &mut system.ram_gb, 10);
+        let count = if ui.available_width() >= 580.0 { 2 } else { 1 };
+        for row in (0..11).step_by(count) {
+            ui.columns(count, |columns| {
+                for (index, ui) in columns.iter_mut().enumerate() {
+                    match row + index {
+                        0 => text_field(ui, "Distribution", &mut system.distro, 200),
+                        1 => text_field(ui, "Kernel", &mut system.kernel, 100),
+                        2 => text_field(ui, "CPU", &mut system.cpu, 200),
+                        3 => combo(
+                            ui,
+                            "CPU vendor",
+                            &mut system.cpu_vendor,
+                            values_as_options(&options.cpu_vendors),
+                        ),
+                        4 => text_field(ui, "GPU", &mut system.gpu_model, 200),
+                        5 => combo(
+                            ui,
+                            "GPU vendor",
+                            &mut system.gpu_vendor,
+                            values_as_options(&options.gpu_vendors),
+                        ),
+                        6 => text_field(ui, "Driver version", &mut system.driver_version, 100),
+                        7 => text_field(ui, "Desktop", &mut system.desktop, 100),
+                        8 => combo(
+                            ui,
+                            "Architecture",
+                            &mut system.architecture,
+                            options.architectures.clone(),
+                        ),
+                        9 => combo(
+                            ui,
+                            "Display server",
+                            &mut system.display_server,
+                            options.display_servers.clone(),
+                        ),
+                        10 => text_field(ui, "RAM (GB)", &mut system.ram_gb, 10),
+                        _ => {}
+                    }
+                }
+            });
+        }
     }
 
     fn runner_name(&self) -> String {
@@ -607,23 +829,10 @@ impl State {
     }
 
     fn select_installed_runner(&mut self, name: &str, options: &[RunnerOption]) {
-        if let Some(runner) = options.iter().find(|runner| {
-            name.get(..runner.name.len())
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(&runner.name))
-        }) {
+        if let Some((runner, version)) = split_runner_version(name, options) {
             self.draft.runner_choice = runner.name.clone();
-            let version = name
-                .get(runner.name.len()..)
-                .unwrap_or_default()
-                .trim_start_matches(|character| matches!(character, '-' | '_' | ' '))
-                .to_string();
-            if runner.versions.iter().any(|known| known == &version) {
-                self.draft.version_choice = version;
-                self.draft.version_custom.clear();
-            } else {
-                self.draft.version_choice = OTHER.into();
-                self.draft.version_custom = version;
-            }
+            self.draft.version_choice = version;
+            self.draft.version_custom.clear();
         } else {
             self.draft.runner_choice = OTHER.into();
             self.draft.runner_custom = name.to_string();
@@ -631,10 +840,87 @@ impl State {
             self.draft.version_custom.clear();
         }
     }
+}
 
+fn split_runner_version<'a>(
+    name: &str,
+    options: &'a [RunnerOption],
+) -> Option<(&'a RunnerOption, String)> {
+    options
+        .iter()
+        .filter_map(|runner| {
+            let mut actual = name
+                .char_indices()
+                .filter(|(_, c)| c.is_ascii_alphanumeric());
+            let mut end = 0;
+            for expected in runner.name.chars().filter(char::is_ascii_alphanumeric) {
+                let (index, character) = actual.next()?;
+                if !character.eq_ignore_ascii_case(&expected) {
+                    return None;
+                }
+                end = index + character.len_utf8();
+            }
+            let version = name.get(end..)?.trim_start_matches(['-', '_', ' ']);
+            if version.is_empty()
+                || !(version.starts_with(|c: char| c.is_ascii_digit())
+                    || version.eq_ignore_ascii_case("Experimental")
+                    || runner.versions.iter().any(|known| known == version))
+            {
+                return None;
+            }
+            Some((runner, version.to_string()))
+        })
+        .max_by_key(|(runner, _)| runner.name.len())
+}
+
+fn version_options(setup: &Setup, runner_name: &str) -> Vec<(String, String)> {
+    let mut options = vec![(String::new(), "Choose a version…".into())];
+    if let Some(runner) = setup
+        .options
+        .runners
+        .iter()
+        .find(|runner| runner.name == runner_name)
+    {
+        for name in &setup.installed_runners {
+            if let Some((installed, version)) = split_runner_version(name, &setup.options.runners) {
+                if installed.name == runner.name
+                    && !runner.versions.contains(&version)
+                    && !options.iter().any(|(value, _)| value == &version)
+                {
+                    options.push((version.clone(), format!("{version} · Installed")));
+                }
+            }
+        }
+        for version in &runner.versions {
+            if !options.iter().any(|(value, _)| value == version) {
+                let installed = setup.installed_runners.iter().any(|name| {
+                    split_runner_version(name, &setup.options.runners).is_some_and(
+                        |(installed, local)| installed.name == runner.name && &local == version,
+                    )
+                });
+                options.push((
+                    version.clone(),
+                    if installed {
+                        format!("{version} · Installed")
+                    } else {
+                        version.clone()
+                    },
+                ));
+            }
+        }
+    }
+    options.push((OTHER.into(), "Other…".into()));
+    options
+}
+
+impl State {
     fn submit(&mut self, context: &egui::Context) {
         self.error = None;
         self.notice = None;
+        if self.step != Step::Result {
+            self.error = Some("Complete the report wizard before submitting.".into());
+            return;
+        }
         let native = self.draft.launcher == "native";
         let runner_name = self.runner_name();
         let runner_version = self.runner_version();
@@ -704,10 +990,6 @@ impl Draft {
         Self {
             launcher,
             runner_choice,
-            starts: "yes".into(),
-            tweaks: "none".into(),
-            impact: "none".into(),
-            performance: "smooth".into(),
             system: Some(system),
             rating: "platinum".into(),
             ..Self::default()
@@ -727,14 +1009,105 @@ fn choice_group(
     label: &str,
     selected: &mut String,
     choices: &BTreeMap<String, String>,
-) {
+    order: &[&str],
+) -> bool {
     ui.label(egui::RichText::new(label).strong());
-    ui.horizontal_wrapped(|ui| {
-        for (key, value) in choices {
-            ui.selectable_value(selected, key.clone(), value);
+    let mut changed = false;
+    let choices = order
+        .iter()
+        .filter_map(|key| choices.get_key_value(*key))
+        .chain(
+            choices
+                .iter()
+                .filter(|(key, _)| !order.contains(&key.as_str())),
+        );
+    for (key, value) in choices {
+        if choice_card(
+            ui,
+            value,
+            *selected == *key,
+            choice_icon(key),
+            super::PURPLE,
+        )
+        .clicked()
+            && *selected != *key
+        {
+            *selected = key.clone();
+            changed = true;
         }
-    });
+    }
     ui.add_space(8.0);
+    changed
+}
+
+pub(super) fn choice_icon(key: &str) -> Option<components::WebIcon> {
+    use components::WebIcon;
+    match key {
+        "yes" => Some(WebIcon::CircleCheck),
+        "no" => Some(WebIcon::CircleXmark),
+        "smooth" => Some(WebIcon::Bolt),
+        "ok" => Some(WebIcon::Gauge),
+        "poor" => Some(WebIcon::Hourglass),
+        "audio" => Some(WebIcon::Volume),
+        "graphics" => Some(WebIcon::Image),
+        "input" => Some(WebIcon::Gamepad),
+        "performance" => Some(WebIcon::GaugeHigh),
+        "stability" => Some(WebIcon::Bug),
+        "windowing" => Some(WebIcon::Expand),
+        "video" => Some(WebIcon::Film),
+        "saves" => Some(WebIcon::Save),
+        "online" => Some(WebIcon::Globe),
+        "install" => Some(WebIcon::Download),
+        _ => None,
+    }
+}
+
+fn choice_card(
+    ui: &mut egui::Ui,
+    label: &str,
+    selected: bool,
+    icon: Option<components::WebIcon>,
+    accent: egui::Color32,
+) -> egui::Response {
+    let text = icon.map_or_else(
+        || egui::RichText::new(label).size(14.0).into(),
+        |icon| icon.label(ui.style(), label, 14.0, accent),
+    );
+    let response = ui.add(
+        egui::Button::new("")
+            .left_text(text)
+            .selected(selected)
+            .min_size(egui::vec2(ui.available_width(), 44.0))
+            .fill(if selected {
+                accent.gamma_multiply(0.16)
+            } else {
+                super::BACKGROUND
+            })
+            .stroke(egui::Stroke::new(
+                1.0,
+                if selected { accent } else { super::BORDER },
+            ))
+            .corner_radius(12),
+    );
+    if response.hovered() {
+        ui.painter().rect_stroke(
+            response.rect,
+            12,
+            egui::Stroke::new(1.0, accent),
+            egui::StrokeKind::Inside,
+        );
+    }
+    response
+}
+
+fn summary_row(ui: &mut egui::Ui, label: &str, value: &str) {
+    if value.is_empty() {
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.label(egui::RichText::new(format!("{label}:")).color(super::MUTED));
+        ui.label(value);
+    });
 }
 
 fn combo(ui: &mut egui::Ui, label: &str, selected: &mut String, options: BTreeMap<String, String>) {

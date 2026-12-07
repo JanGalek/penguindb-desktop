@@ -30,11 +30,13 @@ struct CachedTexture {
 }
 
 pub(super) struct CoverArt {
+    full_resolution: bool,
     textures: HashMap<String, CachedTexture>,
     texture_order: VecDeque<String>,
     failures: HashMap<String, String>,
     failure_order: VecDeque<String>,
     pending: HashSet<String>,
+    visible_requests: Vec<String>,
     placeholder: Option<egui::TextureHandle>,
     tx: Sender<LoadedCover>,
     rx: Receiver<LoadedCover>,
@@ -44,11 +46,13 @@ impl Default for CoverArt {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
         Self {
+            full_resolution: false,
             textures: HashMap::new(),
             texture_order: VecDeque::new(),
             failures: HashMap::new(),
             failure_order: VecDeque::new(),
             pending: HashSet::new(),
+            visible_requests: Vec::new(),
             placeholder: None,
             tx,
             rx,
@@ -57,6 +61,40 @@ impl Default for CoverArt {
 }
 
 impl CoverArt {
+    pub(super) fn load_visible(&mut self, context: &Context) {
+        let sources = std::mem::take(&mut self.visible_requests);
+        self.request_library_many(context, sources);
+    }
+
+    fn queue_visible(&mut self, ui: &egui::Ui, url: &str, bounds: egui::Vec2) -> bool {
+        let visible =
+            ui.is_rect_visible(egui::Rect::from_min_size(ui.next_widget_position(), bounds));
+        if visible
+            && !self.textures.contains_key(url)
+            && !self.pending.contains(url)
+            && !self.failures.contains_key(url)
+            && !self.visible_requests.iter().any(|source| source == url)
+        {
+            let validation = if Path::new(url).is_absolute() {
+                validate_local_cover_path(url)
+            } else {
+                validate_cover_url(url)
+            };
+            match validation {
+                Ok(()) => self.visible_requests.push(url.to_string()),
+                Err(error) => self.remember_failure(url.to_string(), error),
+            }
+        }
+        visible
+    }
+
+    pub(super) fn gallery() -> Self {
+        Self {
+            full_resolution: true,
+            ..Default::default()
+        }
+    }
+
     pub(super) fn request_library_many(
         &mut self,
         context: &Context,
@@ -100,7 +138,12 @@ impl CoverArt {
                 }) => {
                     self.failures.remove(&loaded.url);
                     self.failure_order.retain(|url| url != &loaded.url);
-                    while self.textures.len() >= MAX_CACHED_TEXTURES {
+                    let cache_limit = if self.full_resolution {
+                        2
+                    } else {
+                        MAX_CACHED_TEXTURES
+                    };
+                    while self.textures.len() >= cache_limit {
                         if let Some(oldest) = self.texture_order.pop_front() {
                             self.textures.remove(&oldest);
                         } else {
@@ -185,6 +228,7 @@ impl CoverArt {
 
         let sender = self.tx.clone();
         let context = context.clone();
+        let full_resolution = self.full_resolution;
         thread::spawn(move || {
             let runtime = match tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -222,11 +266,11 @@ impl CoverArt {
                 let mut requests = stream::iter(urls_to_fetch.into_iter().map(|url| {
                     let client = client.clone();
                     async move {
-                        let result = download_cover(&client, &url).await;
+                        let result = download_cover(&client, &url, full_resolution).await;
                         LoadedCover { url, result }
                     }
                 }))
-                .buffer_unordered(6);
+                .buffer_unordered(if full_resolution { 1 } else { 6 });
                 while let Some(loaded) = requests.next().await {
                     if sender.send(loaded).is_err() {
                         return;
@@ -267,13 +311,32 @@ impl CoverArt {
         let sender = self.tx.clone();
         let context = context.clone();
         thread::spawn(move || {
-            for path in paths_to_load {
-                let result = load_local_cover(&path);
-                if sender.send(LoadedCover { url: path, result }).is_err() {
+            let runtime = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(runtime) => runtime,
+                Err(error) => {
+                    send_failures(
+                        paths_to_load,
+                        format!("Cannot start local image requests: {error}"),
+                        &sender,
+                        &context,
+                    );
                     return;
                 }
-                context.request_repaint();
-            }
+            };
+            runtime.block_on(async {
+                let mut requests =
+                    stream::iter(paths_to_load.into_iter().map(load_local_cover_async))
+                        .buffer_unordered(6);
+                while let Some(loaded) = requests.next().await {
+                    if sender.send(loaded).is_err() {
+                        return;
+                    }
+                    context.request_repaint();
+                }
+            });
         });
     }
 
@@ -282,11 +345,14 @@ impl CoverArt {
             self.show_placeholder(ui, bounds, "No cover", None, false);
             return;
         };
+        let visible = self.queue_visible(ui, url, bounds);
         if let Some(cached) = self.textures.get(url) {
             let texture = cached.handle.clone();
             let size = cached.size;
-            self.texture_order.retain(|item| item != url);
-            self.texture_order.push_back(url.to_string());
+            if visible {
+                self.texture_order.retain(|item| item != url);
+                self.texture_order.push_back(url.to_string());
+            }
             show_texture(ui, &texture, size, bounds);
             return;
         }
@@ -295,6 +361,57 @@ impl CoverArt {
             self.show_placeholder(ui, bounds, "Cover unavailable", Some(error), false);
         } else {
             self.show_placeholder(ui, bounds, "Loading cover", None, true);
+        }
+    }
+
+    pub(super) fn show_preview(
+        &mut self,
+        ui: &mut egui::Ui,
+        url: Option<&str>,
+        bounds: egui::Vec2,
+    ) -> egui::Response {
+        let visible = url.is_some_and(|url| self.queue_visible(ui, url, bounds));
+        if let Some(texture) = url.and_then(|url| self.textures.get(url)) {
+            if visible {
+                let url = url.expect("A cached preview has a URL");
+                self.texture_order.retain(|item| item != url);
+                self.texture_order.push_back(url.to_string());
+            }
+            return show_texture(ui, &texture.handle, texture.size, bounds);
+        }
+        let failure = url.and_then(|url| self.failures.get(url));
+        let pending = url.is_some_and(|url| {
+            self.pending.contains(url) || self.visible_requests.iter().any(|source| source == url)
+        });
+        let response = Frame::new()
+            .fill(PANEL)
+            .stroke(Stroke::new(1.0, BORDER))
+            .corner_radius(8)
+            .show(ui, |ui| {
+                ui.set_min_size(bounds);
+                ui.set_max_size(bounds);
+                ui.centered_and_justified(|ui| {
+                    if pending {
+                        super::components::loading_message(ui, "Loading preview…");
+                    } else {
+                        ui.label(super::components::WebIcon::Image.label(
+                            ui.style(),
+                            if failure.is_some() {
+                                "Preview unavailable"
+                            } else {
+                                "Open media"
+                            },
+                            13.0,
+                            MUTED,
+                        ));
+                    }
+                });
+            })
+            .response;
+        if let Some(error) = failure {
+            response.on_hover_text(error)
+        } else {
+            response
         }
     }
 
@@ -418,8 +535,46 @@ fn missing_cover_image() -> ColorImage {
     image
 }
 
-async fn download_cover(client: &reqwest::Client, url: &str) -> Result<DecodedCover, String> {
-    let response = client
+async fn download_cover(
+    client: &reqwest::Client,
+    url: &str,
+    full_resolution: bool,
+) -> Result<DecodedCover, String> {
+    let paths = super::image_cache::Paths::resolve()?;
+    download_cover_cached(client, url, full_resolution, &paths).await
+}
+
+async fn download_cover_cached(
+    client: &reqwest::Client,
+    url: &str,
+    full_resolution: bool,
+    paths: &super::image_cache::Paths,
+) -> Result<DecodedCover, String> {
+    let max_bytes = if full_resolution {
+        16 * 1024 * 1024
+    } else {
+        MAX_COVER_BYTES
+    };
+    let cached_paths = paths.clone();
+    let cached_url = url.to_string();
+    let (cached, generation) = tokio::task::spawn_blocking(move || {
+        let cached = cached_paths.lookup(&cached_url, full_resolution, max_bytes)?;
+        let image = cached
+            .bytes
+            .map(|bytes| {
+                decode_image(bytes, full_resolution).map_err(|error| {
+                    format!("Cached image is invalid; clear the image cache: {error}")
+                })
+            })
+            .transpose()?;
+        Ok::<_, String>((image, cached.generation))
+    })
+    .await
+    .map_err(|error| format!("Cannot prepare cached image: {error}"))??;
+    if let Some(image) = cached {
+        return Ok(image);
+    }
+    let mut response = client
         .get(url)
         .send()
         .await
@@ -432,19 +587,37 @@ async fn download_cover(client: &reqwest::Client, url: &str) -> Result<DecodedCo
     }
     if response
         .content_length()
-        .is_some_and(|length| length > MAX_COVER_BYTES)
+        .is_some_and(|length| length > max_bytes)
     {
-        return Err("Cover image exceeds the 4 MiB download limit".into());
+        return Err(format!(
+            "Image exceeds the {} MiB download limit",
+            max_bytes / 1024 / 1024
+        ));
     }
-    let bytes = response
-        .bytes()
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .map_err(|error| format!("Cannot read cover image: {error}"))?;
-    if bytes.len() as u64 > MAX_COVER_BYTES {
-        return Err("Cover image exceeds the 4 MiB download limit".into());
+        .map_err(|error| format!("Cannot read cover image: {error}"))?
+    {
+        if bytes.len() as u64 + chunk.len() as u64 > max_bytes {
+            return Err(format!(
+                "Image exceeds the {} MiB download limit",
+                max_bytes / 1024 / 1024
+            ));
+        }
+        bytes.extend_from_slice(&chunk);
     }
 
-    decode_cover(bytes)
+    let paths = paths.clone();
+    let url = url.to_string();
+    tokio::task::spawn_blocking(move || {
+        let image = decode_image(bytes.as_slice(), full_resolution)?;
+        paths.store(&url, full_resolution, &bytes, generation)?;
+        Ok(image)
+    })
+    .await
+    .map_err(|error| format!("Cannot prepare downloaded image: {error}"))?
 }
 
 fn load_local_cover(path: &str) -> Result<DecodedCover, String> {
@@ -460,20 +633,57 @@ fn load_local_cover(path: &str) -> Result<DecodedCover, String> {
     decode_cover(bytes)
 }
 
+async fn load_local_cover_async(path: String) -> LoadedCover {
+    let file = path.clone();
+    let result = tokio::task::spawn_blocking(move || load_local_cover(&file))
+        .await
+        .map_err(|error| format!("Cannot prepare local image: {error}"))
+        .and_then(std::convert::identity);
+    LoadedCover { url: path, result }
+}
+
 fn decode_cover(bytes: impl Into<Vec<u8>>) -> Result<DecodedCover, String> {
+    decode_image(bytes, false)
+}
+
+fn decode_image(bytes: impl Into<Vec<u8>>, full_resolution: bool) -> Result<DecodedCover, String> {
+    Ok(prepare_cover(decode_pixels(bytes, full_resolution)?))
+}
+
+fn decode_pixels(
+    bytes: impl Into<Vec<u8>>,
+    full_resolution: bool,
+) -> Result<image::RgbaImage, String> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes.into()))
         .with_guessed_format()
         .map_err(|error| format!("Cannot identify cover image format: {error}"))?;
     let mut limits = image::Limits::default();
-    limits.max_image_width = Some(MAX_COVER_DIMENSION);
-    limits.max_image_height = Some(MAX_COVER_DIMENSION);
-    limits.max_alloc = Some(16 * 1024 * 1024);
+    let dimension = if full_resolution {
+        4096
+    } else {
+        MAX_COVER_DIMENSION
+    };
+    limits.max_image_width = Some(dimension);
+    limits.max_image_height = Some(dimension);
+    limits.max_alloc = Some(if full_resolution {
+        128 * 1024 * 1024
+    } else {
+        16 * 1024 * 1024
+    });
     reader.limits(limits);
     let decoded = reader
         .decode()
-        .map_err(|error| format!("Cannot decode cover image: {error}"))?
-        .thumbnail(320, 400)
-        .to_rgba8();
+        .map_err(|error| format!("Cannot decode cover image: {error}"))?;
+    let decoded = if full_resolution {
+        decoded
+    } else {
+        decoded.thumbnail(320, 400)
+    }
+    .to_rgba8();
+    Ok(decoded)
+}
+
+fn prepare_cover(decoded: image::RgbaImage) -> DecodedCover {
     let size = [decoded.width() as usize, decoded.height() as usize];
     let image = ColorImage::from_rgba_unmultiplied(size, decoded.as_raw());
     let blurred = image::imageops::blur(&image::imageops::thumbnail(&decoded, 96, 96), 8.0);
@@ -481,11 +691,11 @@ fn decode_cover(bytes: impl Into<Vec<u8>>) -> Result<DecodedCover, String> {
         [blurred.width() as usize, blurred.height() as usize],
         blurred.as_raw(),
     );
-    Ok(DecodedCover {
+    DecodedCover {
         image,
         backdrop,
         size,
-    })
+    }
 }
 
 fn send_failures(
@@ -510,6 +720,25 @@ fn send_failures(
 
 fn validate_cover_url(raw: &str) -> Result<(), String> {
     let url = reqwest::Url::parse(raw).map_err(|error| format!("Invalid cover URL: {error}"))?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("Image URLs must not contain credentials".into());
+    }
+    let app_cover = url
+        .path()
+        .strip_prefix("/post-cover/")
+        .or_else(|| url.path().strip_prefix("/guide-cover/"))
+        .is_some_and(|id| !id.is_empty() && !id.contains('/'));
+    if app_cover && url.username().is_empty() && url.password().is_none() {
+        let base = reqwest::Url::parse(crate::api::BASE_URL)
+            .map_err(|error| format!("Invalid API image origin: {error}"))?;
+        if url.origin() == base.origin()
+            || (url.scheme() == "https"
+                && url.host_str() == Some("penguindb.jangalek.dev")
+                && url.port_or_known_default() == Some(443))
+        {
+            return Ok(());
+        }
+    }
     if url.scheme() != "https" || url.port_or_known_default() != Some(443) {
         return Err("Cover images must use HTTPS on the standard port".into());
     }
@@ -520,6 +749,10 @@ fn validate_cover_url(raw: &str) -> Result<(), String> {
                 || url.path().starts_with("/steam/apps/")
         }
         Some("steamcdn-a.akamaihd.net") => url.path().starts_with("/steam/apps/"),
+        Some("i.ytimg.com") => {
+            url.path().starts_with("/vi/") || url.path().starts_with("/vi_webp/")
+        }
+        Some("wow.zamimg.com") => url.path().starts_with("/uploads/blog/images/"),
         _ => false,
     };
     if !valid_path {

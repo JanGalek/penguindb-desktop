@@ -48,6 +48,65 @@ fn collector(candidates: Vec<Candidate>) -> Collector {
 }
 
 #[test]
+fn report_prefill_resolves_steam_tool_identifiers_and_latest_metadata() {
+    let fixture = Fixture::new();
+    let alias = fixture.dir("tools/Proton-GE Latest");
+    fs::write(alias.join("version"), "123 GE-Proton10-34\n").unwrap();
+    fs::write(
+        alias.join("compatibilitytool.vdf"),
+        r#""compatibilitytools" { "compat_tools" { "preserved-tool-id" {} } }"#,
+    )
+    .unwrap();
+    fixture.dir("steam/config");
+    fs::write(
+        fixture.path("steam/config/config.vdf"),
+        r#""InstallConfigStore" { "Software" { "Valve" { "Steam" { "CompatToolMapping" {
+            "123" { "name" "preserved-tool-id" }
+        } } } } }"#,
+    )
+    .unwrap();
+    let mut collector = collector(vec![candidate("steam", "proton", alias)]);
+    collect_steam_at(
+        &mut collector,
+        &fixture.path("steam"),
+        false,
+        &HashSet::from(["123".into()]),
+    )
+    .unwrap();
+    assert_eq!(
+        collector.game_runner("steam", "123").unwrap().as_deref(),
+        Some("GE-Proton10-34")
+    );
+    assert!(collector.game_runner("steam", "456").unwrap().is_none());
+    assert!(
+        report_runner_name(&fixture.dir("empty/Proton-GE Latest"), "Proton-GE Latest").is_err()
+    );
+}
+
+#[test]
+fn report_detection_includes_stock_proton_and_refuses_conflicting_assignments() {
+    let fixture = Fixture::new();
+    let proton = fixture.dir("steam/steamapps/common/Proton 11.0");
+    fs::write(proton.join("proton"), "binary").unwrap();
+    fs::write(proton.join("version"), "123 proton-11.0-3").unwrap();
+    fs::write(
+        proton.join("compatibilitytool.vdf"),
+        r#""compatibilitytools" { "compat_tools" { "proton_11" {} } }"#,
+    )
+    .unwrap();
+    let mut collector = collector(Vec::new());
+    include_steam_tools(&mut collector, &fixture.path("steam"), false).unwrap();
+    collector.record(fs::canonicalize(&proton).unwrap(), "steam:123", false);
+    assert_eq!(
+        collector.game_runner("steam", "123").unwrap().as_deref(),
+        Some("proton-11.0-3")
+    );
+    let other = fixture.dir("other/GE-Proton11-17");
+    collector.record(other, "steam:123", false);
+    assert!(collector.game_runner("steam", "123").is_err());
+}
+
+#[test]
 fn counts_installed_assignments_and_shared_aliases_without_guessing_native_games() {
     let fixture = Fixture::new();
     let shared = fixture.dir("shared/GE-Proton");

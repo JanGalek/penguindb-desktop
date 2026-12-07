@@ -11,5 +11,6 @@ mod profiles;
 mod runner_migration;
 mod runner_usage;
 mod runners;
+mod steam_appinfo;
 mod system;
 mod vdf;

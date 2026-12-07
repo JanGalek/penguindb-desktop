@@ -8,16 +8,20 @@ mod bulk_match;
 mod components;
 mod cover_art;
 mod custom_launchers;
+mod gallery;
 mod game_detail;
 mod game_suggestion;
 mod games;
+mod image_cache;
 mod install;
 mod performance;
 mod report;
+mod requirement_checks;
 mod runners;
 mod settings;
 mod shell;
 mod system;
+mod video;
 mod window_chrome;
 
 use components::{rating_badge, GameCard};
@@ -143,6 +147,7 @@ pub struct NativeApp {
     launch_conflict: Option<LaunchRequest>,
     launch_busy: Option<String>,
     launch_notice: Option<(String, Result<(), String>)>,
+    steam_install_notice: Option<Result<String, String>>,
     profiles: crate::profiles::ProfileStore,
     selected_profile: Option<String>,
     profile_error: Option<String>,
@@ -167,6 +172,7 @@ pub struct NativeApp {
     window_title: String,
     games: games::State,
     game_detail: game_detail::State,
+    video: video::Player,
     install: install::State,
     custom_launchers: custom_launchers::State,
     performance_tools: performance::State,
@@ -180,6 +186,35 @@ enum MatchState {
     Loading,
     Ready(Option<crate::matching::MatchedGame>),
     Error(String),
+}
+
+fn library_game_title(
+    game: &crate::launchers::LibraryGame,
+    manual: Option<&crate::matching::ManualLink>,
+    matched: Option<&MatchState>,
+    cover: Option<&MatchState>,
+) -> String {
+    if !game.title.trim().is_empty() {
+        return game.title.clone();
+    }
+    if let Some(link) = manual.filter(|link| !link.title.trim().is_empty()) {
+        return link.title.clone();
+    }
+    for state in [matched, cover].into_iter().flatten() {
+        if let MatchState::Ready(Some(game)) = state {
+            if !game.title.trim().is_empty() {
+                return game.title.clone();
+            }
+        }
+    }
+    game.id.clone()
+}
+
+fn restored_match_states(links: &crate::matching::ManualLinks) -> HashMap<String, MatchState> {
+    links
+        .cached_matches()
+        .map(|(key, game)| (key, MatchState::Ready(Some(game))))
+        .collect()
 }
 
 #[derive(Clone)]
@@ -203,6 +238,7 @@ impl NativeApp {
             Ok(links) => (links, None),
             Err(error) => (crate::matching::ManualLinks::default(), Some(error)),
         };
+        let match_results = restored_match_states(&manual_links);
         let mut app = Self {
             page: Page::Home,
             home: None,
@@ -217,6 +253,7 @@ impl NativeApp {
             launch_conflict: None,
             launch_busy: None,
             launch_notice: None,
+            steam_install_notice: None,
             profiles,
             selected_profile: None,
             profile_error,
@@ -226,7 +263,7 @@ impl NativeApp {
             apply_notice: None,
             manual_links,
             matching_error,
-            match_results: HashMap::new(),
+            match_results,
             match_jobs: bulk_match::MatchJobs::default(),
             bulk_match: bulk_match::State::default(),
             cover_matches: HashMap::new(),
@@ -241,6 +278,7 @@ impl NativeApp {
             window_title: "PenguinDB".into(),
             games: games::State::default(),
             game_detail: game_detail::State::default(),
+            video: video::Player::new(context),
             install: install::State::default(),
             custom_launchers: custom_launchers::State::default(),
             performance_tools: performance::State::default(),
@@ -465,6 +503,11 @@ impl NativeApp {
                     let batch = self.bulk_match.finish(request, &result, accepted);
                     if !accepted {
                         continue;
+                    }
+                    if let Ok(Some(matched)) = &result {
+                        self.manual_links
+                            .remember_match(&game.launcher, &game.id, matched);
+                        self.save_manual_links();
                     }
                     if matches!(&result, Ok(None))
                         && !batch
@@ -1007,19 +1050,6 @@ impl NativeApp {
     }
 
     fn catalogue(&mut self, ui: &mut egui::Ui) {
-        let cover_urls: Vec<String> = self
-            .home
-            .as_ref()
-            .and_then(|home| home.catalog.as_ref().ok())
-            .map(|catalog| {
-                catalog
-                    .games
-                    .iter()
-                    .filter_map(|game| game.cover.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        self.cover_art.request_many(ui.ctx(), cover_urls);
         let mut open_slug = None;
         match self
             .home
@@ -1039,6 +1069,7 @@ impl NativeApp {
                             cover: game.cover.as_deref(),
                             rating: game.rating.as_deref(),
                             report_count: game.report_count,
+                            kind: None,
                         }
                         .show(
                             ui,
@@ -1138,6 +1169,16 @@ impl NativeApp {
         }
         if let Some(error) = &self.matching_error {
             ui.label(RichText::new(error).color(Color32::LIGHT_RED));
+        }
+        if let Some(result) = &self.steam_install_notice {
+            match result {
+                Ok(message) => {
+                    components::status_message(ui, message, components::StatusKind::Success);
+                }
+                Err(error) => {
+                    components::status_message(ui, error, components::StatusKind::Error);
+                }
+            }
         }
 
         let launchers = match self.home.as_ref().map(|home| &home.launchers) {
@@ -1243,6 +1284,7 @@ impl NativeApp {
                 .color(MUTED),
         );
         let mut launch_request = None;
+        let mut steam_install_request = None;
         let mut profile_apply_request = None;
         let mut automatic_match_request = None;
         let mut cover_match_requests = Vec::new();
@@ -1256,13 +1298,6 @@ impl NativeApp {
             ui.label(RichText::new("No games match this filter.").color(MUTED));
         } else {
             let visible_games: Vec<_> = games.iter().copied().take(self.launcher_limit).collect();
-            self.cover_art.request_library_many(
-                &context,
-                visible_games
-                    .iter()
-                    .filter_map(|game| game.cover.clone())
-                    .collect::<Vec<_>>(),
-            );
             cover_match_requests = cover_match_candidates(
                 &visible_games,
                 &launcher.kind,
@@ -1280,20 +1315,6 @@ impl NativeApp {
                 )
             })
             .collect();
-            self.cover_art.request_many(
-                &context,
-                visible_games
-                    .iter()
-                    .filter_map(|game| {
-                        let key = format!("{}:{}", launcher.kind, game.id);
-                        lookup_cover(
-                            self.match_results.get(&key),
-                            self.cover_matches.get(&key).map(|cover| &cover.state),
-                        )
-                        .map(str::to_string)
-                    })
-                    .collect::<Vec<_>>(),
-            );
             components::card_grid(
                 ui,
                 &visible_games,
@@ -1311,22 +1332,20 @@ impl NativeApp {
                     let cover_match = self.cover_matches.get(&match_key).cloned();
                     let can_apply = matches!(launcher.kind.as_str(), "steam" | "lutris" | "heroic")
                         || launcher.kind.starts_with(crate::custom::PREFIX);
-                    let game_title = if game.title.is_empty() {
-                        game.id.clone()
-                    } else {
-                        game.title.clone()
-                    };
                     let cover_state = cover_match.as_ref().map(|cover| &cover.state);
+                    let game_title =
+                        library_game_title(game, manual_link, match_state.as_ref(), cover_state);
                     let matched_cover = lookup_cover(match_state.as_ref(), cover_state);
                     let cover = self
                         .cover_art
                         .preferred_url(game.cover.as_deref(), matched_cover);
-                    let loading_cover = self.cover_art.needs_fallback(game.cover.as_deref())
+                    let needs_cover_fallback = self.cover_art.needs_fallback(game.cover.as_deref());
+                    let loading_cover = needs_cover_fallback
                         && matches!(
                             cover_lookup_state(match_state.as_ref(), cover_state),
                             None | Some(MatchState::Loading)
                         );
-                    let cover_error = if self.cover_art.needs_fallback(game.cover.as_deref()) {
+                    let cover_error = if needs_cover_fallback {
                         match cover_lookup_state(match_state.as_ref(), cover_state) {
                             Some(MatchState::Error(error)) => Some(error.as_str()),
                             _ => None,
@@ -1359,6 +1378,19 @@ impl NativeApp {
                                         nonsteam: game.nonsteam,
                                     });
                                 }
+                            } else if launcher.kind == "steam" && !game.nonsteam && !game.installed
+                            {
+                                if ui
+                                    .add_enabled(
+                                        self.launch_busy.is_none(),
+                                        egui::Button::new("Install"),
+                                    )
+                                    .on_hover_text("Open the Steam installation dialog")
+                                    .clicked()
+                                {
+                                    steam_install_request =
+                                        Some((game.id.clone(), game_title.clone()));
+                                }
                             }
                             ui.label(
                                 RichText::new(if game.installed {
@@ -1375,6 +1407,17 @@ impl NativeApp {
                             );
                             if game.nonsteam {
                                 ui.label(RichText::new("Non-Steam").size(10.0).color(PURPLE));
+                            }
+                            if game.title.trim().is_empty() && !needs_cover_fallback {
+                                if let Some(MatchState::Error(error)) =
+                                    cover_lookup_state(match_state.as_ref(), cover_state)
+                                {
+                                    ui.label(
+                                        RichText::new(format!("Title: {error}"))
+                                            .size(12.0)
+                                            .color(Color32::LIGHT_RED),
+                                    );
+                                }
                             }
                             if game.playtime > 0 {
                                 ui.label(
@@ -1611,6 +1654,9 @@ impl NativeApp {
         if let Some(request) = launch_request {
             self.request_launch(request);
         }
+        if let Some((id, title)) = steam_install_request {
+            self.request_steam_install(&id, &title);
+        }
         if let Some((kind, id, title, profile)) = profile_apply_request {
             self.request_profile_apply(kind, id, title, profile, &context);
         }
@@ -1625,9 +1671,18 @@ impl NativeApp {
             self.page = Page::GameDetail;
         }
     }
+
+    fn request_steam_install(&mut self, id: &str, title: &str) {
+        self.steam_install_notice = Some(crate::apply::install_steam_game_native(id).map(|()| {
+            format!("Opened Steam installation for {title}. Rescan the library after installation.")
+        }));
+    }
 }
 
 impl eframe::App for NativeApp {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.video.shutdown();
+    }
     fn raw_input_hook(&mut self, context: &egui::Context, input: &mut egui::RawInput) {
         preserve_zoom_wheel_speed(context, input);
     }
@@ -1636,6 +1691,7 @@ impl eframe::App for NativeApp {
         let context = ui.ctx().clone();
         self.poll_home(&context);
         self.cover_art.poll(&context);
+        self.settings.image_cache.poll(&mut self.cover_art);
         self.poll_launch();
         self.poll_profile_apply();
         self.poll_matches(&context);
@@ -1672,6 +1728,9 @@ impl eframe::App for NativeApp {
                     }
                 });
             });
+        if self.page != Page::GameDetail {
+            self.game_detail.close_gallery(&mut self.video);
+        }
         self.launch_dialog(&context);
         self.matching_dialog(&context);
         self.bulk_match_dialog(&context);
@@ -1689,6 +1748,7 @@ impl eframe::App for NativeApp {
                 }
             }
         }
+        self.cover_art.load_visible(&context);
         let title = window_chrome::title(self.page, self.game_detail.title());
         if self.window_title != title {
             self.window_title = title;
@@ -2271,7 +2331,10 @@ fn cover_match_candidates<'a>(
     games
         .iter()
         .copied()
-        .filter(|game| covers.needs_fallback(game.cover.as_deref()))
+        .filter(|game| {
+            covers.needs_fallback(game.cover.as_deref())
+                || (launcher == "steam" && !game.nonsteam && game.title.trim().is_empty())
+        })
         .filter(|game| {
             let key = format!("{launcher}:{}", game.id);
             !matches.contains_key(&key) && !cover_matches.contains_key(&key) && seen.insert(key)

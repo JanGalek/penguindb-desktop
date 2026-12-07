@@ -7,6 +7,57 @@ fn native_game_launch_rejects_invalid_ids_and_unsupported_launchers() {
 }
 
 #[test]
+fn steam_install_urls_use_only_valid_numeric_app_ids() {
+    assert_eq!(steam_install_url("10").unwrap(), "steam://install/10");
+    for id in [
+        "",
+        "0",
+        "../10",
+        "10?x=1",
+        "10;command",
+        "shortcut-1",
+        "2165983259",
+        "2147483648",
+        "4294967295",
+        "4294967296",
+    ] {
+        assert!(steam_install_url(id).is_err(), "{id}");
+        assert!(install_steam_game_native(id).is_err(), "{id}");
+    }
+}
+
+#[test]
+fn install_and_launch_urls_keep_the_detected_native_or_flatpak_handler() {
+    let url = steam_install_url("10180").unwrap();
+    for (found, sandbox, program, args) in [
+        (
+            Some((PathBuf::from("/fixture/steam"), false)),
+            false,
+            "steam",
+            vec![url.as_str()],
+        ),
+        (
+            Some((PathBuf::from("/fixture/steam"), true)),
+            false,
+            "flatpak",
+            vec!["run", "com.valvesoftware.Steam", url.as_str()],
+        ),
+        (
+            Some((PathBuf::from("/fixture/steam"), false)),
+            true,
+            "xdg-open",
+            vec![url.as_str()],
+        ),
+        (None, false, "xdg-open", vec![url.as_str()]),
+    ] {
+        let command =
+            launcher_url_command(&url, found, "steam", "com.valvesoftware.Steam", sandbox);
+        assert_eq!(command.get_program(), program);
+        assert_eq!(command.get_args().collect::<Vec<_>>(), args);
+    }
+}
+
+#[test]
 fn writes_compat_tool_mapping() {
     let root = std::env::temp_dir().join(format!("penguindb-compat-{}", std::process::id()));
     fs::create_dir_all(root.join("config")).unwrap();

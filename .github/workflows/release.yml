@@ -249,7 +249,7 @@ jobs:
           arch=('x86_64')
           url='https://penguindb.jangalek.dev'
           license=('MIT')
-          depends=('dbus' 'libglvnd' 'libx11' 'libxcursor' 'libxi' 'libxkbcommon' 'libxrandr' 'mesa' 'wayland')
+          depends=('dbus' 'libglvnd' 'libx11' 'libxcursor' 'libxi' 'libxkbcommon' 'libxrandr' 'mesa' 'wayland' 'mpv' 'yt-dlp')
           package() {
             install -Dm755 "\$startdir/penguindb-desktop" "\$pkgdir/usr/bin/penguindb-desktop"
             install -Dm644 "\$startdir/penguindb-desktop.desktop" "\$pkgdir/usr/share/applications/penguindb-desktop.desktop"

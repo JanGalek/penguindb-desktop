@@ -246,6 +246,10 @@ pub(crate) fn steam_libraries(root: &Path) -> Result<Vec<PathBuf>, String> {
 }
 
 pub(crate) fn scan_steam() -> LauncherInfo {
+    scan_steam_at(find_steam())
+}
+
+fn scan_steam_at(installation: Option<(PathBuf, bool)>) -> LauncherInfo {
     let mut info = LauncherInfo {
         kind: "steam".into(),
         name: "Steam".into(),
@@ -254,7 +258,7 @@ pub(crate) fn scan_steam() -> LauncherInfo {
         games: vec![],
         error: None,
     };
-    let Some((root, is_flatpak)) = find_steam() else {
+    let Some((root, is_flatpak)) = installation else {
         return info;
     };
     info.root = Some(root.display().to_string());
@@ -300,7 +304,6 @@ pub(crate) fn scan_steam() -> LauncherInfo {
         }
     }
 
-    // Owned but not installed games are known only by id; the UI resolves their titles through the API.
     let users = fs::read_dir(root.join("userdata"))
         .map(|d| d.flatten().map(|e| e.path()).collect::<Vec<_>>())
         .unwrap_or_default();
@@ -312,18 +315,31 @@ pub(crate) fn scan_steam() -> LauncherInfo {
             .flatten()
         {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if let Some(id) = name
-                .strip_suffix(".json")
-                .filter(|i| i.chars().all(|c| c.is_ascii_digit()))
-            {
+            // This cache also contains current and removed Non-Steam shortcuts (high bit set).
+            if let Some(id) = name.strip_suffix(".json").filter(|id| {
+                id.bytes().all(|byte| byte.is_ascii_digit())
+                    && id
+                        .parse::<u32>()
+                        .is_ok_and(|id| id > 0 && id & 0x8000_0000 == 0)
+            }) {
                 owned.insert(id.to_string());
             }
         }
     }
+    let titles = match steam_owned_titles(&root, &owned) {
+        Ok(titles) => titles,
+        Err(error) => {
+            info.error = Some(match info.error.take() {
+                Some(previous) => format!("{previous}; {error}"),
+                None => error,
+            });
+            std::collections::HashMap::new()
+        }
+    };
     for id in owned.iter().filter(|id| !installed.contains(*id)) {
         info.games.push(LibraryGame::new(
             id.clone(),
-            String::new(),
+            titles.get(id).cloned().unwrap_or_default(),
             false,
             steam_cover(&root, id),
         ));
@@ -352,6 +368,25 @@ pub(crate) fn scan_steam() -> LauncherInfo {
     }
     info.games.sort_by_key(|a| a.title.to_lowercase());
     info
+}
+
+fn steam_owned_titles(
+    root: &Path,
+    owned: &std::collections::BTreeSet<String>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    if owned.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let path = root.join("appcache/appinfo.vdf");
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(std::collections::HashMap::new())
+        }
+        Err(error) => return Err(format!("Cannot read Steam game titles: {error}")),
+    };
+    crate::steam_appinfo::titles(&bytes, &owned.iter().cloned().collect())
+        .map_err(|error| format!("Cannot read Steam game titles: {error}"))
 }
 
 fn steam_cover(root: &Path, id: &str) -> Option<String> {

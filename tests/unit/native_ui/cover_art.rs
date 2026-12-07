@@ -2,6 +2,598 @@ use super::{fit_size, validate_cover_url, validate_local_cover_path};
 use eframe::egui::{self, vec2};
 
 #[test]
+fn expanding_a_library_past_texture_capacity_loads_only_the_viewport_and_stays_settled() {
+    let root =
+        std::env::temp_dir().join(format!("penguindb-visible-covers-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(image::RgbImage::new(2, 3))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let sources: Vec<_> = (0..180)
+        .map(|index| {
+            let path = root.join(format!("{index}.png"));
+            std::fs::write(&path, png.get_ref()).unwrap();
+            path.to_string_lossy().into_owned()
+        })
+        .collect();
+    let context = egui::Context::default();
+    crate::native_ui::configure_style(&context);
+    let mut covers = super::CoverArt::default();
+    let mut requests = std::collections::HashMap::<String, usize>::new();
+    let mut initial_textures = std::collections::HashMap::new();
+    let mut time = 0.0;
+    for (phase, count, offset) in [
+        (0, 90, 0.0),
+        (1, 180, 0.0),
+        (2, 180, 10_000.0),
+        (3, 180, 0.0),
+    ] {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut frames = 0;
+        loop {
+            covers.poll(&context);
+            time += 0.1;
+            let output = context.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(1200.0, 800.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("cover-library")
+                        .vertical_scroll_offset(offset)
+                        .max_height(650.0)
+                        .show(ui, |ui| {
+                            crate::native_ui::components::card_grid(
+                                ui,
+                                &sources[..count],
+                                240.0,
+                                300.0,
+                                |source| egui::IdSalt::new(source),
+                                |ui, source, width| {
+                                    crate::native_ui::components::LibraryCard {
+                                        title: "Fixture game",
+                                        game_id: source,
+                                        cover: Some(source),
+                                        loading_cover: false,
+                                        cover_error: None,
+                                        details_enabled: false,
+                                    }
+                                    .show(
+                                        ui,
+                                        &mut covers,
+                                        width,
+                                        |ui| {
+                                            ui.label("Available");
+                                        },
+                                    );
+                                },
+                            );
+                        });
+                },
+            );
+            output.drop_without_applying_deltas();
+            for source in &covers.visible_requests {
+                *requests.entry(source.clone()).or_default() += 1;
+            }
+            covers.load_visible(&context);
+            frames += 1;
+            if frames >= 6 && covers.pending.is_empty() {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "Cover loading did not settle"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!covers.textures.is_empty());
+        assert!(covers.textures.len() < super::MAX_CACHED_TEXTURES);
+        assert!(
+            requests.values().all(|count| *count == 1),
+            "Covers were loaded repeatedly: {requests:?}"
+        );
+        if phase == 0 {
+            initial_textures = covers
+                .textures
+                .iter()
+                .map(|(url, texture)| (url.clone(), texture.handle.id()))
+                .collect();
+        }
+        if phase == 1 {
+            assert_eq!(
+                covers.textures.len(),
+                initial_textures.len(),
+                "Show more must not request the off-screen appended cards"
+            );
+        }
+        for (url, id) in &initial_textures {
+            assert_eq!(covers.textures[url].handle.id(), *id);
+        }
+    }
+    assert!(
+        covers.textures.len() > initial_textures.len(),
+        "Scrolling must load newly visible cards"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+#[ignore = "Reads the existing local image cache to measure actual disk and decoding costs"]
+fn cached_image_decode_timing() {
+    let paths = crate::native_ui::image_cache::Paths::resolve().unwrap();
+    let connection = rusqlite::Connection::open_with_flags(
+        &paths.database,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    connection.execute_batch("BEGIN").unwrap();
+    let started = std::time::Instant::now();
+    let mut statement = connection
+        .prepare(
+            "SELECT url, data FROM images WHERE full_resolution = 0 AND length(data) <= 4194304
+         ORDER BY length(data) DESC LIMIT 24",
+        )
+        .unwrap();
+    let samples: Vec<(String, Vec<u8>)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let disk = started.elapsed();
+    assert!(!samples.is_empty(), "No cached card images to measure");
+    let root = std::env::temp_dir().join(format!("penguindb-cache-timing-{}", std::process::id()));
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(&root).unwrap();
+    let copied = crate::native_ui::image_cache::Paths {
+        database: root.join("images.sqlite3"),
+        preferences: root.join("preferences.json"),
+    };
+    std::fs::copy(&paths.database, &copied.database).unwrap();
+    connection.execute_batch("COMMIT").unwrap();
+    let count = samples.len();
+    let mut decode = std::time::Duration::ZERO;
+    let mut prepare = std::time::Duration::ZERO;
+    for (_, bytes) in &samples {
+        let started = std::time::Instant::now();
+        let pixels = super::decode_pixels(bytes.as_slice(), false).unwrap();
+        decode += started.elapsed();
+        let started = std::time::Instant::now();
+        super::prepare_cover(pixels);
+        prepare += started.elapsed();
+    }
+    eprintln!("Cached images: {count}; disk read: {:.1} ms; decode/resize: {:.1} ms; texture/backdrop preparation: {:.1} ms",
+        disk.as_secs_f64() * 1000.0, decode.as_secs_f64() * 1000.0, prepare.as_secs_f64() * 1000.0);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let client = reqwest::Client::builder()
+        .proxy(reqwest::Proxy::all("http://127.0.0.1:0").unwrap())
+        .timeout(std::time::Duration::from_secs(1))
+        .build()
+        .unwrap();
+    let started = std::time::Instant::now();
+    let results = runtime.block_on(async {
+        use futures_util::StreamExt;
+        futures_util::stream::iter(samples.into_iter().map(|(url, _)| {
+            let client = &client;
+            let copied = &copied;
+            async move { super::download_cover_cached(client, &url, false, copied).await }
+        }))
+        .buffer_unordered(6)
+        .collect::<Vec<_>>()
+        .await
+    });
+    let total = started.elapsed();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(results.iter().all(Result::is_ok));
+    eprintln!(
+        "Actual cached loader, 6 workers: {:.1} ms",
+        total.as_secs_f64() * 1000.0
+    );
+    assert!(
+        total < std::time::Duration::from_secs(1),
+        "Cached batch took {total:?}"
+    );
+}
+
+#[test]
+fn cached_image_processing_yields_to_the_async_runtime() {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    let root = std::env::temp_dir().join(format!("penguindb-cache-worker-{}", std::process::id()));
+    let paths = crate::native_ui::image_cache::Paths {
+        database: root.join("images.sqlite3"),
+        preferences: root.join("preferences.json"),
+    };
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(320, 400)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let generation = paths
+        .lookup("fixture", false, 4 * 1024 * 1024)
+        .unwrap()
+        .generation;
+    paths
+        .store("fixture", false, png.get_ref(), generation)
+        .unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    let client = reqwest::Client::new();
+    let ran = Arc::new(AtomicBool::new(false));
+    let (release, wait) = std::sync::mpsc::channel();
+    let yielded = runtime.block_on(async {
+        let blocker = tokio::task::spawn_blocking(move || {
+            wait.recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap()
+        });
+        let heartbeat_flag = ran.clone();
+        let heartbeat = tokio::spawn(async move {
+            heartbeat_flag.store(true, Ordering::SeqCst);
+            release.send(()).unwrap();
+        });
+        let result = super::download_cover_cached(&client, "fixture", false, &paths).await;
+        let yielded = ran.load(Ordering::SeqCst);
+        heartbeat.await.unwrap();
+        blocker.await.unwrap();
+        assert!(result.is_ok());
+        yielded
+    });
+    std::fs::remove_dir_all(root).unwrap();
+    assert!(yielded, "Cached decoding blocked the async request queue");
+}
+
+#[test]
+fn local_cover_batch_loads_images_and_reports_read_errors_without_a_network_fallback() {
+    let root = std::env::temp_dir().join(format!(
+        "penguindb-local-cover-batch-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("cover.png");
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(320, 400)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    std::fs::write(&path, png.get_ref()).unwrap();
+    let missing = root.join("missing.png");
+    let context = egui::Context::default();
+    let mut covers = super::CoverArt::default();
+    covers.request_local_many(
+        &context,
+        [
+            path.to_string_lossy().into_owned(),
+            missing.to_string_lossy().into_owned(),
+        ],
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !covers.pending.is_empty() && std::time::Instant::now() < deadline {
+        covers.poll(&context);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(covers.pending.is_empty());
+    assert!(covers.textures.contains_key(path.to_str().unwrap()));
+    assert!(covers.failures[missing.to_str().unwrap()].contains("Cannot open local cover image"));
+}
+
+#[test]
+fn remote_images_cache_only_valid_downloads_and_survive_reopen_without_network() {
+    use std::io::{Read, Write};
+    let root = std::env::temp_dir().join(format!("penguindb-cover-cache-{}", std::process::id()));
+    let paths = || crate::native_ui::image_cache::Paths {
+        database: root.join("images.sqlite3"),
+        preferences: root.join("preferences.json"),
+    };
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(320, 160)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let url = format!("http://{address}/cover?v=1");
+    let server = std::thread::spawn(move || {
+        for body in [b"invalid image".to_vec(), png.into_inner()] {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+                .unwrap();
+            let mut request = [0; 4096];
+            stream.read(&mut request).unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            )
+            .unwrap();
+            stream.write_all(&body).unwrap();
+        }
+    });
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .no_proxy()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        assert!(super::download_cover_cached(&client, &url, false, &paths())
+            .await
+            .is_err());
+        assert!(paths()
+            .lookup(&url, false, 4 * 1024 * 1024)
+            .unwrap()
+            .bytes
+            .is_none());
+        let first = super::download_cover_cached(&client, &url, false, &paths())
+            .await
+            .unwrap();
+        assert_eq!(first.size, [320, 160]);
+        server.join().unwrap();
+        let reopened = paths();
+        let second = super::download_cover_cached(&client, &url, false, &reopened)
+            .await
+            .unwrap();
+        assert_eq!(second.size, first.size);
+        assert!(super::download_cover_cached(
+            &client,
+            &url.replace("v=1", "v=2"),
+            false,
+            &reopened
+        )
+        .await
+        .is_err());
+        assert!(super::download_cover_cached(&client, &url, true, &reopened)
+            .await
+            .is_err());
+        let generation = reopened.lookup("corrupt", false, 1024).unwrap().generation;
+        reopened
+            .store("corrupt", false, b"not an image", generation)
+            .unwrap();
+        let error = super::download_cover_cached(&client, "corrupt", false, &reopened)
+            .await
+            .err()
+            .unwrap();
+        assert!(error.contains("Cached image is invalid"), "{error}");
+    });
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn credential_bearing_cdn_image_urls_are_rejected_before_caching() {
+    for url in [
+        "https://user:secret@images.igdb.com/igdb/image/upload/t_cover_big/cover.jpg",
+        "https://user:secret@i.ytimg.com/vi/fixture/hqdefault.jpg",
+        "https://user:secret@wow.zamimg.com/uploads/blog/images/cover.png",
+    ] {
+        assert!(validate_cover_url(url).is_err());
+    }
+}
+
+#[test]
+#[ignore = "Requires the local PenguinDB API with the World of Warcraft article and network access"]
+fn real_api_article_cover_downloads_and_decodes() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(12))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let extras: serde_json::Value = client
+            .get(format!(
+                "{}/api/v1/games/world-of-warcraft/extras",
+                crate::api::BASE_URL
+            ))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let cover = extras["articles"][0]["cover"]
+            .as_str()
+            .expect("Article cover URL");
+        validate_cover_url(cover).unwrap();
+        let image = super::download_cover(&client, cover, false).await.unwrap();
+        assert!(image.size[0] > 0 && image.size[0] <= 320);
+        assert!(image.size[1] > 0 && image.size[1] <= 400);
+    });
+}
+
+#[test]
+fn article_and_guide_covers_allow_only_supported_image_origins_and_routes() {
+    for prefix in ["post-cover", "guide-cover"] {
+        assert!(
+            validate_cover_url(&format!("{}/{prefix}/fixture?v=123", crate::api::BASE_URL)).is_ok()
+        );
+        assert!(validate_cover_url(&format!(
+            "https://penguindb.jangalek.dev/{prefix}/fixture?v=123"
+        ))
+        .is_ok());
+        for url in [
+            format!("https://penguindb.jangalek.dev.attacker.example/{prefix}/fixture"),
+            format!("https://attacker.example/{prefix}/fixture"),
+            format!("https://user:password@penguindb.jangalek.dev/{prefix}/fixture"),
+            format!("https://penguindb.jangalek.dev/{prefix}/"),
+            format!("https://penguindb.jangalek.dev/{prefix}/../api/v1/me"),
+        ] {
+            assert!(validate_cover_url(&url).is_err(), "{url}");
+        }
+    }
+    assert!(validate_cover_url("https://wow.zamimg.com/uploads/blog/images/article.png").is_ok());
+    for url in [
+        "http://wow.zamimg.com/uploads/blog/images/article.png",
+        "https://wow.zamimg.com/other/image.png",
+        "https://wow.zamimg.com.attacker.example/uploads/blog/images/article.png",
+    ] {
+        assert!(validate_cover_url(url).is_err(), "{url}");
+    }
+}
+
+#[test]
+fn article_and_guide_cards_render_loaded_covers_with_their_text_inside_compact_layouts() {
+    use crate::native_ui::game_detail::{render_extras, Extras, ExtrasTab};
+    let cover = "https://wow.zamimg.com/uploads/blog/images/fixture.png";
+    let extras: Extras = serde_json::from_value(serde_json::json!({
+        "articles":[{"title":"Article title","excerpt":"Article summary","url":"https://example.test/article","cover":cover}],
+        "guides":[{"title":"Guide title","excerpt":"Guide summary","category":"Gameplay","language":"en","url":"https://example.test/guide","cover":cover}]
+    })).unwrap();
+    for width in [320.0, 1000.0] {
+        for mut tab in [ExtrasTab::Articles, ExtrasTab::Guides] {
+            let context = egui::Context::default();
+            crate::native_ui::configure_style(&context);
+            let mut covers = super::CoverArt::default();
+            covers
+                .tx
+                .send(super::LoadedCover {
+                    url: cover.into(),
+                    result: Ok(super::DecodedCover {
+                        image: egui::ColorImage::filled([80, 45], egui::Color32::LIGHT_BLUE),
+                        backdrop: egui::ColorImage::filled([1, 1], egui::Color32::LIGHT_BLUE),
+                        size: [80, 45],
+                    }),
+                })
+                .unwrap();
+            covers.poll(&context);
+            let texture_id = covers.textures[cover].handle.id();
+            let output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(width, 800.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    render_extras(
+                        ui,
+                        &extras,
+                        &mut tab,
+                        &mut None,
+                        &mut None,
+                        &mut covers,
+                        &mut crate::native_ui::gallery::State::default(),
+                    )
+                },
+            );
+            let has_image = output.shapes.iter().any(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) => rect
+                    .brush
+                    .as_ref()
+                    .is_some_and(|brush| brush.fill_texture_id == texture_id),
+                egui::Shape::Mesh(mesh) => mesh.texture_id == texture_id,
+                _ => false,
+            });
+            let labels: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) => {
+                        Some((text.galley.text().to_string(), text.visual_bounding_rect()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            output.drop_without_applying_deltas();
+            assert!(has_image, "Article/guide cover must be drawn");
+            assert!(labels.iter().any(|(text, _)| text.ends_with("summary")));
+            assert!(
+                labels
+                    .iter()
+                    .all(|(_, rect)| rect.left() >= 0.0 && rect.right() <= width + 1.0),
+                "{labels:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn gallery_preserves_screenshot_resolution_without_enlarging_the_card_cache() {
+    let source = image::RgbaImage::from_pixel(3840, 2160, image::Rgba([30, 60, 90, 255]));
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(source)
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    let full = super::decode_image(bytes.into_inner(), true).unwrap();
+    assert_eq!(full.size, [3840, 2160]);
+    drop(full);
+    let oversized = image::RgbaImage::new(4097, 1);
+    let mut oversized_bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(oversized)
+        .write_to(&mut oversized_bytes, image::ImageFormat::Png)
+        .unwrap();
+    assert!(super::decode_image(oversized_bytes.into_inner(), true).is_err());
+    let context = egui::Context::default();
+    let mut gallery = super::CoverArt::gallery();
+    for index in 0..3 {
+        gallery
+            .tx
+            .send(super::LoadedCover {
+                url: format!("screenshot-{index}"),
+                result: Ok(super::DecodedCover {
+                    image: egui::ColorImage::filled([2, 2], egui::Color32::WHITE),
+                    backdrop: egui::ColorImage::filled([1, 1], egui::Color32::WHITE),
+                    size: [2, 2],
+                }),
+            })
+            .unwrap();
+        gallery.poll(&context);
+    }
+    assert_eq!(gallery.textures.len(), 2);
+    assert!(!gallery.textures.contains_key("screenshot-0"));
+    let card = image::RgbaImage::new(1920, 1080);
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(card)
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    assert_eq!(
+        super::decode_cover(bytes.into_inner()).unwrap().size,
+        [320, 180]
+    );
+}
+
+#[test]
+fn youtube_previews_only_allow_https_thumbnail_paths_on_the_image_host() {
+    for url in [
+        "https://i.ytimg.com/vi/example/hqdefault.jpg",
+        "https://i.ytimg.com/vi_webp/example/maxresdefault.webp",
+    ] {
+        assert!(validate_cover_url(url).is_ok());
+    }
+    for url in [
+        "http://i.ytimg.com/vi/example/hqdefault.jpg",
+        "https://i.ytimg.com/watch?v=example",
+        "https://i.ytimg.com.attacker.example/vi/example/hqdefault.jpg",
+    ] {
+        assert!(validate_cover_url(url).is_err());
+    }
+}
+
+#[test]
 fn decoded_artwork_provides_a_small_blurred_backdrop_without_another_request() {
     let source = image::RgbaImage::from_fn(128, 192, |x, _| {
         if x % 2 == 0 {
@@ -342,6 +934,7 @@ fn card_covers_have_inset_spacing_without_distorting_loaded_images() {
                                 cover: url,
                                 rating: Some("Platinum"),
                                 report_count: u32::MAX,
+                                kind: None,
                             }
                             .show(ui, &mut covers, egui::IdSalt::new("fixture-game"), width)
                             .rect;

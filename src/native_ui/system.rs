@@ -19,14 +19,14 @@ const SYSTEM_KINDS: [(&str, &str); 5] = [
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SavedSystem {
-    id: String,
-    name: String,
-    kind: String,
+pub(super) struct SavedSystem {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) kind: String,
     #[serde(rename = "default")]
     is_default: bool,
     #[serde(default)]
-    specs: Value,
+    pub(super) specs: Value,
     #[serde(default)]
     gear: BTreeMap<String, String>,
 }
@@ -545,7 +545,7 @@ impl State {
     }
 }
 
-async fn load_saved_systems(token: &str) -> Result<Vec<SavedSystem>, String> {
+pub(super) async fn load_saved_systems(token: &str) -> Result<Vec<SavedSystem>, String> {
     let response = crate::api::request(
         reqwest::Method::GET,
         super::API_BASE.to_string(),
@@ -564,7 +564,9 @@ struct SystemsResponse {
     systems: Vec<SavedSystem>,
 }
 
-fn system_info_from_saved(saved: &SavedSystem) -> Result<crate::system::SystemInfo, String> {
+pub(super) fn system_info_from_saved(
+    saved: &SavedSystem,
+) -> Result<crate::system::SystemInfo, String> {
     let mut specs = saved.specs.clone();
     let object = specs
         .as_object_mut()

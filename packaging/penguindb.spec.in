@@ -9,6 +9,8 @@ URL:            https://penguindb.jangalek.dev
 Source0:        penguindb-%{version}.tar.gz
 ExclusiveArch:  x86_64
 Requires:       xdg-utils
+Requires:       libmpv.so.2()(64bit)
+Requires:       yt-dlp
 Requires:       libdbus-1.so.3()(64bit)
 Requires:       libEGL.so.1()(64bit)
 Requires:       libGL.so.1()(64bit)

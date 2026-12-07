@@ -1,7 +1,15 @@
 use super::*;
 
-pub(in crate::runner_usage) fn cache(apps: &[(u32, &str)], version: u32) -> Vec<u8> {
-    let names = ["appinfo", "common", "oslist"];
+pub(crate) fn cache(apps: &[(u32, &str)], version: u32) -> Vec<u8> {
+    common_cache(apps, version, "oslist")
+}
+
+pub(crate) fn title_cache(apps: &[(u32, &str)], version: u32) -> Vec<u8> {
+    common_cache(apps, version, "name")
+}
+
+fn common_cache(apps: &[(u32, &str)], version: u32, field: &str) -> Vec<u8> {
+    let names = ["appinfo", "common", field];
     let mut cache = Vec::from(version.to_le_bytes());
     cache.extend(1u32.to_le_bytes());
     if version == 0x07564429 {
@@ -35,6 +43,29 @@ pub(in crate::runner_usage) fn cache(apps: &[(u32, &str)], version: u32) -> Vec<
         }
     }
     cache
+}
+
+#[test]
+fn reads_owned_game_names_from_indexed_and_legacy_appinfo_without_api_matching() {
+    for version in [0x07564427, 0x07564428, 0x07564429] {
+        let bytes = title_cache(
+            &[
+                (10, "Half-Life"),
+                (10180, "Call of Duty"),
+                (1030830, "Mafia II"),
+            ],
+            version,
+        );
+        let selected = ["10".into(), "1030830".into()].into();
+        assert_eq!(
+            titles(&bytes, &selected).unwrap(),
+            [
+                ("10".into(), "Half-Life".into()),
+                ("1030830".into(), "Mafia II".into()),
+            ]
+            .into()
+        );
+    }
 }
 
 #[test]

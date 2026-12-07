@@ -204,6 +204,7 @@ pub(super) struct State {
     runner_sync_settings_error: Option<String>,
     runner_sync_started: bool,
     account: AccountState,
+    pub(super) image_cache: super::image_cache::Settings,
     tx: Sender<Task>,
     rx: Receiver<Task>,
 }
@@ -229,6 +230,7 @@ impl Default for State {
             runner_sync_settings_error,
             runner_sync_started: false,
             account: AccountState::default(),
+            image_cache: super::image_cache::Settings::default(),
             tx,
             rx,
         }
@@ -1160,7 +1162,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             Err(error) => app.settings.account.backup_error = Some(error),
         }
         app.match_jobs.invalidate_all();
-        app.match_results.clear();
+        app.match_results = super::restored_match_states(&app.manual_links);
         app.cover_matches.clear();
         app.reload_home();
     }
@@ -1537,6 +1539,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             }
         });
 
+    state.image_cache.show(ui, &mut app.cover_art);
     ui.add_space(10.0);
     super::components::panel().show(ui, |ui| {
         ui.label(

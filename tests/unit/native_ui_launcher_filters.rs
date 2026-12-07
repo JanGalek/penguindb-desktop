@@ -42,6 +42,78 @@ fn library_details_use_manual_links_before_matches_and_cover_only_discovery() {
 }
 
 #[test]
+fn unnamed_games_display_cached_or_matched_titles_instead_of_app_ids() {
+    let mut game = LibraryGame::new("10".into(), String::new(), false, None);
+    let manual = crate::matching::ManualLink {
+        slug: "manual".into(),
+        title: "Manual title".into(),
+    };
+    let state = |title: &str| {
+        MatchState::Ready(Some(crate::matching::MatchedGame {
+            slug: title.into(),
+            title: title.into(),
+            cover: None,
+            report_count: 0,
+            rating: None,
+        }))
+    };
+    let matched = state("Half-Life");
+    let cover = state("Cover lookup title");
+    assert_eq!(super::library_game_title(&game, None, None, None), "10");
+    assert_eq!(
+        super::library_game_title(&game, None, Some(&matched), Some(&cover)),
+        "Half-Life"
+    );
+    assert_eq!(
+        super::library_game_title(&game, None, Some(&MatchState::Ready(None)), Some(&cover)),
+        "Cover lookup title"
+    );
+    assert_eq!(
+        super::library_game_title(&game, Some(&manual), Some(&matched), Some(&cover)),
+        "Manual title"
+    );
+    game.title = "Steam's local title".into();
+    assert_eq!(
+        super::library_game_title(&game, Some(&manual), Some(&matched), Some(&cover)),
+        "Steam's local title"
+    );
+}
+
+#[test]
+fn restored_matches_supply_card_metadata_without_repeating_cover_api_lookups() {
+    let mut links = crate::matching::ManualLinks::default();
+    let game = crate::matching::MatchedGame {
+        slug: "saved-game".into(),
+        title: "Saved game".into(),
+        cover: Some("https://images.igdb.com/igdb/image/upload/t_cover_big/saved.jpg".into()),
+        report_count: 7,
+        rating: Some("Gold".into()),
+    };
+    links.remember_match("steam", "42", &game);
+    let serialized = serde_json::to_value(&links).unwrap();
+    let reopened = serde_json::from_value(serialized).unwrap();
+    let states = super::restored_match_states(&reopened);
+    let state = states.get("steam:42").unwrap();
+    assert!(matches!(state, MatchState::Ready(Some(matched)) if matched.report_count == 7));
+    assert_eq!(lookup_cover(Some(state), None), game.cover.as_deref());
+    let launcher = library("steam");
+    let covers = CoverArt::default();
+    assert!(cover_match_candidates(
+        &[&launcher.games[0]],
+        "steam",
+        &covers,
+        &states,
+        &HashMap::new()
+    )
+    .is_empty());
+    let manual = reopened.get("steam", "42").unwrap().first().unwrap();
+    assert_eq!(
+        super::library_detail_slug(Some(manual), Some(state), None),
+        Some("saved-game")
+    );
+}
+
+#[test]
 fn automatic_cover_lookups_are_bounded_and_do_not_repeat_completed_requests() {
     let context = eframe::egui::Context::default();
     let mut covers = CoverArt::default();
@@ -112,6 +184,35 @@ fn automatic_cover_lookups_are_bounded_and_do_not_repeat_completed_requests() {
         },
     );
     assert!(cover_match_candidates(&refs, "steam", &covers, &matches, &lookups).is_empty());
+}
+
+#[test]
+fn unnamed_steam_games_request_metadata_even_when_their_cover_is_available() {
+    let covers = CoverArt::default();
+    let mut game = LibraryGame::new(
+        "10".into(),
+        String::new(),
+        false,
+        Some("/fixture/pending-image.jpg".into()),
+    );
+    let matches = HashMap::new();
+    let mut lookups = HashMap::new();
+    assert_eq!(
+        cover_match_candidates(&[&game], "steam", &covers, &matches, &lookups).len(),
+        1
+    );
+    assert!(cover_match_candidates(&[&game], "lutris", &covers, &matches, &lookups).is_empty());
+    game.nonsteam = true;
+    assert!(cover_match_candidates(&[&game], "steam", &covers, &matches, &lookups).is_empty());
+    game.nonsteam = false;
+    lookups.insert(
+        "steam:10".into(),
+        CoverMatch {
+            request: 1,
+            state: MatchState::Ready(None),
+        },
+    );
+    assert!(cover_match_candidates(&[&game], "steam", &covers, &matches, &lookups).is_empty());
 }
 
 #[test]

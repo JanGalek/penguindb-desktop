@@ -16,6 +16,30 @@ pub(in crate::native_ui) enum WebIcon {
     Display,
     Storage,
     Star,
+    CircleCheck,
+    CircleXmark,
+    Bolt,
+    Gauge,
+    GaugeHigh,
+    Hourglass,
+    Volume,
+    Image,
+    Gamepad,
+    Bug,
+    Expand,
+    Film,
+    Save,
+    Download,
+    Computer,
+    ArrowLeft,
+    ArrowRight,
+    Plus,
+    Play,
+    Pause,
+    Replay,
+    CircleQuestion,
+    CircleExclamation,
+    Laptop,
 }
 
 impl WebIcon {
@@ -35,6 +59,30 @@ impl WebIcon {
             Self::Display => ("web-solid", "\u{f390}"),
             Self::Storage => ("web-solid", "\u{f0a0}"),
             Self::Star => ("web-solid", "\u{f005}"),
+            Self::CircleCheck => ("web-solid", "\u{f058}"),
+            Self::CircleXmark => ("web-solid", "\u{f057}"),
+            Self::Bolt => ("web-solid", "\u{f0e7}"),
+            Self::Gauge => ("web-solid", "\u{f624}"),
+            Self::GaugeHigh => ("web-solid", "\u{f625}"),
+            Self::Hourglass => ("web-solid", "\u{f254}"),
+            Self::Volume => ("web-solid", "\u{f028}"),
+            Self::Image => ("web-solid", "\u{f03e}"),
+            Self::Gamepad => ("web-solid", "\u{f11b}"),
+            Self::Bug => ("web-solid", "\u{f188}"),
+            Self::Expand => ("web-solid", "\u{f065}"),
+            Self::Film => ("web-solid", "\u{f008}"),
+            Self::Save => ("web-solid", "\u{f0c7}"),
+            Self::Download => ("web-solid", "\u{f019}"),
+            Self::Computer => ("web-solid", "\u{e4e5}"),
+            Self::ArrowLeft => ("web-solid", "\u{f060}"),
+            Self::ArrowRight => ("web-solid", "\u{f061}"),
+            Self::Plus => ("web-solid", "\u{f067}"),
+            Self::Play => ("web-solid", "\u{f04b}"),
+            Self::Pause => ("web-solid", "\u{f04c}"),
+            Self::Replay => ("web-solid", "\u{f01e}"),
+            Self::CircleQuestion => ("web-solid", "\u{f059}"),
+            Self::CircleExclamation => ("web-solid", "\u{f06a}"),
+            Self::Laptop => ("web-solid", "\u{f109}"),
         };
         egui::RichText::new(glyph)
             .font(egui::FontId::new(
@@ -42,6 +90,23 @@ impl WebIcon {
                 egui::FontFamily::Name(family.into()),
             ))
             .color(color)
+    }
+
+    pub(in crate::native_ui) fn label(
+        self,
+        style: &egui::Style,
+        label: &str,
+        size: f32,
+        color: egui::Color32,
+    ) -> egui::WidgetText {
+        let mut job = egui::text::LayoutJob::default();
+        let font = egui::FontId::proportional(size);
+        self.text(size, color)
+            .append_to(&mut job, style, font.clone().into(), egui::Align::Center);
+        egui::RichText::new(format!(" {label}"))
+            .size(size)
+            .append_to(&mut job, style, font.into(), egui::Align::Center);
+        job.into()
     }
 }
 

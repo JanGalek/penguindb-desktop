@@ -29,6 +29,371 @@ fn detail_text(output: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
 }
 
 #[test]
+fn requirement_focus_lifts_scales_and_dims_without_reflow_and_returns_to_idle() {
+    let context = egui::Context::default();
+    super::super::configure_style(&context);
+    let mut game = detail_fixture();
+    game.requirements = Some(serde_json::from_value(serde_json::json!({
+        "platforms":{"linux":{"minimum":{"os":"Linux","cpu":"Example CPU","ram":"8 GB","gpu":"Example GPU","storage":"128 GB"}}}
+    })).unwrap());
+    let mut selection = RequirementSelection::default();
+    let mut position = egui::Pos2::ZERO;
+    let mut baseline = Vec::new();
+    let mut link = egui::Rect::NOTHING;
+    for frame in 0..20 {
+        let output = context.run_ui(
+            egui::RawInput {
+                time: Some(frame as f64 * 0.1),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1200.0, 900.0),
+                )),
+                events: match frame {
+                    3 => vec![egui::Event::PointerMoved(position)],
+                    10 => vec![egui::Event::PointerGone],
+                    _ => vec![],
+                },
+                ..Default::default()
+            },
+            |ui| render_requirements(ui, &game, &mut selection, &mut None, None),
+        );
+        let texts = detail_text(&output);
+        let background = egui::Color32::from_rgb(17, 24, 39);
+        let tiles: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect)
+                    if rect.rect.height() > 100.0
+                        && (rect.fill == background
+                            || rect.fill == background.gamma_multiply(0.45)) =>
+                {
+                    Some(rect.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        let delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        output.drop_without_applying_deltas();
+        if frame == 2 {
+            baseline = tiles.iter().map(|tile| tile.rect).collect();
+            position = texts
+                .iter()
+                .find(|(text, _)| text == "CPU")
+                .unwrap()
+                .1
+                .center();
+            link = texts
+                .iter()
+                .find(|(text, _)| text == "Suggest requirements")
+                .unwrap()
+                .1;
+            assert_eq!(baseline.len(), 5);
+        }
+        if frame == 8 {
+            assert_eq!(tiles.len(), 5);
+            assert_eq!(
+                tiles
+                    .iter()
+                    .filter(|tile| tile.fill == background.gamma_multiply(0.45))
+                    .count(),
+                4
+            );
+            let focused = tiles
+                .iter()
+                .find(|tile| tile.fill == background)
+                .unwrap()
+                .rect;
+            assert!((focused.width() - baseline[1].width() * 1.03).abs() < 0.1);
+            assert!((focused.center().y - baseline[1].center().y + 4.0).abs() < 0.1);
+            assert_eq!(
+                texts
+                    .iter()
+                    .find(|(text, _)| text == "Suggest requirements")
+                    .unwrap()
+                    .1,
+                link
+            );
+        }
+        if frame == 19 {
+            assert_eq!(
+                tiles.iter().map(|tile| tile.rect).collect::<Vec<_>>(),
+                baseline
+            );
+            assert!(tiles.iter().all(|tile| tile.fill == background));
+            assert!(
+                delay >= std::time::Duration::from_secs(1),
+                "Idle repaint: {delay:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn related_game_types_stay_inside_their_cards_and_click_the_correct_game_after_wrapping() {
+    let kinds = [
+        "expansion",
+        "mod",
+        "dlc",
+        "standalone_expansion",
+        "remaster",
+        "remake",
+        "",
+        "expanded_game",
+        "port",
+    ];
+    let games: Vec<_> = kinds
+        .iter()
+        .enumerate()
+        .map(|(index, kind)| ExtraGame {
+            slug: format!("related-{index}"),
+            title: format!("Related game {index}"),
+            kind: (*kind).into(),
+            rating: None,
+            cover: None,
+            report_count: 0,
+        })
+        .collect();
+    for width in [320.0, 700.0, 1500.0] {
+        let context = egui::Context::default();
+        super::super::configure_style(&context);
+        let mut covers = super::super::cover_art::CoverArt::default();
+        let mut open_game = None;
+        let mut position = egui::Pos2::ZERO;
+        for frame in 0..5 {
+            let output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 5000.0),
+                    )),
+                    events: if frame < 3 {
+                        vec![]
+                    } else {
+                        vec![
+                            egui::Event::PointerMoved(position),
+                            egui::Event::PointerButton {
+                                pos: position,
+                                button: egui::PointerButton::Primary,
+                                pressed: frame == 3,
+                                modifiers: egui::Modifiers::NONE,
+                            },
+                        ]
+                    },
+                    ..Default::default()
+                },
+                |ui| render_related(ui, &games, &mut covers, &mut open_game),
+            );
+            let labels = detail_text(&output);
+            let cards: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect)
+                        if rect.fill == super::super::SURFACE && rect.rect.height() > 290.0 =>
+                    {
+                        Some(rect.rect)
+                    }
+                    _ => None,
+                })
+                .collect();
+            output.drop_without_applying_deltas();
+            if frame == 2 {
+                assert_eq!(cards.len(), games.len());
+                assert!(
+                    cards.iter().all(|rect| rect.width() <= 230.1
+                        && rect.left() >= 0.0
+                        && rect.right() <= width + 1.0),
+                    "{cards:?}"
+                );
+                assert!(
+                    cards.last().unwrap().top() > cards[0].top(),
+                    "Cards must wrap at {width}"
+                );
+                for (index, kind) in kinds
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, kind)| !kind.is_empty())
+                {
+                    let rect = labels.iter().find(|(text, _)| text == kind).unwrap().1;
+                    assert!(
+                        cards[index].contains_rect(rect),
+                        "{kind} escaped its card: {rect:?}, {:?}",
+                        cards[index]
+                    );
+                    let title = labels
+                        .iter()
+                        .find(|(text, _)| text == &format!("Related game {index}"))
+                        .unwrap()
+                        .1;
+                    assert!(
+                        rect.top() > title.bottom(),
+                        "{kind} must be below the title"
+                    );
+                }
+                position = labels
+                    .iter()
+                    .find(|(text, _)| text == "mod")
+                    .unwrap()
+                    .1
+                    .center();
+            }
+        }
+        assert_eq!(open_game.as_deref(), Some("related-1"));
+    }
+}
+
+#[test]
+fn requirements_use_web_style_tiles_and_switch_platforms_and_tiers_without_overflow() {
+    let mut game = detail_fixture();
+    game.requirements = Some(serde_json::from_value(serde_json::json!({
+        "source": "community",
+        "platforms": {
+            "linux": {
+                "minimum": {"os": "Ubuntu 24.04", "cpu": "Example CPU with a very long model name and many supported processor families", "ram": "8 GB", "gpu": "Example GPU", "storage": "128 GB"},
+                "recommended": {"os": "Ubuntu 26.04", "ram": "16 GB"}
+            },
+            "windows": {
+                "minimum": {"os": "Windows 10", "ram": "8 GB"},
+                "recommended": {"os": "Windows 11", "ram": "32 GB"}
+            }
+        }
+    })).unwrap());
+    for width in [320.0, 700.0, 1200.0] {
+        let context = egui::Context::default();
+        super::super::configure_style(&context);
+        let mut selection = RequirementSelection::default();
+        for target in ["Recommended", "Windows"] {
+            let mut position = egui::Pos2::ZERO;
+            for frame in 0..5 {
+                let events = if frame < 3 {
+                    vec![]
+                } else {
+                    vec![
+                        egui::Event::PointerMoved(position),
+                        egui::Event::PointerButton {
+                            pos: position,
+                            button: egui::PointerButton::Primary,
+                            pressed: frame == 3,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ]
+                };
+                let output = context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, 2000.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| render_requirements(ui, &game, &mut selection, &mut None, None),
+                );
+                let labels = detail_text(&output);
+                let tiles: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|shape| match &shape.shape {
+                        egui::Shape::Rect(rect)
+                            if rect.fill == egui::Color32::from_rgb(17, 24, 39)
+                                && rect.rect.height() > 100.0 =>
+                        {
+                            Some(rect.rect)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                output.drop_without_applying_deltas();
+                if frame == 2 {
+                    if target == "Recommended" {
+                        assert_eq!(tiles.len(), 5);
+                        assert!(
+                            tiles
+                                .iter()
+                                .all(|rect| (rect.height() - tiles[0].height()).abs() <= 1.0),
+                            "{tiles:?}"
+                        );
+                        assert_eq!(selection.platform, "linux");
+                        assert!(labels.iter().any(|(text, _)| text == "Ubuntu 24.04"));
+                        assert!(labels.iter().any(|(text, _)| text == "CPU"));
+                        assert!(labels.iter().any(|(text, _)| text == "\u{f538}"));
+                        assert!(!labels.iter().any(|(text, _)| text == "Ubuntu 26.04"));
+                    } else {
+                        assert!(labels.iter().any(|(text, _)| text == "Ubuntu 26.04"));
+                        assert!(!labels.iter().any(|(text, _)| text == "Ubuntu 24.04"));
+                    }
+                    assert!(labels
+                        .iter()
+                        .any(|(text, _)| text == "Requirements entered by the community"));
+                    position = labels
+                        .iter()
+                        .find(|(text, _)| text.ends_with(target))
+                        .unwrap()
+                        .1
+                        .center();
+                    for (text, rect) in &labels {
+                        assert!(
+                            rect.left() >= 0.0 && rect.right() <= width + 1.0,
+                            "{text}: {rect:?} at {width}"
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(selection.platform, "windows");
+        assert_eq!(selection.tier, "recommended");
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 2000.0),
+                )),
+                ..Default::default()
+            },
+            |ui| render_requirements(ui, &game, &mut selection, &mut None, None),
+        );
+        let labels = detail_text(&output);
+        output.drop_without_applying_deltas();
+        assert!(labels.iter().any(|(text, _)| text == "Windows 11"));
+        assert!(!labels.iter().any(|(text, _)| text == "Ubuntu 26.04"));
+    }
+}
+
+#[test]
+fn missing_requirements_keep_the_suggestion_action_and_stale_selection_recovers() {
+    let context = egui::Context::default();
+    let mut game = detail_fixture();
+    let mut selection = RequirementSelection {
+        platform: "linux".into(),
+        tier: "recommended".into(),
+    };
+    let output = context.run_ui(egui::RawInput::default(), |ui| {
+        render_requirements(ui, &game, &mut selection, &mut None, None)
+    });
+    let labels = detail_text(&output);
+    output.drop_without_applying_deltas();
+    assert!(labels
+        .iter()
+        .any(|(text, _)| text == "No system requirements are available yet."));
+    assert!(labels
+        .iter()
+        .any(|(text, _)| text == "Suggest requirements"));
+    game.requirements = Some(
+        serde_json::from_value(serde_json::json!({
+            "platforms": {"mac": {"minimum": {"os": "macOS"}}}
+        }))
+        .unwrap(),
+    );
+    let output = context.run_ui(egui::RawInput::default(), |ui| {
+        render_requirements(ui, &game, &mut selection, &mut None, None)
+    });
+    output.drop_without_applying_deltas();
+    assert_eq!(selection.platform, "mac");
+    assert_eq!(selection.tier, "minimum");
+}
+
+#[test]
 fn platforms_use_the_web_brand_glyphs_without_replacing_their_labels() {
     let context = egui::Context::default();
     super::super::configure_style(&context);
@@ -69,6 +434,7 @@ fn report_panels_bound_long_metadata_and_separate_readable_notes_from_launch_opt
             distro: Some("A Linux distribution with a long release name".into()),
             gpu: Some(Value::String("A graphics card with a long model name".into())),
             driver: Some(Value::String("A detailed graphics driver version".into())),
+            ..Report::default()
         };
         let output = context.run_ui(
             egui::RawInput {
@@ -83,7 +449,7 @@ fn report_panels_bound_long_metadata_and_separate_readable_notes_from_launch_opt
                     ui,
                     super::super::components::panel(),
                     ui.available_width(),
-                    |ui| report_metadata(ui, &report),
+                    |ui| report_metadata(ui, &report, egui::IdSalt::new("report")),
                 );
             },
         );
@@ -137,7 +503,7 @@ fn web_style_header_reflows_score_panel_and_keeps_long_titles_and_controls_insid
                 ..Default::default()
             },
             |ui| {
-                game_header(ui, &game, &mut covers);
+                game_header(ui, &game, &mut covers, Some("10"));
             },
         );
         let labels = detail_text(&output);
@@ -171,6 +537,7 @@ fn web_style_header_reflows_score_panel_and_keeps_long_titles_and_controls_insid
 #[test]
 fn header_actions_remain_independent_and_missing_scores_are_not_fabricated() {
     for (label, expected) in [
+        ("Install via Steam", HeaderAction::InstallSteam),
         ("Add compatibility report", HeaderAction::AddReport),
         ("View reports", HeaderAction::Reports),
         ("Open on PenguinDB", HeaderAction::Web),
@@ -209,7 +576,7 @@ fn header_actions_remain_independent_and_missing_scores_are_not_fabricated() {
                     ..Default::default()
                 },
                 |ui| {
-                    action = game_header(ui, &game, &mut covers);
+                    action = game_header(ui, &game, &mut covers, Some("10"));
                 },
             );
             let labels = detail_text(&output);
@@ -226,6 +593,52 @@ fn header_actions_remain_independent_and_missing_scores_are_not_fabricated() {
             }
         }
         assert_eq!(action, Some(expected));
+    }
+}
+
+#[test]
+fn detail_installation_uses_real_uninstalled_steam_ids_from_catalogue_or_library_context() {
+    let mut game = detail_fixture();
+    assert!(steam_install_target(&game, None, None).is_none());
+    let context = ("steam".to_string(), "10".to_string(), false);
+    assert_eq!(
+        steam_install_target(&game, None, Some(&context)),
+        Some("10")
+    );
+    let installed_context = ("steam".to_string(), "10".to_string(), true);
+    assert!(steam_install_target(&game, None, Some(&installed_context)).is_none());
+    let shortcut_context = ("steam".to_string(), "2147483649".to_string(), false);
+    assert!(steam_install_target(&game, None, Some(&shortcut_context)).is_none());
+
+    game.launchers = vec![GameLauncher {
+        kind: "steam".into(),
+        app_id: "10".into(),
+    }];
+    assert_eq!(steam_install_target(&game, None, None), Some("10"));
+    assert!(steam_install_target(&game, None, Some(&installed_context)).is_none());
+    let mut local = vec![crate::launchers::LauncherInfo {
+        kind: "steam".into(),
+        name: "Steam".into(),
+        root: None,
+        flatpak: false,
+        error: None,
+        games: vec![crate::launchers::LibraryGame::new(
+            "10".into(),
+            "Installed".into(),
+            true,
+            None,
+        )],
+    }];
+    assert!(steam_install_target(&game, Some(&local), None).is_none());
+    local[0].games[0].installed = false;
+    assert_eq!(steam_install_target(&game, Some(&local), None), Some("10"));
+
+    game.launchers[0].kind = "gog".into();
+    assert!(steam_install_target(&game, None, None).is_none());
+    game.launchers[0].kind = "steam".into();
+    for id in ["2147483649", "10?foo=bar", "0"] {
+        game.launchers[0].app_id = id.into();
+        assert!(steam_install_target(&game, None, None).is_none());
     }
 }
 
@@ -381,6 +794,389 @@ fn detail_tabs_wrap_and_open_reports_without_triggering_other_actions() {
 }
 
 #[test]
+fn enriched_details_render_prices_links_metadata_and_public_report_information() {
+    let mut game = detail_fixture();
+    game.game_status = Some("Released".into());
+    game.age_ratings = vec!["PEGI 16".into()];
+    game.localizations = vec!["Czech".into(), "English".into()];
+    game.multiplayer = Some(Multiplayer {
+        features: vec![MultiplayerFeature {
+            label: "Online co-op".into(),
+        }],
+        online: Some(4),
+        offline: None,
+    });
+    let extras: Extras = serde_json::from_value(serde_json::json!({
+        "links": [{"title": "Community wiki", "url": "https://example.test/wiki", "description": "Guides and reference"}],
+        "commerce": {
+            "stores": [{"store": "steam", "label": "Steam", "url": "https://store.steampowered.com/app/123"}],
+            "buyLinks": [{"name": "Shop", "url": "https://example.test/shop", "affiliate": true}],
+            "prices": [{"store": "steam", "url": null, "formattedPrice": "19.99 EUR", "formattedLowestPrice": "9.99 EUR", "discountPercent": 20}],
+            "deals": [{"store": "steam", "url": null, "formattedSalePrice": "14.99 EUR", "formattedOriginalPrice": "24.99 EUR", "affiliate": true}],
+            "yuplayOffer": {"name": "Game offer", "url": "https://example.test/offer", "formattedPrice": "12.99 EUR", "checkedAt": 1790000000}
+        }
+    })).unwrap();
+    let report: Report = serde_json::from_value(serde_json::json!({
+        "rating": "gold", "launcher": "steam", "author": {"name": "Example reporter"},
+        "createdAt": "2026-12-06T12:30:00+00:00", "votes": {"up": 3, "down": 1},
+        "survey": {"starts": "yes", "tweaks": "needed", "impact": "minor", "performance": "ok", "issues": ["audio"]},
+        "system": {"cpu": "Example CPU", "gpuModel": "Example GPU", "ramGb": 32, "cpuFeatures": "avx2 sse4_2"}
+    })).unwrap();
+    for width in [450.0, 1200.0] {
+        let context = egui::Context::default();
+        super::super::configure_style(&context);
+        let mut covers = super::super::cover_art::CoverArt::default();
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 2400.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                game_overview(ui, &game);
+                render_supplementary(ui, &game, &extras, &mut covers, &mut None, &mut None);
+                report_metadata(ui, &report, egui::IdSalt::new("report"));
+            },
+        );
+        let texts = detail_text(&output);
+        assert!(texts.iter().any(|(text, _)| text == "Shop"));
+        assert!(texts.iter().all(|(text, _)| !text.contains("affiliate")));
+        for required in [
+            "PEGI 16",
+            "Czech, English",
+            "Online co-op",
+            "19.99 EUR",
+            "9.99 EUR",
+            "14.99 EUR",
+            "Community wiki",
+            "By Example reporter",
+            "Helpful: 3 · Not helpful: 1",
+            "Tweaks needed",
+        ] {
+            assert!(
+                texts.iter().any(|(text, _)| text.contains(required)),
+                "Missing {required} at width {width}"
+            );
+        }
+        for (label, rect) in texts {
+            assert!(
+                rect.left() >= 0.0 && rect.right() <= width,
+                "{label}: {rect:?}"
+            );
+        }
+        output.drop_without_applying_deltas();
+    }
+    assert!(!ReportFilters {
+        rating: "silver".into(),
+        ..Default::default()
+    }
+    .matches(&report));
+    assert!(ReportFilters {
+        rating: "Gold".into(),
+        launcher: "steam".into(),
+        ..Default::default()
+    }
+    .matches(&report));
+}
+
+#[test]
+fn media_cards_show_safe_fallbacks_and_keep_screenshot_actions() {
+    let context = egui::Context::default();
+    super::super::configure_style(&context);
+    let extras: Extras = serde_json::from_value(serde_json::json!({
+        "screenshots": [{"url": "https://untrusted.example/image.jpg", "title": "In-game screenshot"}]
+    })).unwrap();
+    let mut covers = super::super::cover_art::CoverArt::default();
+    let output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(450.0, 600.0),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            render_extras(
+                ui,
+                &extras,
+                &mut ExtrasTab::Screenshots,
+                &mut None,
+                &mut None,
+                &mut covers,
+                &mut super::super::gallery::State::default(),
+            )
+        },
+    );
+    let texts = detail_text(&output);
+    assert!(texts
+        .iter()
+        .any(|(text, _)| text.contains("Preview unavailable")));
+    assert!(texts.iter().any(|(text, _)| text == "In-game screenshot"));
+    for (label, rect) in texts {
+        assert!(rect.right() <= 450.0, "{label}: {rect:?}");
+    }
+    output.drop_without_applying_deltas();
+}
+
+#[test]
+fn report_system_sections_have_independent_ids_and_keep_state_when_filtered() {
+    let context = egui::Context::default();
+    super::super::configure_style(&context);
+    context.options_mut(|options| options.warn_on_id_clash = true);
+    let reports: Vec<Report> = (0..2)
+        .map(|index| {
+            serde_json::from_value(serde_json::json!({
+                "rating": "gold",
+                "system": {"cpu": format!("Report {index} CPU")}
+            }))
+            .unwrap()
+        })
+        .collect();
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 900.0));
+    let render = |events, filtered: bool| {
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                for (index, report) in reports.iter().enumerate() {
+                    if filtered && index == 0 {
+                        continue;
+                    }
+                    super::super::components::column_panel(
+                        ui,
+                        super::super::components::panel(),
+                        ui.available_width(),
+                        |ui| report_metadata(ui, report, egui::IdSalt::new(("game", index))),
+                    );
+                    ui.add_space(12.0);
+                }
+            },
+        );
+        let texts = detail_text(&output);
+        assert!(
+            !texts.iter().any(|(text, _)| text.contains("widget ID")),
+            "{texts:?}"
+        );
+        output.drop_without_applying_deltas();
+        texts
+    };
+    let mut texts = Vec::new();
+    for _ in 0..3 {
+        texts = render(vec![], false);
+    }
+    let position = texts
+        .iter()
+        .filter(|(text, _)| text == "System details")
+        .nth(1)
+        .unwrap()
+        .1
+        .center();
+    for pressed in [true, false] {
+        render(
+            vec![
+                egui::Event::PointerMoved(position),
+                egui::Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            false,
+        );
+    }
+    for filtered in [false, true] {
+        for _ in 0..3 {
+            texts = render(vec![], filtered);
+        }
+        assert!(texts.iter().any(|(text, _)| text == "Report 1 CPU"));
+        assert!(!texts.iter().any(|(text, _)| text == "Report 0 CPU"));
+    }
+}
+
+#[test]
+fn screenshot_preview_and_title_open_the_selected_image_in_app() {
+    for (tab, target, expected) in [
+        (
+            ExtrasTab::Screenshots,
+            "Preview unavailable",
+            "https://untrusted.example/two.jpg",
+        ),
+        (
+            ExtrasTab::Screenshots,
+            "Second screenshot",
+            "https://untrusted.example/two.jpg",
+        ),
+        (
+            ExtrasTab::Videos,
+            "Second video",
+            "https://youtu.be/abcdefghijk",
+        ),
+    ] {
+        let context = egui::Context::default();
+        super::super::configure_style(&context);
+        let extras: Extras = serde_json::from_value(serde_json::json!({
+            "screenshots": [
+                {"url": "https://untrusted.example/one.jpg", "title": "First screenshot"},
+                {"url": "https://untrusted.example/two.jpg", "title": "Second screenshot"}
+            ],
+            "videos": [
+                {"url": "https://youtu.be/zyxwvutsrqp", "title": "First video"},
+                {"url": "https://youtu.be/abcdefghijk", "title": "Second video"}
+            ]
+        }))
+        .unwrap();
+        let mut covers = super::super::cover_art::CoverArt::default();
+        let mut selected = super::super::gallery::State::default();
+        let mut error = None;
+        let mut position = egui::Pos2::ZERO;
+        for frame in 0..5 {
+            let events = if frame < 3 {
+                vec![]
+            } else {
+                vec![
+                    egui::Event::PointerMoved(position),
+                    egui::Event::PointerButton {
+                        pos: position,
+                        button: egui::PointerButton::Primary,
+                        pressed: frame == 3,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ]
+            };
+            let output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 700.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    render_extras(
+                        ui,
+                        &extras,
+                        &mut tab.clone(),
+                        &mut None,
+                        &mut error,
+                        &mut covers,
+                        &mut selected,
+                    );
+                },
+            );
+            if frame == 2 {
+                let texts = detail_text(&output);
+                let mut matches = texts.iter().filter(|(text, _)| text.contains(target));
+                let rect = if target == "Preview unavailable" {
+                    matches.nth(1)
+                } else {
+                    matches.next()
+                }
+                .unwrap()
+                .1;
+                position = rect.center();
+            }
+            output.drop_without_applying_deltas();
+        }
+        assert_eq!(selected.selected().unwrap().url, expected);
+        assert!(error.is_none());
+    }
+}
+
+#[test]
+fn screenshot_gallery_stays_in_viewport_and_closes_with_button_x_or_escape() {
+    for (size, dismissal) in [
+        (egui::vec2(320.0, 500.0), "Close"),
+        (egui::vec2(450.0, 600.0), "Close"),
+        (egui::vec2(1200.0, 900.0), "X"),
+        (egui::vec2(450.0, 600.0), "Escape"),
+    ] {
+        let context = egui::Context::default();
+        super::super::configure_style(&context);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        let mut selected = super::super::gallery::State::default();
+        selected.open(
+            vec![super::super::gallery::Item {
+                kind: super::super::gallery::Kind::Image,
+                url: "https://untrusted.example/image.jpg".into(),
+                preview: Some("https://untrusted.example/image.jpg".into()),
+                title: Some("A screenshot with an intentionally long descriptive title".into()),
+            }],
+            0,
+        );
+        let mut video = super::super::video::Player::default();
+        let mut covers = super::super::cover_art::CoverArt::default();
+        let mut error = None;
+        let mut position = egui::Pos2::ZERO;
+        for frame in 0..5 {
+            let events = if frame < 3 {
+                vec![]
+            } else if dismissal == "Escape" {
+                vec![egui::Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }]
+            } else {
+                vec![
+                    egui::Event::PointerMoved(position),
+                    egui::Event::PointerButton {
+                        pos: position,
+                        button: egui::PointerButton::Primary,
+                        pressed: frame == 3,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ]
+            };
+            let output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |_| selected.render(&context, &mut covers, &mut video, &mut error),
+            );
+            if frame == 2 {
+                let rect = context
+                    .memory(|memory| memory.area_rect(egui::Id::unique("game-media-gallery")))
+                    .unwrap();
+                let texts = detail_text(&output);
+                assert!(
+                    screen.contains_rect(rect),
+                    "{rect:?} at {size:?}: {texts:?}"
+                );
+                assert!(texts
+                    .iter()
+                    .any(|(text, _)| text.contains("Preview unavailable")));
+                assert!(texts
+                    .iter()
+                    .any(|(text, _)| text == "Open original in browser"));
+                position = texts
+                    .iter()
+                    .find(|(text, _)| text == if dismissal == "X" { "X" } else { "Close" })
+                    .unwrap()
+                    .1
+                    .center();
+            }
+            output.drop_without_applying_deltas();
+        }
+        assert!(
+            selected.selected().is_none(),
+            "Failed to dismiss using {dismissal}"
+        );
+        assert!(error.is_none());
+    }
+}
+
+#[test]
 fn decodes_game_and_report_api_shapes() {
     let game: GameDetail = serde_json::from_value(serde_json::json!({
         "title": "Example",
@@ -468,6 +1264,46 @@ fn report_runner_matches_installed_runner_and_launcher_kind() {
 }
 
 #[test]
+fn report_prefill_uses_the_originating_game_and_does_not_guess_between_launchers() {
+    let game: GameDetail = serde_json::from_value(serde_json::json!({
+        "title": "Example", "reportCount": 0, "url": "https://example.test",
+        "launchers": [{"type": "steam", "appId": "123"}, {"type": "heroic", "appId": "456"}]
+    }))
+    .unwrap();
+    let launcher = |kind: &str, id: &str| crate::launchers::LauncherInfo {
+        kind: kind.into(),
+        name: kind.into(),
+        root: None,
+        flatpak: false,
+        error: None,
+        games: vec![crate::launchers::LibraryGame::new(
+            id.into(),
+            "Example".into(),
+            true,
+            None,
+        )],
+    };
+    let mut local = vec![launcher("steam", "123")];
+    assert_eq!(
+        report_launcher_target(&game, Some(&local), None),
+        Some(("steam".into(), "123".into()))
+    );
+    local.push(launcher("heroic", "456"));
+    assert!(report_launcher_target(&game, Some(&local), None).is_none());
+    assert_eq!(
+        report_launcher_target(
+            &game,
+            Some(&local),
+            Some(&("heroic".into(), "456".into(), true))
+        ),
+        Some(("heroic".into(), "456".into()))
+    );
+    local[0].games[0].installed = false;
+    local[1].games[0].installed = false;
+    assert!(report_launcher_target(&game, Some(&local), None).is_none());
+}
+
+#[test]
 fn decodes_game_extras_and_media_api_shape() {
     let extras: Extras = serde_json::from_value(serde_json::json!({
             "variants": [{"slug": "example-remaster", "title": "Example Remaster", "kind": "remaster"}],
@@ -491,4 +1327,6 @@ fn decodes_game_extras_and_media_api_shape() {
     assert_eq!(extras.screenshots[0].title.as_deref(), Some("Screenshot"));
     assert_eq!(extras.guides[0].category, "Gameplay");
     assert_eq!(extras.articles[0].excerpt.as_deref(), Some("Details"));
+    assert!(extras.guides[0].cover.is_none());
+    assert!(extras.articles[0].cover.is_none());
 }

@@ -58,7 +58,7 @@ Package: penguin-db
 Version: $deb_version
 Architecture: amd64
 Maintainer: PenguinDB <info@jangalek.dev>
-Depends: libdbus-1-3, libgl1, libwayland-client0, libx11-6, libxcursor1, libxi6, libxkbcommon0, libxrandr2, xdg-utils
+Depends: libdbus-1-3, libgl1, libwayland-client0, libx11-6, libxcursor1, libxi6, libxkbcommon0, libxrandr2, xdg-utils, libmpv2 | libmpv1, yt-dlp
 Description: Linux gaming compatibility companion
  Desktop companion for PenguinDB. Browse Linux game compatibility reports and manage launchers, runners and environment profiles.
 EOF

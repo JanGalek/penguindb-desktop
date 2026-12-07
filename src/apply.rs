@@ -633,9 +633,58 @@ pub fn launch_game_native(launcher: &str, id: &str, nonsteam: bool) -> Result<()
         ),
         _ => return Err("This launcher cannot start games from here".into()),
     };
-    // The URL goes to the installation the game was found in; xdg-open would pick whichever handler the system prefers.
+    launcher_url_command(
+        &url,
+        found,
+        native,
+        app_id,
+        crate::system::running_in_flatpak(),
+    )
+    .spawn()
+    .map(|_| ())
+    .map_err(|error| format!("Cannot start the game: {error}"))
+}
+
+pub fn install_steam_game_native(id: &str) -> Result<(), String> {
+    let url = steam_install_url(id)?;
+    if matches!(find_steam(), Some((_, false))) && steam_clients() == (true, true) {
+        return Err(
+            "Native and Flatpak Steam are both running. Close one before installing a game.".into(),
+        );
+    }
+    launcher_url_command(
+        &url,
+        find_steam(),
+        "steam",
+        "com.valvesoftware.Steam",
+        crate::system::running_in_flatpak(),
+    )
+    .spawn()
+    .map(|_| ())
+    .map_err(|error| format!("Cannot open the Steam installer: {error}"))
+}
+
+pub(crate) fn steam_install_url(id: &str) -> Result<String, String> {
+    if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err("Invalid Steam app id".into());
+    }
+    let id: u32 = id.parse().map_err(|_| "Invalid Steam app id")?;
+    if id == 0 || id & 0x8000_0000 != 0 {
+        return Err("Invalid Steam app id".into());
+    }
+    Ok(format!("steam://install/{id}"))
+}
+
+fn launcher_url_command(
+    url: &str,
+    found: Option<(PathBuf, bool)>,
+    native: &str,
+    app_id: &str,
+    in_flatpak: bool,
+) -> Command {
+    // Keep URLs on the detected installation instead of whichever handler the system prefers.
     let mut cmd = match found {
-        _ if crate::system::running_in_flatpak() => Command::new("xdg-open"),
+        _ if in_flatpak => Command::new("xdg-open"),
         Some((_, true)) => {
             let mut c = Command::new("flatpak");
             c.args(["run", app_id]);
@@ -647,10 +696,8 @@ pub fn launch_game_native(launcher: &str, id: &str, nonsteam: bool) -> Result<()
     cmd.arg(url)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Cannot start the game: {e}"))
+        .stderr(Stdio::null());
+    cmd
 }
 
 /// Selects the Wine or Proton build a Heroic game runs with; `dir` is the runner's folder, `proton` tells the two apart.

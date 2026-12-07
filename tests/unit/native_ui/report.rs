@@ -2,7 +2,10 @@ use super::*;
 
 fn report_options() -> ReportOptions {
     serde_json::from_value(json!({
-        "launchers": [{"value": "steam", "label": "Steam"}],
+        "launchers": [
+            {"value": "steam", "label": "Steam"},
+            {"value": "native", "label": "Native"}
+        ],
         "runners": [
             {"name": "GE-Proton", "versions": ["10-10"], "recommended": true},
             {"name": "Proton", "versions": ["9.0"], "recommended": true}
@@ -35,6 +38,93 @@ fn decodes_report_options_from_the_api_shape() {
     assert_eq!(options.survey.issues["crashes"], "Crashes");
 }
 
+#[test]
+fn installed_versions_merge_with_releases_and_preserve_canonical_runner_names() {
+    let mut state = report_state();
+    let setup = state.setup.as_mut().unwrap();
+    setup.options.runners.insert(
+        0,
+        RunnerOption {
+            name: "Proton-CachyOS".into(),
+            versions: vec![],
+            recommended: false,
+        },
+    );
+    setup
+        .options
+        .runners
+        .iter_mut()
+        .find(|runner| runner.name == "GE-Proton")
+        .unwrap()
+        .versions = vec!["11-17".into(), "10-10".into()];
+    setup.installed_runners = vec![
+        "GE-Proton10-10".into(),
+        "ge proton 11-18".into(),
+        "GE-Proton-11-18".into(),
+        "Proton-CachyOS-11.0-20261015-slr".into(),
+    ];
+    let setup = setup.clone();
+    let versions = version_options(&setup, "GE-Proton");
+    assert_eq!(
+        versions
+            .iter()
+            .map(|(value, _)| value.as_str())
+            .collect::<Vec<_>>(),
+        ["", "11-18", "11-17", "10-10", OTHER]
+    );
+    assert_eq!(versions[1].1, "11-18 · Installed");
+    assert_eq!(versions[3].1, "10-10 · Installed");
+    state.select_installed_runner("GE-Proton11-18", &setup.options.runners);
+    assert_eq!(state.runner_name(), "GE-Proton");
+    assert_eq!(state.runner_version(), "11-18");
+    assert_eq!(state.draft.version_choice, "11-18");
+    state.select_installed_runner("Proton-CachyOS-11.0-20261015-slr", &setup.options.runners);
+    assert_eq!(state.runner_name(), "Proton-CachyOS");
+    assert_eq!(state.runner_version(), "11.0-20261015-slr");
+    state.select_installed_runner("Proton-UnrecognizedFork", &setup.options.runners);
+    assert_eq!(state.draft.runner_choice, OTHER);
+    assert!(state.runner_version().is_empty());
+}
+
+#[test]
+fn loaded_options_prefill_the_configured_game_without_defaulting_to_the_latest_release() {
+    let mut state = report_state();
+    let mut setup = state.setup.clone().unwrap();
+    setup.options.runners[0].versions.insert(0, "11-17".into());
+    setup.configured_runner = Some(("steam".into(), "GE-Proton10-10".into()));
+    state
+        .tx
+        .send(Task::Loaded(state.generation, Ok(setup)))
+        .unwrap();
+    state.poll();
+    assert_eq!(state.draft.launcher, "steam");
+    assert_eq!(state.runner_name(), "GE-Proton");
+    assert_eq!(state.runner_version(), "10-10");
+    assert!(state.draft.starts.is_empty());
+    let mut setup = state.setup.clone().unwrap();
+    setup.installed_runners = vec!["GE-Proton10-10".into()];
+    assert_eq!(version_options(&setup, "GE-Proton")[1].0, "11-17");
+    let context = egui::Context::default();
+    super::super::configure_style(&context);
+    for frame in 0..3 {
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 1200.0),
+                )),
+                ..Default::default()
+            },
+            |ui| state.render_setup(ui, &setup),
+        );
+        if frame == 2 {
+            assert!(output.shapes.iter().any(|shape| matches!(
+                &shape.shape, egui::Shape::Text(text) if text.galley.text() == "10-10 · Installed")));
+        }
+        output.drop_without_applying_deltas();
+    }
+}
+
 fn report_state() -> State {
     let system = ReportSystem {
         distro: "Linux".into(),
@@ -56,6 +146,7 @@ fn report_state() -> State {
             .map(|version| format!("GE-Proton-10-{version}"))
             .collect(),
         runner_warning: None,
+        configured_runner: None,
     };
     let mut state = State::default();
     state.draft = Draft::from_setup(&setup);
@@ -142,41 +233,302 @@ fn setup_fields_stack_or_form_columns_and_render_recommendations_with_the_icon_f
 }
 
 #[test]
-fn compact_report_dialog_keeps_the_submit_action_visible_with_a_long_runner_list() {
+fn wizard_navigation_stays_visible_at_each_step_in_compact_windows() {
     for (width, height) in [(450.0, 600.0), (900.0, 600.0), (450.0, 400.0)] {
+        for step in [
+            Step::Setup,
+            Step::Starts,
+            Step::Tweaks,
+            Step::Performance,
+            Step::System,
+            Step::Result,
+        ] {
+            let context = egui::Context::default();
+            super::super::configure_style(&context);
+            let mut state = report_state();
+            state.draft.starts = "yes".into();
+            state.step = step;
+            let action = if step == Step::Result {
+                "Submit report"
+            } else {
+                "Next"
+            };
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+            let mut submit = None;
+            for _ in 0..3 {
+                let output = context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |_| state.render(&context),
+                );
+                submit = output.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text().ends_with(action) => {
+                        Some(text.visual_bounding_rect())
+                    }
+                    _ => None,
+                });
+                if step != Step::Result {
+                    assert!(!output.shapes.iter().any(|shape| {
+                    matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "Submit report")
+                }));
+                }
+                output.drop_without_applying_deltas();
+            }
+            let submit = submit.expect("Navigation must remain outside the scrolled content");
+            let button = context
+                .interactive_rects_last_pass()
+                .into_iter()
+                .filter(|rect| rect.contains_rect(submit))
+                .min_by(|a, b| (a.width() * a.height()).total_cmp(&(b.width() * b.height())))
+                .expect("The submit button must be interactive");
+            assert!(
+                screen.contains_rect(button),
+                "Submit button {button:?} outside {screen:?}"
+            );
+            assert!(state.open && !state.saving);
+        }
+    }
+}
+
+#[test]
+fn wizard_requires_answers_and_skips_irrelevant_steps_without_losing_the_draft() {
+    let mut state = report_state();
+    state.draft.starts.clear();
+    state.draft.notes = "Keep these notes".into();
+    state.next();
+    assert_eq!(state.step, Step::Starts);
+    state.next();
+    assert_eq!(state.step, Step::Starts);
+    assert!(state.error.is_some());
+    state.draft.starts = "yes".into();
+    state.next();
+    assert_eq!(state.step, Step::Tweaks);
+    state.next();
+    assert_eq!(state.step, Step::Tweaks);
+    state.draft.tweaks = "needed".into();
+    state.next();
+    assert_eq!(state.step, Step::Tweaks);
+    state.draft.impact = "minor".into();
+    state.next();
+    assert_eq!(state.step, Step::Performance);
+    state.next();
+    assert_eq!(state.step, Step::Performance);
+    state.draft.performance = "poor".into();
+    state.next();
+    assert_eq!(state.step, Step::System);
+    state.draft.system.as_mut().unwrap().distro = "Edited Linux".into();
+    state.next();
+    assert_eq!(state.step, Step::Result);
+    assert_eq!(state.draft.rating, "silver");
+    state.back();
+    state.back();
+    state.back();
+    state.back();
+    assert_eq!(state.step, Step::Starts);
+    state.draft.starts = "no".into();
+    state.next();
+    assert_eq!(state.step, Step::System);
+    state.next();
+    assert_eq!(state.step, Step::Result);
+    assert_eq!(state.draft.rating, "broken");
+    assert_eq!(state.draft.notes, "Keep these notes");
+    assert_eq!(state.draft.launch_args, "DXVK_ASYNC=1 %command%");
+    assert_eq!(state.draft.tweaks, "needed");
+    assert_eq!(state.draft.performance, "poor");
+    assert_eq!(state.draft.system.as_ref().unwrap().distro, "Edited Linux");
+    let body = report_body(
+        &state.draft,
+        state.draft.system.clone().unwrap(),
+        false,
+        state.runner_name(),
+        state.runner_version(),
+    );
+    assert_eq!(body["survey"], json!({"starts":"no"}));
+    assert_eq!(body["runnerName"], "Proton");
+    assert_eq!(body["runnerVersion"], "preview-version");
+    assert_eq!(body["notes"], "Keep these notes");
+    state.back();
+    state.back();
+    assert_eq!(state.step, Step::Starts);
+    state.draft.starts = "yes".into();
+    state.next();
+    assert_eq!(state.step, Step::Tweaks);
+    assert_eq!(state.draft.impact, "minor");
+}
+
+#[test]
+fn wizard_choice_navigation_and_cancel_work_without_submitting() {
+    for (answer, value, next_step, total) in [
+        ("Yes", "yes", Step::Tweaks, 6),
+        ("No", "no", Step::System, 4),
+    ] {
+        let context = egui::Context::default();
+        super::super::configure_style(&context);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0));
+        let mut state = report_state();
+        state.step = Step::Starts;
+        state.draft.starts.clear();
+        state.draft.notes = "Keep these notes".into();
+        state.next();
+        assert!(state.error.is_some());
+        for label in [answer, "Next", "Back", "Cancel"] {
+            let mut position = None;
+            for frame in 0..3 {
+                let output = context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |_| state.render(&context),
+                );
+                position = output.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text)
+                        if text.galley.text() == label
+                            || text.galley.text().ends_with(&format!(" {label}")) =>
+                    {
+                        Some(text.visual_bounding_rect().center())
+                    }
+                    _ => None,
+                });
+                if frame == 2 {
+                    let texts: Vec<_> = output
+                        .shapes
+                        .iter()
+                        .filter_map(|shape| match &shape.shape {
+                            egui::Shape::Text(text) => {
+                                Some((text.galley.text(), text.visual_bounding_rect()))
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    if label == answer {
+                        let yes = texts
+                            .iter()
+                            .find(|(text, _)| text.ends_with(" Yes"))
+                            .unwrap()
+                            .1;
+                        let no = texts
+                            .iter()
+                            .find(|(text, _)| text.ends_with(" No"))
+                            .unwrap()
+                            .1;
+                        assert!(yes.bottom() < no.top());
+                    } else {
+                        let counter = format!("{} / {total}", if label == "Back" { 3 } else { 2 });
+                        assert!(texts.iter().any(|(text, _)| *text == counter));
+                    }
+                }
+                output.drop_without_applying_deltas();
+            }
+            let position = position.unwrap_or_else(|| panic!("Missing wizard control: {label}"));
+            for pressed in [true, false] {
+                context
+                    .run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(screen),
+                            events: vec![
+                                egui::Event::PointerMoved(position),
+                                egui::Event::PointerButton {
+                                    pos: position,
+                                    button: egui::PointerButton::Primary,
+                                    pressed,
+                                    modifiers: egui::Modifiers::NONE,
+                                },
+                            ],
+                            ..Default::default()
+                        },
+                        |_| state.render(&context),
+                    )
+                    .drop_without_applying_deltas();
+            }
+            assert!(!state.saving);
+            assert_eq!(state.draft.notes, "Keep these notes");
+            match label {
+                "Yes" | "No" => {
+                    assert_eq!(state.draft.starts, value);
+                    assert_eq!(state.step, Step::Starts);
+                    assert!(state.error.is_none());
+                }
+                "Next" => assert_eq!(state.step, next_step),
+                "Back" => {
+                    assert_eq!(state.step, Step::Starts);
+                    assert_eq!(state.draft.starts, value);
+                }
+                "Cancel" => assert!(!state.open),
+                _ => unreachable!(),
+            }
+        }
+    }
+}
+
+#[test]
+fn setup_validation_blocks_missing_runner_versions_but_native_reports_can_continue() {
+    let mut state = report_state();
+    state.draft.version_custom.clear();
+    state.next();
+    assert_eq!(state.step, Step::Setup);
+    assert_eq!(
+        state.error.as_deref(),
+        Some("Choose a runner and its version.")
+    );
+    state.draft.launcher = "native".into();
+    state.next();
+    assert_eq!(state.step, Step::Starts);
+    assert!(state.error.is_none());
+}
+
+#[test]
+fn questionnaire_icons_use_web_fonts_without_replacing_answer_text() {
+    for (step, label, glyph) in [
+        (Step::Starts, "Yes", '\u{f058}'),
+        (Step::Performance, "Poor", '\u{f254}'),
+        (Step::Tweaks, "Audio", '\u{f028}'),
+        (Step::System, "System information", '\u{e4e5}'),
+    ] {
         let context = egui::Context::default();
         super::super::configure_style(&context);
         let mut state = report_state();
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
-        let mut submit = None;
-        for _ in 0..3 {
+        state.step = step;
+        state.draft.starts = "yes".into();
+        state.setup.as_mut().unwrap().options.survey.issues =
+            BTreeMap::from([("audio".into(), "Audio".into())]);
+        for frame in 0..3 {
             let output = context.run_ui(
                 egui::RawInput {
-                    screen_rect: Some(screen),
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 900.0),
+                    )),
                     ..Default::default()
                 },
                 |_| state.render(&context),
             );
-            submit = output.shapes.iter().find_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.text() == "Submit report" => {
-                    Some(text.visual_bounding_rect())
-                }
-                _ => None,
-            });
+            if frame == 2 {
+                let job = output
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text)
+                            if text.galley.text() == format!("{glyph} {label}") =>
+                        {
+                            Some(&text.galley.job)
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("Missing icon-labelled answer: {label}"));
+                assert_eq!(
+                    job.sections[0].format.font_id.family,
+                    egui::FontFamily::Name("web-solid".into())
+                );
+                assert_eq!(
+                    job.sections[1].format.font_id.family,
+                    egui::FontFamily::Proportional
+                );
+            }
             output.drop_without_applying_deltas();
         }
-        let submit = submit.expect("Submit must remain outside the scrolled content");
-        let button = context
-            .interactive_rects_last_pass()
-            .into_iter()
-            .filter(|rect| rect.contains_rect(submit))
-            .min_by(|a, b| (a.width() * a.height()).total_cmp(&(b.width() * b.height())))
-            .expect("The submit button must be interactive");
-        assert!(
-            screen.contains_rect(button),
-            "Submit button {button:?} outside {screen:?}"
-        );
-        assert!(state.open && !state.saving);
     }
 }
 

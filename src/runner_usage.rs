@@ -1,4 +1,4 @@
-mod steam_appinfo;
+use crate::steam_appinfo;
 
 use crate::custom::CustomLauncher;
 use crate::launchers::{
@@ -320,6 +320,152 @@ fn read_optional(path: &Path) -> Result<Option<String>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("Cannot read {}: {e}", path.display())),
     }
+}
+
+pub(crate) fn report_runner_name(path: &Path, name: &str) -> Result<String, String> {
+    if name.eq_ignore_ascii_case("Proton Experimental") {
+        return Ok("Proton-Experimental".into());
+    }
+    if let Some(metadata) = read_optional(&path.join("version"))? {
+        if let Some(version) = metadata.split_whitespace().last() {
+            if version.starts_with(|c: char| c.is_ascii_digit()) && !is_latest_alias(name) {
+                let prefix = name
+                    .split(|c: char| c.is_ascii_digit())
+                    .next()
+                    .unwrap_or(name);
+                return Ok(format!("{prefix}{version}"));
+            }
+            return Ok(version.to_string());
+        }
+    }
+    if is_latest_alias(name) {
+        return Err(format!("Cannot determine the actual version of {name}."));
+    }
+    Ok(name.to_string())
+}
+
+impl Collector {
+    fn game_runner(&self, launcher: &str, id: &str) -> Result<Option<String>, String> {
+        let key = format!("{launcher}:{id}");
+        let identities: HashSet<_> = self
+            .counts
+            .iter()
+            .filter(|(_, counts)| counts.games.contains(&key))
+            .map(|(identity, _)| identity)
+            .collect();
+        if identities.len() > 1 {
+            return Err(
+                "Multiple runner assignments were found for this game; choose one manually.".into(),
+            );
+        }
+        let Some(identity) = identities.into_iter().next() else {
+            return Ok(None);
+        };
+        let candidate = self
+            .candidates
+            .iter()
+            .find(|candidate| &candidate.identity == identity)
+            .ok_or("The configured runner could not be resolved.")?;
+        report_runner_name(&candidate.path, &candidate.name).map(Some)
+    }
+}
+
+pub(crate) struct ReportRunners {
+    pub installed: Vec<String>,
+    pub configured: Option<(String, String)>,
+    pub warnings: Vec<String>,
+}
+
+fn include_steam_tools(
+    collector: &mut Collector,
+    root: &Path,
+    flatpak: bool,
+) -> Result<(), String> {
+    for library in steam_libraries(root)? {
+        let common = library.join("common");
+        let entries = match fs::read_dir(&common) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("Cannot list {}: {error}", common.display())),
+        };
+        for entry in entries {
+            let entry =
+                entry.map_err(|error| format!("Cannot list {}: {error}", common.display()))?;
+            let path = entry.path();
+            if !path.join("proton").is_file() || !path.join("compatibilitytool.vdf").is_file() {
+                continue;
+            }
+            let identity = fs::canonicalize(&path)
+                .map_err(|error| format!("Cannot resolve {}: {error}", path.display()))?;
+            collector.candidates.push(Candidate {
+                launcher: "steam",
+                kind: "proton",
+                flatpak,
+                name: entry.file_name().to_string_lossy().into_owned(),
+                path,
+                identity,
+            });
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn report_runners(
+    target: Option<(String, String)>,
+) -> Result<ReportRunners, String> {
+    tokio::task::spawn_blocking(move || {
+        let mut collector = Collector::new()?;
+        if let Some((root, flatpak)) = find_steam() {
+            if let Err(error) = include_steam_tools(&mut collector, &root, flatpak) {
+                collector.warnings.push(error);
+            }
+        }
+        let mut installed = Vec::new();
+        for candidate in &collector.candidates {
+            match report_runner_name(&candidate.path, &candidate.name) {
+                Ok(name) => installed.push(name),
+                Err(error) => collector.warnings.push(error),
+            }
+        }
+        installed.sort();
+        installed.dedup();
+        let mut configured = None;
+        if let Some((launcher, id)) = target {
+            let detection = (|| -> Result<Option<String>, String> {
+                match launcher.as_str() {
+                    "steam" => {
+                        let (root, flatpak) = find_steam().ok_or("Steam was not found.")?;
+                        collect_steam_at(
+                            &mut collector,
+                            &root,
+                            flatpak,
+                            &HashSet::from([id.clone()]),
+                        )?;
+                    }
+                    "lutris" => collect_lutris(&mut collector)?,
+                    "heroic" => collect_heroic(&mut collector)?,
+                    _ => {
+                        return Err(format!(
+                            "Cannot detect the configured runner for launcher {launcher}."
+                        ))
+                    }
+                }
+                let runner = collector.game_runner(&launcher, &id)?;
+                Ok(runner)
+            })();
+            match detection {
+                Ok(runner) => configured = runner.map(|name| (launcher, name)),
+                Err(error) => collector.warnings.push(error),
+            }
+        }
+        Ok(ReportRunners {
+            installed,
+            configured,
+            warnings: collector.warnings,
+        })
+    })
+    .await
+    .map_err(|error| format!("Cannot read the game's runner: {error}"))?
 }
 
 fn object<'a>(items: &'a [(String, Node)], name: &str) -> Option<&'a [(String, Node)]> {

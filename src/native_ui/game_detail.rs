@@ -10,7 +10,7 @@ use super::report;
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct GameDetail {
+pub(super) struct GameDetail {
     title: String,
     cover: Option<String>,
     rating: Option<String>,
@@ -35,6 +35,15 @@ struct GameDetail {
     publishers: Vec<String>,
     #[serde(default)]
     engines: Vec<String>,
+    kind: Option<String>,
+    version: Option<String>,
+    game_status: Option<String>,
+    #[serde(default)]
+    age_ratings: Vec<String>,
+    #[serde(default)]
+    localizations: Vec<String>,
+    multiplayer: Option<Multiplayer>,
+    anticheat_details: Option<AnticheatDetails>,
     score: Option<f64>,
     website: Option<String>,
     proton_tier: Option<String>,
@@ -53,10 +62,18 @@ struct GameLauncher {
 
 #[derive(Clone, Deserialize)]
 struct Requirements {
+    #[serde(default)]
+    source: Option<String>,
     platforms: BTreeMap<String, BTreeMap<String, BTreeMap<String, Value>>>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Default)]
+pub(super) struct RequirementSelection {
+    pub(super) platform: String,
+    pub(super) tier: String,
+}
+
+#[derive(Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct Report {
     rating: String,
@@ -67,6 +84,75 @@ struct Report {
     distro: Option<String>,
     gpu: Option<Value>,
     driver: Option<Value>,
+    created_at: Option<String>,
+    author: Option<ReportAuthor>,
+    runner_name: Option<String>,
+    runner_version: Option<String>,
+    survey: Option<ReportSurvey>,
+    system: Option<ReportSystem>,
+    #[serde(default)]
+    votes: ReportVotes,
+    winetricks: Option<String>,
+}
+
+#[derive(Clone, Deserialize)]
+struct Multiplayer {
+    features: Vec<MultiplayerFeature>,
+    online: Option<u32>,
+    offline: Option<u32>,
+}
+
+#[derive(Clone, Deserialize)]
+struct MultiplayerFeature {
+    label: String,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AnticheatDetails {
+    status: Option<String>,
+    names: Vec<String>,
+    notes: Option<String>,
+    reference_url: Option<String>,
+    last_synced_at: Option<String>,
+}
+
+#[derive(Clone, Deserialize)]
+struct ReportAuthor {
+    name: String,
+}
+
+#[derive(Clone, Deserialize, Default)]
+struct ReportVotes {
+    up: u32,
+    down: u32,
+}
+
+#[derive(Clone, Deserialize)]
+struct ReportSurvey {
+    starts: String,
+    tweaks: Option<String>,
+    impact: Option<String>,
+    performance: Option<String>,
+    #[serde(default)]
+    issues: Vec<String>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReportSystem {
+    distro: Option<String>,
+    kernel: Option<String>,
+    cpu: Option<String>,
+    cpu_vendor: Option<String>,
+    gpu_model: Option<String>,
+    gpu_vendor: Option<String>,
+    driver_version: Option<String>,
+    ram_gb: Option<f64>,
+    desktop: Option<String>,
+    architecture: Option<String>,
+    display_server: Option<String>,
+    cpu_features: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -76,7 +162,7 @@ struct ReportsResponse {
 
 #[derive(Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-struct Extras {
+pub(super) struct Extras {
     #[serde(default)]
     variants: Vec<ExtraGame>,
     #[serde(default)]
@@ -89,20 +175,30 @@ struct Extras {
     guides: Vec<ExtraGuide>,
     #[serde(default)]
     articles: Vec<ExtraArticle>,
+    #[serde(default)]
+    links: Vec<UsefulLink>,
+    #[serde(default)]
+    similar_games: Vec<ExtraGame>,
+    commerce: Option<Commerce>,
 }
 
 #[derive(Clone, Deserialize)]
 struct ExtraGame {
     slug: String,
     title: String,
+    #[serde(default)]
     kind: String,
     rating: Option<String>,
+    cover: Option<String>,
+    #[serde(default)]
+    report_count: u32,
 }
 
 #[derive(Clone, Deserialize)]
 struct ExtraVideo {
     url: String,
     title: Option<String>,
+    thumbnail: Option<String>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -114,6 +210,7 @@ struct ExtraScreenshot {
 #[derive(Clone, Deserialize)]
 struct ExtraGuide {
     title: String,
+    cover: Option<String>,
     excerpt: String,
     language: String,
     category: String,
@@ -123,12 +220,75 @@ struct ExtraGuide {
 #[derive(Clone, Deserialize)]
 struct ExtraArticle {
     title: String,
+    cover: Option<String>,
     excerpt: Option<String>,
     url: String,
 }
 
+#[derive(Clone, Deserialize)]
+struct UsefulLink {
+    title: String,
+    url: String,
+    description: Option<String>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Commerce {
+    stores: Vec<StoreLink>,
+    buy_links: Vec<BuyLink>,
+    prices: Vec<Price>,
+    deals: Vec<Deal>,
+    yuplay_offer: Option<YuplayOffer>,
+}
+
+#[derive(Clone, Deserialize)]
+struct StoreLink {
+    store: String,
+    label: String,
+    url: String,
+}
+
+#[derive(Clone, Deserialize)]
+struct BuyLink {
+    name: String,
+    url: String,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Price {
+    store: String,
+    url: Option<String>,
+    formatted_price: String,
+    formatted_lowest_price: Option<String>,
+    formatted_converted_price: Option<String>,
+    discount_percent: Option<f64>,
+    expires_at: Option<String>,
+    updated_at: Option<String>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Deal {
+    store: String,
+    url: Option<String>,
+    formatted_sale_price: String,
+    formatted_original_price: Option<String>,
+    expires_at: Option<String>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct YuplayOffer {
+    name: String,
+    url: String,
+    formatted_price: String,
+    checked_at: Option<i64>,
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum ExtrasTab {
+pub(super) enum ExtrasTab {
     #[default]
     Variants,
     Mods,
@@ -186,6 +346,21 @@ enum DetailTab {
     Media,
 }
 
+#[derive(Default)]
+struct ReportFilters {
+    rating: String,
+    launcher: String,
+    runner: String,
+}
+
+impl ReportFilters {
+    fn matches(&self, report: &Report) -> bool {
+        (self.rating.is_empty() || self.rating.eq_ignore_ascii_case(&report.rating))
+            && (self.launcher.is_empty() || report.launcher.as_deref() == Some(&self.launcher))
+            && (self.runner.is_empty() || report.runner.as_deref() == Some(&self.runner))
+    }
+}
+
 pub(super) struct State {
     slug: String,
     back_page: super::Page,
@@ -195,9 +370,13 @@ pub(super) struct State {
     data: Option<Result<(GameDetail, Vec<Report>, Result<Extras, String>), String>>,
     extras_tab: ExtrasTab,
     detail_tab: DetailTab,
+    requirement_selection: RequirementSelection,
+    requirement_checks: super::requirement_checks::State,
     link_error: Option<String>,
     report_notice: Option<String>,
     report: report::State,
+    report_filters: ReportFilters,
+    gallery: super::gallery::State,
     tx: Sender<LoadTask>,
     rx: Receiver<LoadTask>,
     runner_tx: Sender<RunnerTask>,
@@ -222,9 +401,13 @@ impl Default for State {
             data: None,
             extras_tab: ExtrasTab::default(),
             detail_tab: DetailTab::default(),
+            requirement_selection: RequirementSelection::default(),
+            requirement_checks: super::requirement_checks::State::default(),
             link_error: None,
             report_notice: None,
             report: report::State::default(),
+            report_filters: ReportFilters::default(),
+            gallery: super::gallery::State::default(),
             tx,
             rx,
             runner_tx,
@@ -246,9 +429,13 @@ impl State {
         self.loading = true;
         self.data = None;
         self.detail_tab = DetailTab::Overview;
+        self.requirement_selection = RequirementSelection::default();
+        self.requirement_checks.reset();
         self.extras_tab = ExtrasTab::default();
         self.link_error = None;
         self.report_notice = None;
+        self.report_filters = ReportFilters::default();
+        self.gallery.reset();
         self.runner_notice = None;
         self.runner_confirm = None;
         let sequence = self.sequence;
@@ -280,6 +467,10 @@ impl State {
 
     pub(super) fn show_reports(&mut self) {
         self.detail_tab = DetailTab::Reports;
+    }
+
+    pub(super) fn close_gallery(&mut self, video: &mut super::video::Player) {
+        self.gallery.close(video);
     }
 
     pub(super) fn title(&self) -> Option<&str> {
@@ -462,6 +653,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     let mut open_game = None;
     let mut runner_request = None;
     let mut import_profile_request = None;
+    let mut steam_install_request = None;
     let mut link_error = state.link_error.clone();
     ui.add_space(16.0);
     let back_label = match state.back_page {
@@ -480,6 +672,13 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
         );
     }
 
+    if let Some(result) = &app.steam_install_notice {
+        let (message, kind) = match result {
+            Ok(message) => (message, super::components::StatusKind::Success),
+            Err(error) => (error, super::components::StatusKind::Error),
+        };
+        super::components::status_message(ui, message, kind);
+    }
     if state.loading {
         ui.add_space(16.0);
         super::components::loading_message(ui, "Loading game details…");
@@ -497,11 +696,20 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             app.cover_art
                 .request_many(&context, game.cover.clone().into_iter().collect::<Vec<_>>());
             ui.add_space(12.0);
-            match game_header(ui, &game, &mut app.cover_art) {
+            let install_app_id =
+                steam_install_target(&game, local_launchers, state.launcher_target.as_ref())
+                    .filter(|_| app.launch_busy.is_none());
+            match game_header(ui, &game, &mut app.cover_art, install_app_id) {
+                Some(HeaderAction::InstallSteam) => {
+                    if let Some(id) = install_app_id {
+                        steam_install_request = Some((id.to_string(), game.title.clone()));
+                    }
+                }
                 Some(HeaderAction::AddReport) => state.report.open(
                     state.slug.clone(),
                     game.title.clone(),
                     game.platforms.clone(),
+                    report_launcher_target(&game, local_launchers, state.launcher_target.as_ref()),
                     &context,
                 ),
                 Some(HeaderAction::Reports) => state.detail_tab = DetailTab::Reports,
@@ -523,54 +731,39 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             detail_tabs(ui, &mut state.detail_tab, game.report_count);
             if state.detail_tab == DetailTab::Overview {
                 game_overview(ui, &game);
-            }
-            if state.detail_tab == DetailTab::Requirements {
-                if game
-                    .requirements
-                    .as_ref()
-                    .is_none_or(|requirements| requirements.platforms.is_empty())
-                {
-                    section(ui, "System requirements", |ui| {
-                        ui.label(
-                            RichText::new("No system requirements are available yet.").color(MUTED),
+                match &extras {
+                    Ok(extras) => render_supplementary(
+                        ui,
+                        &game,
+                        extras,
+                        &mut app.cover_art,
+                        &mut open_game,
+                        &mut link_error,
+                    ),
+                    Err(error) => {
+                        ui.colored_label(
+                            Color32::LIGHT_RED,
+                            format!("Could not load additional game details: {error}"),
                         );
-                    });
-                }
-                if let Some(requirements) = &game.requirements {
-                    for (platform, tiers) in &requirements.platforms {
-                        section(ui, "System requirements", |ui| {
-                            platform_chip(ui, platform);
-                            ui.add_space(12.0);
-                            for (tier, values) in tiers {
-                                ui.label(
-                                    RichText::new(tier)
-                                        .strong()
-                                        .color(Color32::from_rgb(196, 181, 253)),
-                                );
-                                for (name, value) in values {
-                                    ui.horizontal_wrapped(|ui| {
-                                        let icon = match name.as_str() {
-                                            "os" => platform_icon(platform),
-                                            "cpu" => Some(super::components::WebIcon::Cpu),
-                                            "ram" => Some(super::components::WebIcon::Memory),
-                                            "gpu" => Some(super::components::WebIcon::Display),
-                                            "storage" => Some(super::components::WebIcon::Storage),
-                                            _ => None,
-                                        };
-                                        if let Some(icon) = icon {
-                                            ui.label(icon.text(14.0, PURPLE));
-                                        }
-                                        ui.label(RichText::new(name).color(MUTED));
-                                        ui.label(
-                                            RichText::new(value_text(value)).color(Color32::WHITE),
-                                        );
-                                    });
-                                }
-                                ui.add_space(5.0);
-                            }
-                        });
                     }
                 }
+            }
+            if state.detail_tab == DetailTab::Requirements {
+                if game.requirements.as_ref().is_some_and(|requirements| {
+                    requirements
+                        .platforms
+                        .values()
+                        .any(|tiers| !tiers.is_empty())
+                }) {
+                    state.requirement_checks.poll(&state.slug, ui.ctx());
+                }
+                render_requirements(
+                    ui,
+                    &game,
+                    &mut state.requirement_selection,
+                    &mut link_error,
+                    Some(&mut state.requirement_checks),
+                );
             }
             if state.detail_tab == DetailTab::Media {
                 match extras {
@@ -580,6 +773,8 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                         &mut state.extras_tab,
                         &mut open_game,
                         &mut link_error,
+                        &mut app.cover_art,
+                        &mut state.gallery,
                     ),
                     Err(error) => section(ui, "Extras", |ui| {
                         ui.label(
@@ -600,6 +795,21 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                 if reports.is_empty() {
                     ui.label(RichText::new("No reports yet.").color(MUTED));
                 }
+                if !reports.is_empty() {
+                    report_filters(ui, &mut state.report_filters, &reports);
+                    let shown = reports
+                        .iter()
+                        .filter(|report| state.report_filters.matches(report))
+                        .count();
+                    ui.label(
+                        RichText::new(format!(
+                            "Showing {shown} of {} loaded reports",
+                            reports.len()
+                        ))
+                        .small()
+                        .color(MUTED),
+                    );
+                }
                 if let Some(Err(error)) = &runner_dirs {
                     ui.label(
                         RichText::new(format!("Could not scan installed runners: {error}"))
@@ -607,7 +817,10 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                             .color(Color32::LIGHT_RED),
                     );
                 }
-                for report in reports {
+                for (index, report) in reports.into_iter().enumerate() {
+                    if !state.report_filters.matches(&report) {
+                        continue;
+                    }
                     super::components::column_panel(
                         ui,
                         super::components::panel().stroke(egui::Stroke::new(
@@ -616,7 +829,10 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                         )),
                         ui.available_width(),
                         |ui| {
-                            report_metadata(ui, &report);
+                            report_metadata(ui, &report, egui::IdSalt::new((&state.slug, index)));
+                            if ui.link("Vote or comment on the web").clicked() {
+                                open_external(&format!("{}#reports", game.url), &mut link_error);
+                            }
                             let local_target = local_game_target(
                                 &game,
                                 &report,
@@ -819,6 +1035,12 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
             state.runner_confirm = None;
         }
     }
+    state.gallery.render(
+        &context,
+        &mut app.cover_art,
+        &mut app.video,
+        &mut state.link_error,
+    );
     state.report.render(&context);
     if state.report.take_submitted() {
         let launcher_target = state.launcher_target.clone();
@@ -833,10 +1055,14 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     if let Some(error) = &state.link_error {
         ui.label(RichText::new(error).color(Color32::LIGHT_RED));
     }
+    if let Some((id, title)) = steam_install_request {
+        app.request_steam_install(&id, &title);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HeaderAction {
+    InstallSteam,
     AddReport,
     Reports,
     Web,
@@ -847,6 +1073,7 @@ fn game_header(
     ui: &mut egui::Ui,
     game: &GameDetail,
     covers: &mut super::cover_art::CoverArt,
+    install_app_id: Option<&str>,
 ) -> Option<HeaderAction> {
     let mut action = None;
     let background = ui.painter().add(egui::Shape::Noop);
@@ -932,6 +1159,17 @@ fn game_header(
                     });
                     ui.add_space(12.0);
                     ui.horizontal_wrapped(|ui| {
+                        if let Some(id) = install_app_id {
+                            if ui
+                                .button("Install via Steam")
+                                .on_hover_text(format!(
+                                    "Open the Steam installation dialog for app {id}"
+                                ))
+                                .clicked()
+                            {
+                                action = Some(HeaderAction::InstallSteam);
+                            }
+                        }
                         if ui.button("Open on PenguinDB").clicked() {
                             action = Some(HeaderAction::Web);
                         }
@@ -1208,7 +1446,7 @@ fn compatibility_details(ui: &mut egui::Ui, game: &GameDetail, action: &mut Opti
     });
 }
 
-fn report_metadata(ui: &mut egui::Ui, report: &Report) {
+fn report_metadata(ui: &mut egui::Ui, report: &Report, id_salt: egui::IdSalt) {
     use super::components::WebIcon;
     ui.horizontal_wrapped(|ui| {
         super::components::rating_badge(ui, &report.rating);
@@ -1222,6 +1460,36 @@ fn report_metadata(ui: &mut egui::Ui, report: &Report) {
         if let Some(runner) = &report.runner {
             metadata_chip(ui, runner, Some(WebIcon::Gears));
         }
+    });
+    ui.horizontal_wrapped(|ui| {
+        if let Some(author) = &report.author {
+            metadata_chip(ui, &format!("By {}", author.name), None);
+        }
+        if let Some(date) = &report.created_at {
+            metadata_chip(ui, date, None);
+        }
+        if report.runner.is_none() {
+            if let Some(name) = &report.runner_name {
+                metadata_chip(
+                    ui,
+                    &format!(
+                        "{} {}",
+                        name,
+                        report.runner_version.as_deref().unwrap_or("")
+                    )
+                    .trim(),
+                    Some(WebIcon::Gears),
+                );
+            }
+        }
+        ui.label(
+            RichText::new(format!(
+                "Helpful: {} · Not helpful: {}",
+                report.votes.up, report.votes.down
+            ))
+            .small()
+            .color(MUTED),
+        );
     });
     ui.add_space(10.0);
     ui.horizontal_wrapped(|ui| {
@@ -1239,6 +1507,81 @@ fn report_metadata(ui: &mut egui::Ui, report: &Report) {
             }
         }
     });
+    if let Some(survey) = &report.survey {
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            metadata_chip(
+                ui,
+                if survey.starts == "yes" {
+                    "Starts"
+                } else {
+                    "Does not start"
+                },
+                report::choice_icon(&survey.starts),
+            );
+            if survey.starts == "yes" {
+                for (label, value) in [
+                    ("Tweaks", survey.tweaks.as_deref()),
+                    ("Impact", survey.impact.as_deref()),
+                    ("Performance", survey.performance.as_deref()),
+                ] {
+                    if let Some(value) = value {
+                        let description = match (label, value) {
+                            ("Tweaks", "none") => "Works out of the box",
+                            ("Tweaks", "needed") => "Tweaks needed",
+                            ("Impact", "none") => "No problems",
+                            ("Impact", "minor") => "Minor problems",
+                            ("Impact", "significant") => "Significant problems",
+                            ("Impact", "unplayable") => "Unplayable",
+                            ("Performance", "smooth") => "Smooth",
+                            ("Performance", "ok") => "Occasional stutter",
+                            ("Performance", "poor") => "Poor performance",
+                            _ => value,
+                        };
+                        metadata_chip(ui, description, report::choice_icon(value));
+                    }
+                }
+                for issue in &survey.issues {
+                    let label = match issue.as_str() {
+                        "audio" => "Audio",
+                        "graphics" => "Graphics glitches",
+                        "input" => "Controls and controllers",
+                        "performance" => "Low FPS or stutter",
+                        "stability" => "Crashes or freezes",
+                        "windowing" => "Fullscreen and resolution",
+                        "video" => "Video cutscenes",
+                        "saves" => "Saves and cloud sync",
+                        "online" => "Multiplayer and anti-cheat",
+                        "install" => "Installation or launcher",
+                        _ => issue,
+                    };
+                    metadata_chip(ui, label, report::choice_icon(issue));
+                }
+            }
+        });
+    }
+    if let Some(system) = &report.system {
+        egui::CollapsingHeader::new("System details")
+            .id_salt(id_salt)
+            .show(ui, |ui| {
+                for (label, value) in [
+                    ("Distribution", &system.distro),
+                    ("Kernel", &system.kernel),
+                    ("CPU", &system.cpu),
+                    ("CPU vendor", &system.cpu_vendor),
+                    ("GPU", &system.gpu_model),
+                    ("GPU vendor", &system.gpu_vendor),
+                    ("Driver", &system.driver_version),
+                    ("Desktop", &system.desktop),
+                    ("Architecture", &system.architecture),
+                    ("Display server", &system.display_server),
+                    ("CPU features", &system.cpu_features),
+                ] {
+                    fact(ui, label, value.clone());
+                }
+                fact(ui, "RAM", system.ram_gb.map(|ram| format!("{ram} GB")));
+            });
+    }
     if let Some(args) = &report.launch_args {
         ui.add_space(10.0);
         super::components::column_panel(
@@ -1265,7 +1608,65 @@ fn report_metadata(ui: &mut egui::Ui, report: &Report) {
                 .color(Color32::from_rgb(209, 213, 219)),
         );
     }
+    fact(ui, "Winetricks", report.winetricks.clone());
     ui.add_space(8.0);
+}
+
+fn report_filters(ui: &mut egui::Ui, filters: &mut ReportFilters, reports: &[Report]) {
+    ui.horizontal_wrapped(|ui| {
+        for (label, selected, options) in [
+            (
+                "Rating",
+                &mut filters.rating,
+                reports
+                    .iter()
+                    .map(|report| report.rating.clone())
+                    .collect::<std::collections::BTreeSet<_>>(),
+            ),
+            (
+                "Launcher",
+                &mut filters.launcher,
+                reports
+                    .iter()
+                    .filter_map(|report| report.launcher.clone())
+                    .collect(),
+            ),
+            (
+                "Runner",
+                &mut filters.runner,
+                reports
+                    .iter()
+                    .filter_map(|report| report.runner.clone())
+                    .collect(),
+            ),
+        ] {
+            egui::ComboBox::from_id_salt(("report-filter", label))
+                .width(160.0)
+                .selected_text(if selected.is_empty() {
+                    format!("All {}", label.to_ascii_lowercase())
+                } else {
+                    selected.clone()
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(selected, String::new(), "All");
+                    for option in options {
+                        ui.selectable_value(selected, option.clone(), option);
+                    }
+                });
+        }
+        if ui.button("Reset filters").clicked() {
+            *filters = ReportFilters::default();
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        let mut counts = BTreeMap::<String, usize>::new();
+        for report in reports {
+            *counts.entry(report.rating.clone()).or_default() += 1;
+        }
+        for (rating, count) in counts {
+            metadata_chip(ui, &format!("{rating}: {count}"), None);
+        }
+    });
 }
 
 fn game_overview(ui: &mut egui::Ui, game: &GameDetail) {
@@ -1290,6 +1691,40 @@ fn game_overview(ui: &mut egui::Ui, game: &GameDetail) {
             fact(ui, "Themes", joined(&game.themes));
             fact(ui, "Modes", joined(&game.modes));
             fact(ui, "Engine", joined(&game.engines));
+            fact(ui, "Kind", game.kind.clone());
+            fact(ui, "Version", game.version.clone());
+            fact(ui, "Game status", game.game_status.clone());
+            fact(ui, "Age ratings", joined(&game.age_ratings));
+            fact(ui, "Localizations", joined(&game.localizations));
+            if let Some(multiplayer) = &game.multiplayer {
+                fact(
+                    ui,
+                    "Multiplayer",
+                    joined(
+                        &multiplayer
+                            .features
+                            .iter()
+                            .map(|feature| feature.label.clone())
+                            .collect::<Vec<_>>(),
+                    ),
+                );
+                fact(
+                    ui,
+                    "Online players",
+                    multiplayer
+                        .online
+                        .filter(|count| *count > 0)
+                        .map(|count| count.to_string()),
+                );
+                fact(
+                    ui,
+                    "Offline players",
+                    multiplayer
+                        .offline
+                        .filter(|count| *count > 0)
+                        .map(|count| count.to_string()),
+                );
+            }
             for launcher in &game.launchers {
                 fact(
                     ui,
@@ -1342,6 +1777,407 @@ fn detail_tabs(ui: &mut egui::Ui, selected: &mut DetailTab, report_count: u32) {
             }
         }
     });
+}
+
+pub(super) fn render_requirements(
+    ui: &mut egui::Ui,
+    game: &GameDetail,
+    selected: &mut RequirementSelection,
+    error: &mut Option<String>,
+    mut comparison: Option<&mut super::requirement_checks::State>,
+) {
+    use super::components::WebIcon;
+    let sky = Color32::from_rgb(125, 211, 252);
+    ui.add_space(10.0);
+    super::components::column_panel(ui, super::components::panel(), ui.available_width(), |ui| {
+        let requirements = game.requirements.as_ref().filter(|requirements| {
+            requirements
+                .platforms
+                .values()
+                .any(|tiers| !tiers.is_empty())
+        });
+        if let Some(requirements) = requirements {
+            let platforms: Vec<_> = requirements
+                .platforms
+                .iter()
+                .filter(|(_, tiers)| !tiers.is_empty())
+                .map(|(platform, _)| platform.as_str())
+                .collect();
+            if !platforms.contains(&selected.platform.as_str()) {
+                selected.platform = platforms
+                    .iter()
+                    .copied()
+                    .find(|platform| *platform == "linux")
+                    .or_else(|| {
+                        platforms
+                            .iter()
+                            .copied()
+                            .find(|platform| *platform == "windows")
+                    })
+                    .unwrap_or(platforms[0])
+                    .to_string();
+            }
+            let heading = |ui: &mut egui::Ui| {
+                ui.label(WebIcon::Cpu.label(ui.style(), "System requirements", 20.0, sky));
+                if let Some(source) = requirements.source.as_deref() {
+                    let label = match source {
+                        "community" => "Requirements entered by the community".to_string(),
+                        "gog" => "Requirements from GOG".to_string(),
+                        "steam" => "Requirements from Steam".to_string(),
+                        _ => format!("Requirements from {source}"),
+                    };
+                    ui.label(RichText::new(label).size(12.0).color(MUTED));
+                }
+            };
+            let platform_tabs = |ui: &mut egui::Ui, selected: &mut RequirementSelection| {
+                ui.scope(|ui| {
+                    ui.visuals_mut().selection.bg_fill = Color32::from_rgb(2, 132, 199);
+                    super::components::tab_group(ui, |ui| {
+                        for &platform in &platforms {
+                            let label = match platform {
+                                "linux" => "Linux",
+                                "windows" => "Windows",
+                                "mac" | "macos" => "macOS",
+                                _ => platform,
+                            };
+                            let text = platform_icon(platform)
+                                .map(|icon| icon.label(ui.style(), label, 14.0, Color32::WHITE))
+                                .unwrap_or_else(|| label.into());
+                            if ui
+                                .selectable_label(selected.platform == platform, text)
+                                .clicked()
+                            {
+                                selected.platform = platform.to_string();
+                            }
+                        }
+                    });
+                });
+            };
+            if ui.available_width() >= 700.0 {
+                ui.columns(2, |columns| {
+                    heading(&mut columns[0]);
+                    columns[1]
+                        .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            platform_tabs(ui, selected)
+                        });
+                });
+            } else {
+                heading(ui);
+                ui.add_space(10.0);
+                platform_tabs(ui, selected);
+            }
+            let tiers = &requirements.platforms[&selected.platform];
+            if !tiers.contains_key(&selected.tier) {
+                selected.tier = if tiers.contains_key("minimum") {
+                    "minimum".to_string()
+                } else {
+                    tiers
+                        .keys()
+                        .next()
+                        .expect("Nonempty requirement tiers")
+                        .clone()
+                };
+            }
+            ui.add_space(14.0);
+            let tier_tabs = |ui: &mut egui::Ui, selected: &mut RequirementSelection| {
+                super::components::tab_group(ui, |ui| {
+                    let mut keys: Vec<_> = tiers.keys().collect();
+                    keys.sort_by_key(|tier| match tier.as_str() {
+                        "minimum" => 0,
+                        "recommended" => 1,
+                        _ => 2,
+                    });
+                    for tier in keys {
+                        let label = match tier.as_str() {
+                            "minimum" => "Minimum",
+                            "recommended" => "Recommended",
+                            _ => tier,
+                        };
+                        if ui.selectable_label(selected.tier == *tier, label).clicked() {
+                            selected.tier = tier.clone();
+                        }
+                    }
+                });
+            };
+            if ui.available_width() >= 800.0 {
+                ui.horizontal_top(|ui| {
+                    tier_tabs(ui, selected);
+                    if let Some(comparison) = comparison.as_deref_mut() {
+                        ui.add_space(12.0);
+                        comparison.picker(ui);
+                    }
+                });
+            } else {
+                tier_tabs(ui, selected);
+                if let Some(comparison) = comparison.as_deref_mut() {
+                    ui.add_space(8.0);
+                    comparison.picker(ui);
+                }
+            }
+            if let Some(comparison) = comparison.as_deref() {
+                ui.add_space(8.0);
+                comparison.status(ui);
+            }
+            let mut fields: Vec<_> = tiers[&selected.tier]
+                .iter()
+                .filter(|(_, value)| !value.is_null())
+                .collect();
+            let order = ["os", "cpu", "ram", "gpu", "storage"];
+            fields.sort_by_key(|(key, _)| {
+                order
+                    .iter()
+                    .position(|field| *field == key.as_str())
+                    .unwrap_or(order.len())
+            });
+            ui.add_space(12.0);
+            let row = comparison
+                .as_deref()
+                .and_then(|comparison| comparison.active());
+            let mut tile_height = None;
+            let mut highlighted = None;
+            let mut tile_shapes = Vec::new();
+            super::components::card_grid(
+                ui,
+                &fields,
+                190.0,
+                f32::INFINITY,
+                |(key, _)| egui::IdSalt::new(key),
+                |ui, (key, value), width| {
+                    let height = *tile_height.get_or_insert_with(|| {
+                        fields
+                            .iter()
+                            .map(|(key, value)| {
+                                let mut measure = ui.new_child(
+                                    egui::UiBuilder::new()
+                                        .id_salt(("measure-requirement", key))
+                                        .max_rect(egui::Rect::from_min_size(
+                                            egui::Pos2::ZERO,
+                                            egui::vec2(width, 10000.0),
+                                        ))
+                                        .layout(egui::Layout::top_down(egui::Align::Min))
+                                        .invisible(),
+                                );
+                                requirement_tile(
+                                    &mut measure,
+                                    key,
+                                    value,
+                                    width,
+                                    0.0,
+                                    selected,
+                                    row,
+                                )
+                                .response
+                                .rect
+                                .height()
+                                    - 32.0
+                            })
+                            .fold(130.0, f32::max)
+                    });
+                    let start = ui.painter().add(egui::Shape::Noop);
+                    let tile = requirement_tile(ui, key, value, width, height, selected, row);
+                    let end = ui.painter().add(egui::Shape::Noop);
+                    tile_shapes.push((key.as_str(), tile.response.rect, start, end));
+                    if ui.rect_contains_pointer(tile.response.rect) {
+                        highlighted = Some(key.as_str());
+                    }
+                },
+            );
+            if let Some(comparison) = comparison.as_deref_mut() {
+                comparison.summaries(ui, &selected.platform, &selected.tier, &mut highlighted);
+            }
+            for (key, rect, start, end) in tile_shapes {
+                let focus = ui.ctx().animate_bool_with_time(
+                    ui.make_persistent_id((
+                        "requirement-focus",
+                        &selected.platform,
+                        &selected.tier,
+                        key,
+                    )),
+                    highlighted == Some(key),
+                    0.25,
+                );
+                let dim = ui.ctx().animate_bool_with_time(
+                    ui.make_persistent_id((
+                        "requirement-dim",
+                        &selected.platform,
+                        &selected.tier,
+                        key,
+                    )),
+                    highlighted.is_some_and(|highlighted| highlighted != key),
+                    0.20,
+                );
+                let scaling = 1.0 + 0.03 * focus;
+                let transform = egui::emath::TSTransform {
+                    scaling,
+                    translation: rect.center().to_vec2() * (1.0 - scaling)
+                        + egui::vec2(0.0, -4.0 * focus),
+                };
+                // Transform paint only: hover effects must not reflow the grid or move hit targets.
+                if focus > 0.0 || dim > 0.0 {
+                    ui.ctx().graphics_mut(|graphics| {
+                        let list = graphics.entry(ui.layer_id());
+                        for index in start.0..end.0 {
+                            list.mutate_shape(egui::layers::ShapeIdx(index), |shape| {
+                                shape.shape.transform(transform);
+                                if dim > 0.0 {
+                                    egui::epaint::shape_transform::adjust_colors(
+                                        &mut shape.shape,
+                                        move |color| {
+                                            if *color != Color32::PLACEHOLDER {
+                                                *color = color.gamma_multiply(1.0 - 0.55 * dim);
+                                            }
+                                        },
+                                    );
+                                }
+                            });
+                        }
+                    });
+                }
+                if focus > 0.0 {
+                    let rect = transform * rect;
+                    let color = super::requirement_checks::SPEC_HIGHLIGHT;
+                    for spread in [2.0, 4.0, 6.0] {
+                        ui.painter().rect_stroke(
+                            rect.expand(spread),
+                            14,
+                            egui::Stroke::new(3.0, color.gamma_multiply(0.06 * focus)),
+                            egui::StrokeKind::Outside,
+                        );
+                    }
+                    ui.painter().rect_stroke(
+                        rect,
+                        14,
+                        egui::Stroke::new(2.0, color.gamma_multiply(focus)),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+            }
+        } else {
+            ui.label(WebIcon::Cpu.label(ui.style(), "System requirements", 20.0, sky));
+            ui.add_space(8.0);
+            ui.label(RichText::new("No system requirements are available yet.").color(MUTED));
+        }
+        ui.add_space(12.0);
+        if ui.link("Suggest requirements").clicked() {
+            open_external(
+                &format!("{}/requirements", game.url.trim_end_matches('/')),
+                error,
+            );
+        }
+    });
+}
+
+pub(super) fn requirement_tile(
+    ui: &mut egui::Ui,
+    key: &str,
+    value: &Value,
+    width: f32,
+    height: f32,
+    selected: &RequirementSelection,
+    row: Option<&super::requirement_checks::Comparison>,
+) -> egui::InnerResponse<()> {
+    use super::components::WebIcon;
+    let sky = Color32::from_rgb(125, 211, 252);
+    let (label, icon) = match key {
+        "os" => ("OS", platform_icon(&selected.platform)),
+        "cpu" => ("CPU", Some(WebIcon::Cpu)),
+        "ram" => ("RAM", Some(WebIcon::Memory)),
+        "gpu" => ("GPU", Some(WebIcon::Display)),
+        "storage" => ("Storage", Some(WebIcon::Storage)),
+        _ => (key, None),
+    };
+    let color = row
+        .and_then(|row| row.tier(&selected.platform, &selected.tier))
+        .and_then(|checks| checks.color(key));
+    let mut glow = None;
+    let card = super::components::column_panel(
+        ui,
+        super::components::panel()
+            .fill(Color32::from_rgb(17, 24, 39))
+            .stroke(egui::Stroke::new(
+                1.0,
+                color
+                    .map(|color| color.gamma_multiply(0.45))
+                    .unwrap_or(super::BORDER),
+            ))
+            .inner_margin(16),
+        width,
+        |ui| {
+            glow = Some(ui.painter().add(egui::Shape::Noop));
+            ui.set_min_height(height);
+            ui.horizontal(|ui| {
+                if let Some(icon) = icon {
+                    egui::Frame::new()
+                        .fill(color.unwrap_or(sky).gamma_multiply(0.10))
+                        .corner_radius(10)
+                        .inner_margin(10)
+                        .show(ui, |ui| {
+                            ui.label(icon.text(20.0, color.unwrap_or(sky)));
+                        });
+                }
+                if let Some((status, color, hint)) = row
+                    .and_then(|row| row.tier(&selected.platform, &selected.tier))
+                    .and_then(|checks| checks.indicator(key))
+                {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(status.text(18.0, color))
+                            .on_hover_cursor(egui::CursorIcon::Help)
+                            .on_hover_text(hint);
+                    });
+                }
+            });
+            ui.add_space(8.0);
+            ui.label(RichText::new(label).size(11.0).strong().color(MUTED));
+            ui.label(
+                RichText::new(value_text(value))
+                    .size(14.0)
+                    .strong()
+                    .color(Color32::WHITE),
+            );
+            if let Some(row) = row {
+                ui.add_space(6.0);
+                if height == 0.0 {
+                    super::requirement_checks::tile(
+                        ui,
+                        row,
+                        &selected.platform,
+                        &selected.tier,
+                        key,
+                    );
+                } else {
+                    super::requirement_checks::tile_details(
+                        ui,
+                        row,
+                        &selected.platform,
+                        &selected.tier,
+                        key,
+                    );
+                    let mut footer = ui.new_child(
+                        egui::UiBuilder::new()
+                            .id_salt(("measure-requirement-footer", key))
+                            .max_rect(egui::Rect::from_min_size(
+                                egui::Pos2::ZERO,
+                                egui::vec2(ui.available_width(), 10000.0),
+                            ))
+                            .layout(egui::Layout::top_down(egui::Align::Min))
+                            .invisible(),
+                    );
+                    super::requirement_checks::tile_system(&mut footer, row, key);
+                    let used = ui.cursor().top() - ui.max_rect().top();
+                    ui.add_space((height - used - footer.min_rect().height()).max(0.0));
+                    super::requirement_checks::tile_system(ui, row, key);
+                }
+            }
+        },
+    );
+    super::requirement_checks::card_effect(
+        ui,
+        card.response.rect,
+        color.unwrap_or(sky),
+        glow,
+        "requirement-card-effect",
+    );
+    card
 }
 
 fn section(ui: &mut egui::Ui, title: &str, content: impl FnOnce(&mut egui::Ui)) {
@@ -1412,6 +2248,39 @@ fn find_installed_runner<'a>(
         })
 }
 
+fn steam_install_target<'a>(
+    game: &'a GameDetail,
+    local_launchers: Option<&Vec<crate::launchers::LauncherInfo>>,
+    context: Option<&'a (String, String, bool)>,
+) -> Option<&'a str> {
+    let context_id = context
+        .filter(|(launcher, _, installed)| launcher == "steam" && !installed)
+        .map(|(_, id, _)| id.as_str());
+    context_id
+        .into_iter()
+        .chain(
+            game.launchers
+                .iter()
+                .filter(|entry| entry.kind == "steam")
+                .map(|entry| entry.app_id.as_str()),
+        )
+        .find(|id| {
+            crate::apply::steam_install_url(id).is_ok()
+                && !context.is_some_and(|(launcher, installed_id, installed)| {
+                    launcher == "steam" && *installed && installed_id == *id
+                })
+                && !local_launchers.is_some_and(|launchers| {
+                    launchers.iter().any(|launcher| {
+                        launcher.kind == "steam"
+                            && launcher
+                                .games
+                                .iter()
+                                .any(|game| game.installed && !game.nonsteam && game.id == *id)
+                    })
+                })
+        })
+}
+
 fn runner_target(
     game: &GameDetail,
     report: &Report,
@@ -1464,6 +2333,38 @@ fn local_game_target(
     Some((launcher.into(), app_id))
 }
 
+fn report_launcher_target(
+    game: &GameDetail,
+    local_launchers: Option<&Vec<crate::launchers::LauncherInfo>>,
+    context: Option<&(String, String, bool)>,
+) -> Option<(String, String)> {
+    if let Some((launcher, id, true)) = context {
+        if supported_launcher(launcher).is_some() {
+            return Some((launcher.clone(), id.clone()));
+        }
+    }
+    let mut targets = game
+        .launchers
+        .iter()
+        .filter_map(|entry| {
+            let launcher = supported_launcher(&entry.kind)?;
+            local_launchers?
+                .iter()
+                .any(|local| {
+                    local.kind == launcher
+                        && local
+                            .games
+                            .iter()
+                            .any(|game| game.installed && game.id == entry.app_id)
+                })
+                .then(|| (launcher.to_string(), entry.app_id.clone()))
+        })
+        .collect::<Vec<_>>();
+    targets.sort();
+    targets.dedup();
+    (targets.len() == 1).then(|| targets.remove(0))
+}
+
 fn fact(ui: &mut egui::Ui, label: &str, value: Option<String>) {
     if let Some(value) = value.filter(|value| !value.is_empty()) {
         ui.horizontal_wrapped(|ui| {
@@ -1477,18 +2378,208 @@ fn joined(values: &[String]) -> Option<String> {
     (!values.is_empty()).then(|| values.join(", "))
 }
 
+fn render_supplementary(
+    ui: &mut egui::Ui,
+    game: &GameDetail,
+    extras: &Extras,
+    covers: &mut super::cover_art::CoverArt,
+    open_game: &mut Option<String>,
+    error: &mut Option<String>,
+) {
+    if let Some(anticheat) = &game.anticheat_details {
+        section(ui, "Anti-cheat", |ui| {
+            fact(ui, "Status", anticheat.status.clone());
+            fact(ui, "Software", joined(&anticheat.names));
+            if let Some(notes) = &anticheat.notes {
+                ui.label(notes);
+            }
+            if let Some(url) = &anticheat.reference_url {
+                if ui.link("Reference").clicked() {
+                    open_external(url, error);
+                }
+            }
+            fact(ui, "Last checked", anticheat.last_synced_at.clone());
+        });
+    }
+    if let Some(commerce) = &extras.commerce {
+        render_commerce(ui, commerce, error);
+    }
+    section(ui, "Useful links", |ui| {
+        if extras.links.is_empty() {
+            ui.label(RichText::new("No useful links for this game yet.").color(MUTED));
+        }
+        for link in &extras.links {
+            if ui.link(&link.title).clicked() {
+                open_external(&link.url, error);
+            }
+            if let Some(description) = &link.description {
+                ui.label(RichText::new(description).color(MUTED));
+            }
+            ui.add_space(6.0);
+        }
+    });
+    if !extras.similar_games.is_empty() {
+        section(ui, "Similar games", |ui| {
+            render_related(ui, &extras.similar_games, covers, open_game)
+        });
+    }
+    ui.add_space(10.0);
+    ui.horizontal_wrapped(|ui| {
+        for (label, suffix) in [
+            ("Suggest edits", "edit"),
+            ("Suggest price or offer", "deals/suggest"),
+            ("Suggest similar game", "similar/suggest"),
+            ("Suggest a link", "links"),
+        ] {
+            if ui.button(label).clicked() {
+                open_external(
+                    &format!("{}/{suffix}", game.url.trim_end_matches('/')),
+                    error,
+                );
+            }
+        }
+    });
+}
+
+fn render_commerce(ui: &mut egui::Ui, commerce: &Commerce, error: &mut Option<String>) {
+    section(ui, "Where to buy", |ui| {
+        ui.horizontal_wrapped(|ui| {
+            for store in &commerce.stores {
+                if ui.button(&store.label).clicked() {
+                    open_external(&store.url, error);
+                }
+            }
+            for link in &commerce.buy_links {
+                if ui.button(&link.name).clicked() {
+                    open_external(&link.url, error);
+                }
+            }
+        });
+        let store_label = |store: &str| {
+            commerce
+                .stores
+                .iter()
+                .find(|entry| entry.store == store)
+                .map(|entry| entry.label.clone())
+                .unwrap_or_else(|| store.to_string())
+        };
+        for price in &commerce.prices {
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                let label = store_label(&price.store);
+                if let Some(url) = &price.url {
+                    if ui.link(label).clicked() {
+                        open_external(url, error);
+                    }
+                } else {
+                    ui.label(label);
+                }
+                ui.label(
+                    RichText::new(&price.formatted_price)
+                        .strong()
+                        .color(Color32::from_rgb(110, 231, 183)),
+                );
+                if let Some(discount) = price.discount_percent.filter(|discount| *discount > 0.0) {
+                    metadata_chip(ui, &format!("-{discount:.0}%"), None);
+                }
+            });
+            fact(
+                ui,
+                "Converted price",
+                price.formatted_converted_price.clone(),
+            );
+            fact(ui, "Historical low", price.formatted_lowest_price.clone());
+            fact(ui, "Offer ends", price.expires_at.clone());
+            fact(ui, "Updated", price.updated_at.clone());
+        }
+        for deal in &commerce.deals {
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                let label = store_label(&deal.store);
+                if let Some(url) = &deal.url {
+                    if ui.link(label).clicked() {
+                        open_external(url, error);
+                    }
+                } else {
+                    ui.label(label);
+                }
+                ui.label(
+                    RichText::new(&deal.formatted_sale_price)
+                        .strong()
+                        .color(PURPLE),
+                );
+                if let Some(original) = &deal.formatted_original_price {
+                    ui.label(RichText::new(original).strikethrough().color(MUTED));
+                }
+            });
+            fact(ui, "Offer ends", deal.expires_at.clone());
+        }
+        if let Some(offer) = &commerce.yuplay_offer {
+            ui.separator();
+            if ui
+                .link(format!("{} · {}", offer.name, offer.formatted_price))
+                .clicked()
+            {
+                open_external(&offer.url, error);
+            }
+            fact(
+                ui,
+                "Last checked (Unix time)",
+                offer.checked_at.map(|timestamp| timestamp.to_string()),
+            );
+        }
+        if commerce.prices.is_empty()
+            && commerce.deals.is_empty()
+            && commerce.yuplay_offer.is_none()
+        {
+            ui.label(RichText::new("No price information is available yet.").color(MUTED));
+        }
+    });
+}
+
+fn render_related(
+    ui: &mut egui::Ui,
+    games: &[ExtraGame],
+    covers: &mut super::cover_art::CoverArt,
+    open_game: &mut Option<String>,
+) {
+    super::components::card_grid(
+        ui,
+        games,
+        165.0,
+        230.0,
+        |game| egui::IdSalt::new(("related", &game.slug)),
+        |ui, game, width| {
+            if (super::components::GameCard {
+                title: &game.title,
+                cover: game.cover.as_deref(),
+                rating: game.rating.as_deref(),
+                report_count: game.report_count,
+                kind: (!game.kind.is_empty()).then_some(game.kind.as_str()),
+            })
+            .show(ui, covers, egui::IdSalt::new(&game.slug), width)
+            .clicked()
+            {
+                *open_game = Some(game.slug.clone());
+            }
+        },
+    );
+}
+
 fn value_text(value: &Value) -> String {
     value
         .as_str()
         .map_or_else(|| value.to_string(), str::to_string)
 }
 
-fn render_extras(
+pub(super) fn render_extras(
     ui: &mut egui::Ui,
     extras: &Extras,
     selected_tab: &mut ExtrasTab,
     open_game: &mut Option<String>,
     link_error: &mut Option<String>,
+    covers: &mut super::cover_art::CoverArt,
+    gallery: &mut super::gallery::State,
 ) {
     ui.spacing_mut().item_spacing.y = 5.0;
     ui.spacing_mut().interact_size.y = 24.0;
@@ -1520,71 +2611,122 @@ fn render_extras(
         ui.separator();
         match *selected_tab {
             ExtrasTab::Variants => {
-                for game in &extras.variants {
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.link(&game.title).clicked() {
-                            *open_game = Some(game.slug.clone());
-                        }
-                        ui.label(RichText::new(&game.kind).size(11.0).color(MUTED));
-                        if let Some(rating) = &game.rating {
-                            ui.label(RichText::new(rating).size(11.0).color(PURPLE));
-                        }
-                    });
-                }
+                render_related(ui, &extras.variants, covers, open_game);
             }
             ExtrasTab::Mods => {
-                for game in &extras.mods {
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.link(&game.title).clicked() {
-                            *open_game = Some(game.slug.clone());
-                        }
-                        ui.label(RichText::new(&game.kind).size(11.0).color(MUTED));
-                        if let Some(rating) = &game.rating {
-                            ui.label(RichText::new(rating).size(11.0).color(PURPLE));
-                        }
-                    });
-                }
+                render_related(ui, &extras.mods, covers, open_game);
             }
             ExtrasTab::Videos => {
-                for video in &extras.videos {
-                    let title = video.title.as_deref().unwrap_or("Video");
-                    if ui.link(format!("Video: {title}")).clicked() {
-                        open_external(&video.url, link_error);
-                    }
-                }
+                super::components::card_grid(
+                    ui,
+                    &extras.videos.iter().enumerate().collect::<Vec<_>>(),
+                    240.0,
+                    360.0,
+                    |(_, video)| egui::IdSalt::new(&video.url),
+                    |ui, (index, video), width| {
+                        if media_card(
+                            ui,
+                            covers,
+                            video.thumbnail.as_deref(),
+                            video.title.as_deref().unwrap_or("Video"),
+                            width,
+                            None,
+                        ) {
+                            gallery.open(
+                                extras
+                                    .videos
+                                    .iter()
+                                    .map(|video| super::gallery::Item {
+                                        kind: super::gallery::Kind::Video,
+                                        url: video.url.clone(),
+                                        preview: video.thumbnail.clone(),
+                                        title: video.title.clone(),
+                                    })
+                                    .collect(),
+                                *index,
+                            );
+                        }
+                    },
+                );
             }
             ExtrasTab::Screenshots => {
-                for screenshot in &extras.screenshots {
-                    let title = screenshot.title.as_deref().unwrap_or("View screenshot");
-                    if ui.link(format!("Screenshot: {title}")).clicked() {
-                        open_external(&screenshot.url, link_error);
-                    }
-                }
+                super::components::card_grid(
+                    ui,
+                    &extras.screenshots.iter().enumerate().collect::<Vec<_>>(),
+                    240.0,
+                    360.0,
+                    |(_, shot)| egui::IdSalt::new(&shot.url),
+                    |ui, (index, shot), width| {
+                        if media_card(
+                            ui,
+                            covers,
+                            Some(&shot.url),
+                            shot.title.as_deref().unwrap_or("View screenshot"),
+                            width,
+                            None,
+                        ) {
+                            gallery.open(
+                                extras
+                                    .screenshots
+                                    .iter()
+                                    .map(|shot| super::gallery::Item {
+                                        kind: super::gallery::Kind::Image,
+                                        url: shot.url.clone(),
+                                        preview: Some(shot.url.clone()),
+                                        title: shot.title.clone(),
+                                    })
+                                    .collect(),
+                                *index,
+                            );
+                        }
+                    },
+                );
             }
             ExtrasTab::Guides => {
-                for guide in &extras.guides {
-                    if ui.link(&guide.title).clicked() {
-                        open_external(&guide.url, link_error);
-                    }
-                    ui.label(
-                        RichText::new(format!(
+                super::components::card_grid(
+                    ui,
+                    &extras.guides,
+                    240.0,
+                    360.0,
+                    |guide| egui::IdSalt::new(&guide.url),
+                    |ui, guide, width| {
+                        let details = format!(
                             "{} · {} — {}",
                             guide.category, guide.language, guide.excerpt
-                        ))
-                        .size(11.0)
-                        .color(MUTED),
-                    );
-                }
+                        );
+                        if media_card(
+                            ui,
+                            covers,
+                            guide.cover.as_deref(),
+                            &guide.title,
+                            width,
+                            Some(&details),
+                        ) {
+                            open_external(&guide.url, link_error);
+                        }
+                    },
+                );
             }
             ExtrasTab::Articles => {
-                for article in &extras.articles {
-                    if ui.link(&article.title).clicked() {
-                        open_external(&article.url, link_error);
-                    }
-                    if let Some(excerpt) = &article.excerpt {
-                        ui.label(RichText::new(excerpt).size(11.0).color(MUTED));
-                    }
-                }
+                super::components::card_grid(
+                    ui,
+                    &extras.articles,
+                    240.0,
+                    360.0,
+                    |article| egui::IdSalt::new(&article.url),
+                    |ui, article, width| {
+                        if media_card(
+                            ui,
+                            covers,
+                            article.cover.as_deref(),
+                            &article.title,
+                            width,
+                            article.excerpt.as_deref(),
+                        ) {
+                            open_external(&article.url, link_error);
+                        }
+                    },
+                );
             }
         }
     });
@@ -1592,6 +2734,34 @@ fn render_extras(
 
 fn open_external(url: &str, error: &mut Option<String>) {
     *error = crate::system::open_url(url.to_string()).err();
+}
+
+fn media_card(
+    ui: &mut egui::Ui,
+    covers: &mut super::cover_art::CoverArt,
+    preview: Option<&str>,
+    title: &str,
+    width: f32,
+    description: Option<&str>,
+) -> bool {
+    super::components::column_panel(ui, super::components::panel(), width, |ui| {
+        let response =
+            covers.show_preview(ui, preview, egui::vec2(ui.available_width() - 2.0, 135.0));
+        let preview_clicked = ui
+            .interact(
+                response.rect,
+                ui.scope_id().with_salt(egui::IdSalt::new("media-preview")),
+                egui::Sense::click(),
+            )
+            .clicked();
+        ui.add_space(8.0);
+        let title_clicked = ui.link(title).clicked();
+        if let Some(description) = description {
+            ui.label(RichText::new(description).size(11.0).color(MUTED));
+        }
+        preview_clicked || title_clicked
+    })
+    .inner
 }
 
 #[cfg(test)]

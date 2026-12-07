@@ -9,6 +9,7 @@ pub(in crate::native_ui) struct GameCard<'a> {
     pub cover: Option<&'a str>,
     pub rating: Option<&'a str>,
     pub report_count: u32,
+    pub kind: Option<&'a str>,
 }
 
 impl GameCard<'_> {
@@ -60,6 +61,9 @@ impl GameCard<'_> {
                                     .color(MUTED),
                             );
                         });
+                        if let Some(kind) = self.kind {
+                            ui.label(RichText::new(kind).small().color(MUTED));
+                        }
                         ui.add_space(11.0);
                     });
                 });

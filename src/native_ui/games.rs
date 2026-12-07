@@ -159,14 +159,6 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     }
 
     if let Some(results) = state.results.clone() {
-        app.cover_art.request_many(
-            &context,
-            results
-                .games
-                .iter()
-                .filter_map(|game| game.cover.clone())
-                .collect::<Vec<_>>(),
-        );
         ui.add_space(10.0);
         ui.label(
             RichText::new(format!("{} games", results.total))
@@ -191,6 +183,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                         cover: game.cover.as_deref(),
                         rating: game.rating.as_deref(),
                         report_count: game.report_count,
+                        kind: None,
                     }
                     .show(
                         ui,

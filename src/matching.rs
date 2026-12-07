@@ -1,7 +1,8 @@
 use crate::launchers::config_home;
 use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::path::Path;
 
 const API_BASE: &str = crate::api::BASE_URL;
 
@@ -58,6 +59,8 @@ pub struct ManualLink {
 pub struct ManualLinks {
     #[serde(deserialize_with = "deserialize_links")]
     links: HashMap<String, Vec<ManualLink>>,
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    cached_games: HashMap<String, MatchedGame>,
 }
 
 fn deserialize_links<'de, D>(deserializer: D) -> Result<HashMap<String, Vec<ManualLink>>, D::Error>
@@ -98,8 +101,11 @@ impl ManualLinks {
     }
 
     pub fn load() -> Result<Self, String> {
-        let path = Self::path();
-        match fs::read_to_string(&path) {
+        Self::load_from(&Self::path())
+    }
+
+    fn load_from(path: &Path) -> Result<Self, String> {
+        match fs::read_to_string(path) {
             Ok(text) => serde_json::from_str(&text).map_err(|error| {
                 format!("Invalid native game links in {}: {error}", path.display())
             }),
@@ -109,7 +115,10 @@ impl ManualLinks {
     }
 
     pub fn save(&self) -> Result<(), String> {
-        let path = Self::path();
+        self.save_to(&Self::path())
+    }
+
+    fn save_to(&self, path: &Path) -> Result<(), String> {
         let parent = path
             .parent()
             .ok_or_else(|| "Invalid native game links path".to_string())?;
@@ -119,7 +128,7 @@ impl ManualLinks {
         let contents = serde_json::to_string_pretty(self).map_err(|error| error.to_string())?;
         fs::write(&temporary, contents)
             .map_err(|error| format!("Cannot write {}: {error}", temporary.display()))?;
-        fs::rename(&temporary, &path)
+        fs::rename(&temporary, path)
             .map_err(|error| format!("Cannot replace {}: {error}", path.display()))
     }
 
@@ -131,6 +140,7 @@ impl ManualLinks {
     }
 
     pub fn set(&mut self, kind: &str, id: &str, game: &MatchedGame) {
+        self.cached_games.insert(game.slug.clone(), game.clone());
         self.links.insert(
             link_key(kind, id),
             vec![ManualLink {
@@ -138,9 +148,11 @@ impl ManualLinks {
                 title: game.title.clone(),
             }],
         );
+        self.prune_cached_games();
     }
 
     pub fn add(&mut self, kind: &str, id: &str, game: &MatchedGame) {
+        self.cached_games.insert(game.slug.clone(), game.clone());
         let links = self.links.entry(link_key(kind, id)).or_default();
         if !links.iter().any(|link| link.slug == game.slug) {
             links.push(ManualLink {
@@ -161,11 +173,42 @@ impl ManualLinks {
         if links.is_empty() {
             self.links.remove(&key);
         }
+        self.prune_cached_games();
         removed
     }
 
     pub fn remove(&mut self, kind: &str, id: &str) -> bool {
-        self.links.remove(&link_key(kind, id)).is_some()
+        let removed = self.links.remove(&link_key(kind, id)).is_some();
+        self.prune_cached_games();
+        removed
+    }
+
+    pub fn remember_match(&mut self, kind: &str, id: &str, game: &MatchedGame) {
+        if self.get(kind, id).is_none() {
+            self.set(kind, id, game);
+        } else {
+            self.cached_games.insert(game.slug.clone(), game.clone());
+            self.prune_cached_games();
+        }
+    }
+
+    pub fn cached_matches(&self) -> impl Iterator<Item = (String, MatchedGame)> + '_ {
+        self.links.iter().filter_map(|(key, links)| {
+            let link = links.first()?;
+            let game = self.cached_games.get(&link.slug)?;
+            (game.slug == link.slug).then(|| (key.clone(), game.clone()))
+        })
+    }
+
+    fn prune_cached_games(&mut self) {
+        let linked: HashSet<&str> = self
+            .links
+            .values()
+            .flatten()
+            .map(|link| link.slug.as_str())
+            .collect();
+        self.cached_games
+            .retain(|slug, _| linked.contains(slug.as_str()));
     }
 }
 
