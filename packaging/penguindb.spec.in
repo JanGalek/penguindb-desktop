@@ -29,16 +29,17 @@ BuildRequires:  make
 %if 0%{?suse_version}
 BuildRequires:  pkg-config
 BuildRequires:  dbus-1-devel
+BuildRequires:  Mesa-libGL-devel
 %else
 BuildRequires:  pkgconf-pkg-config
 BuildRequires:  dbus-devel
+BuildRequires:  mesa-libGL-devel
 %endif
 BuildRequires:  libX11-devel
 BuildRequires:  libXcursor-devel
 BuildRequires:  libXi-devel
 BuildRequires:  libXrandr-devel
 BuildRequires:  libxkbcommon-devel
-BuildRequires:  mesa-libGL-devel
 BuildRequires:  wayland-devel
 
 %description
