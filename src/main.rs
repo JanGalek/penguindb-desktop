@@ -10,6 +10,10 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_decorations(false)
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../icons/icon.png"))
+                    .expect("the bundled application icon must be a valid PNG"),
+            )
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([900.0, 600.0]),
         ..Default::default()
