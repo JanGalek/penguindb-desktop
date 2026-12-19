@@ -39,6 +39,49 @@ fn decodes_report_options_from_the_api_shape() {
 }
 
 #[test]
+fn component_capability_and_validation() {
+    let mut options = report_options();
+    assert!(!supports_components(&options));
+    let mut value = serde_json::to_value(json!({
+        "launchers": [], "runners": [],
+        "survey": {"starts": {}, "tweaks": {}, "impact": {}, "performance": {}, "issues": {}},
+        "system": {"cpuVendors": {}, "gpuVendors": {}, "architectures": {}, "displayServers": {}},
+        "installedComponents": ["winetricks", "protontricks", "manual", "package"]
+    }))
+    .unwrap();
+    options = serde_json::from_value(value.clone()).unwrap();
+    assert!(supports_components(&options));
+    value["installedComponents"] = json!(["winetricks"]);
+    assert!(!supports_components(
+        &serde_json::from_value(value).unwrap()
+    ));
+    let mut fields = [String::new(), String::new(), String::new(), String::new()];
+    fields[0] = "corefonts | required".into();
+    fields[2] = "Installer.exe | manual".into();
+    let items = parse_components(&fields).unwrap();
+    assert_eq!(items[0].note.as_deref(), Some("required"));
+    assert_eq!(items[1].method, "manual");
+    fields[0] = "corefonts --force".into();
+    assert!(parse_components(&fields).is_err());
+    fields[0] = (0..41).map(|_| "corefonts").collect::<Vec<_>>().join("\n");
+    assert!(parse_components(&fields).is_err());
+}
+
+#[test]
+fn submission_rejects_components_when_server_has_no_capability() {
+    let mut state = report_state();
+    state.step = Step::Result;
+    state.draft.components[0] = "corefonts".into();
+    state.submit(&egui::Context::default());
+    assert!(!state.saving);
+    assert!(state
+        .error
+        .as_deref()
+        .unwrap()
+        .contains("does not support installed components"));
+}
+
+#[test]
 fn installed_versions_merge_with_releases_and_preserve_canonical_runner_names() {
     let mut state = report_state();
     let setup = state.setup.as_mut().unwrap();

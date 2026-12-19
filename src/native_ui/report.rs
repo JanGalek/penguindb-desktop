@@ -56,6 +56,8 @@ struct ReportOptions {
     #[serde(default)]
     clients: Vec<LauncherOption>,
     runners: Vec<RunnerOption>,
+    #[serde(default, rename = "installedComponents")]
+    installed_components: Vec<String>,
     survey: SurveyOptions,
     system: SystemOptions,
 }
@@ -115,6 +117,7 @@ struct Draft {
     version_choice: String,
     version_custom: String,
     launch_args: String,
+    components: [String; 4],
     starts: String,
     tweaks: String,
     impact: String,
@@ -123,6 +126,64 @@ struct Draft {
     system: Option<ReportSystem>,
     rating: String,
     notes: String,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub(super) struct InstalledComponent {
+    pub(super) method: String,
+    pub(super) name: String,
+    pub(super) note: Option<String>,
+}
+
+const COMPONENT_METHODS: [(&str, &str); 4] = [
+    ("winetricks", "Winetricks components"),
+    ("protontricks", "Protontricks components"),
+    ("manual", "Manually installed components"),
+    ("package", "Linux packages"),
+];
+
+fn supports_components(options: &ReportOptions) -> bool {
+    COMPONENT_METHODS.iter().all(|(method, _)| {
+        options
+            .installed_components
+            .iter()
+            .any(|supported| supported == method)
+    })
+}
+
+fn parse_components(fields: &[String; 4]) -> Result<Vec<InstalledComponent>, String> {
+    let mut result = Vec::new();
+    for ((method, _), field) in COMPONENT_METHODS.iter().zip(fields) {
+        for line in field.lines().filter(|line| !line.trim().is_empty()) {
+            let (name, note) = line.split_once('|').unwrap_or((line, ""));
+            let name = name.trim();
+            let note = note.trim();
+            if name.is_empty()
+                || name.chars().count() > 200
+                || note.chars().count() > 500
+                || name
+                    .chars()
+                    .chain(note.chars())
+                    .any(|c| c.is_ascii_control())
+                || (matches!(*method, "winetricks" | "protontricks")
+                    && (!name.as_bytes()[0].is_ascii_alphanumeric()
+                        || !name
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))))
+            {
+                return Err("Invalid components. Use one component per line; Winetricks and Protontricks entries must be valid verbs.".into());
+            }
+            result.push(InstalledComponent {
+                method: (*method).into(),
+                name: name.into(),
+                note: (!note.is_empty()).then(|| note.to_owned()),
+            });
+        }
+    }
+    if result.len() > 40 {
+        return Err("Use at most 40 installed components.".into());
+    }
+    Ok(result)
 }
 
 enum Task {
@@ -683,6 +744,33 @@ impl State {
             summary_row(ui, "Launch options", &self.draft.launch_args);
         }
         ui.add_space(12.0);
+        ui.label(egui::RichText::new("Installed components (optional)").strong());
+        if supports_components(&setup.options) {
+            ui.label(egui::RichText::new("One component per line; optionally add a note after |. For Winetricks and Protontricks, enter verbs only.").small().color(super::MUTED));
+            for ((_, label), value) in COMPONENT_METHODS
+                .iter()
+                .zip(self.draft.components.iter_mut())
+            {
+                components::form_field(
+                    ui,
+                    *label,
+                    egui::TextEdit::multiline(value)
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(2)
+                        .char_limit(5000)
+                        .hint_text("Component | optional note"),
+                );
+            }
+        } else {
+            ui.label(
+                egui::RichText::new(
+                    "This server or cached report options do not support installed components yet.",
+                )
+                .small()
+                .color(super::MUTED),
+            );
+        }
+        ui.add_space(12.0);
         components::form_field(
             ui,
             "Notes (optional)",
@@ -994,7 +1082,26 @@ impl State {
             self.error = Some("Report options are not ready.".into());
             return;
         }
-        let body = report_body(&self.draft, system, native, runner_name, runner_version);
+        let components = match parse_components(&self.draft.components) {
+            Ok(components) => components,
+            Err(error) => {
+                self.error = Some(error);
+                return;
+            }
+        };
+        if !components.is_empty()
+            && !self
+                .setup
+                .as_ref()
+                .is_some_and(|setup| supports_components(&setup.options))
+        {
+            self.error = Some("The server does not support installed components. Refresh report options before submitting.".into());
+            return;
+        }
+        let mut body = report_body(&self.draft, system, native, runner_name, runner_version);
+        if !components.is_empty() {
+            body["installedComponents"] = json!(components);
+        }
         let slug = self.slug.clone();
         let generation = self.generation;
         let sender = self.tx.clone();

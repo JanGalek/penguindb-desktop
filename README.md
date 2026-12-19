@@ -29,6 +29,9 @@ game clients and Wine/Proton runners.
   launch recipes.
 - **Runners:** install and manage compatible builds, inspect detected usage,
   maintain GE-Proton Latest aliases, and optionally share runners across launchers.
+- **PrefixNest:** install and update a desktop-managed copy, then manage local
+  runner sources, reusable bases, isolated prefixes and registered applications.
+  Existing system or package-manager installations are never replaced.
 - **Profiles and installers:** manage environment variables, launch arguments and
   wrappers, apply report settings, run trusted Windows installers, and create
   custom launchers.
@@ -306,6 +309,37 @@ Compatibility reports can additionally record the storefront and clients used,
 independently of the installation manager and runner. These optional fields remain
 compatible with older API responses and reports.
 
+### PrefixNest
+
+The **PrefixNest** page can install the latest stable x86_64 or ARM64 release in
+the desktop app's user data directory, or update that managed copy after checking
+GitHub Releases. It verifies the asset URL, size and SHA-256 digest from GitHub
+metadata, checks the executable's reported version, then replaces the managed
+binary atomically. This checksum detects corruption but is not a publisher
+signature. Existing system, Cargo and package-manager installations are never
+replaced; if one is detected, installing from the page creates a separate
+desktop-managed copy, which this app then prefers. Network checks and updates are
+explicit user actions.
+
+The page also registers local Wine/Proton sources, creates reusable bases and
+isolated prefixes, runs Windows installers, registers discovered or existing
+executables, configures environments and launches registered applications.
+It detects Steam and installed Wine/Proton runners on entry, pre-fills the Steam
+path and selected runner, and lets you rescan or choose another detected runner
+before explicitly adding it as a source. Prefix removal requires explicit
+confirmation because it deletes the prefix data.
+
+On **Install**, select **PrefixNest** to install an `.exe` using a configured
+PrefixNest source. The app creates a base and prefix in PrefixNest's data
+directory, runs the installer, and offers discovered executables for registration
+and addition to the desktop's custom launcher. The existing direct Wine/Proton
+method remains available and supports its own games folder. The selected
+environment profile applies to the installer and game; profiles that override
+`HOME`, `XDG_DATA_HOME` or `XDG_CONFIG_HOME` cannot be used with PrefixNest
+because they would change its storage. Failed installations may leave a base or
+prefix, which can be reviewed on the PrefixNest page. PrefixNest requires its
+data directory to be on a filesystem that supports reflinks.
+
 The website's **Open in PenguinDB Desktop** link uses `penguindb://game/<slug>`.
 It opens the native game detail only: it cannot install, launch or supply local paths
 or commands. Linux packages register this protocol, and links are forwarded to the
@@ -346,6 +380,25 @@ cargo test --locked --release native_ui::shell::tests::representative_library_fr
 The native egui app is the desktop application and the target of official Linux packages. Run `make dev` to start it. Home loads local launcher stats and the popular-games catalogue with cover art; the Games catalogue and game detail also show available covers. Images load asynchronously from the supported IGDB and Steam CDNs. Games supports catalogue search, sorting and pagination; its native detail screen shows game metadata, requirements, compatibility reports, variants, mods, guides, articles, videos and screenshots. Signed-in users can submit compatibility reports from the game detail screen, with a questionnaire and editable system details. Related games open in the native detail screen; screenshots and videos open in the native gallery, while article links open in the external browser. My System shows detected hardware and lets signed-in users create, edit, refresh, set default and delete saved systems. One selected system can be kept in sync automatically at startup; only its ID is stored locally, and detected equipment fills empty fields without overwriting user-entered values. Launchers lists detected libraries and games, supports installed-state filters, search and rescan, and can launch installed games. Match resolves Steam IDs first and otherwise requires an exact normalized title; manual links are also available, with no fuzzy guesses. Open Reports from a matched launcher game to apply an installed runner recommendation; Steam prompts before closing and restarting or requires manual closure for Flatpak. Custom launchers has native create, edit and delete screens for launchers and their games, including commands, working directories, environment variables, wrappers and arguments, plus winecfg, prefix restart and winetricks tools for configured Wine prefixes. Install runs a Windows installer in a selected Wine or Proton prefix and can add the installed program to a custom launcher. Native Environment profiles support custom variables, wrapper commands and arguments; assign them per game and apply them to Steam, Lutris, Heroic or custom launchers. Steam must be closed before applying profiles. Runners lists installed builds, downloads selected releases, shows detected usage and warnings, verifies versions matched to an available release, reinstalls with a backup, removes runners or links, and provides a shared-runner migration wizard. Settings can change the shared runner folder, sign in with optional two-factor authentication, store credentials in the Linux Secret Service keyring, sync installed runner presets and game libraries on demand, automatically sync installed runner presets at startup and after runner changes when enabled, back up and restore native profiles, assignments, manual matches and custom launchers, and submit problem reports. Gaming tools provides category-based install, reinstall and update actions with package status checks and a reviewed command on supported distributions. Native profiles and manual links are stored separately from the legacy Tauri webview data. To migrate existing webview profiles, assignments and manual matches, use the webview app's Settings → Back up now, then restore that account backup in native Settings; web toggle profiles are converted to their effective variables and wrappers, and multiple manual links per launcher entry are retained. Backups from either app preserve the other app's snapshot fields, and compatible custom launchers can be restored. Account profile/security management and other sections remain web-only or placeholders.
 
 On a matched launcher's game detail, **Try this** imports a report's launch options as a native environment profile and assigns it to that game. Review the new profile in Environment before applying it.
+
+Every report also offers **Install with PrefixNest**. The Install page shows
+the reported runner, launch options and Winetricks, and requires a local `.exe`
+installer and a manually selected configured source. Report settings are
+untrusted and disabled by default: users may review and edit the converted
+launch environment, wrappers and arguments and separately opt in to Winetricks.
+Only simple Winetricks verbs are accepted; selected components are installed
+before the game installer. Proton components additionally require an installed
+Steam app ID and the exact Proton tool name; PrefixNest verifies the runner and
+prefix selected by Protontricks. Failures stop installation and can leave
+partial PrefixNest data for inspection. After installation, choose an executable
+to add the game to the custom launcher and link it to the originating catalogue
+game. Reviewed report launch settings are stored with that launcher entry.
+
+Reports can record Winetricks and Protontricks verbs, manual installations and
+Linux packages with optional notes. The report form enables these fields only
+when the server advertises support; older reports still show their legacy
+Winetricks list. In the PrefixNest installer only explicitly selected, validated
+verbs are run. Manual and Linux package entries are informational only.
 
 **Explain these options** expands the launch options into individual tokens and descriptions from the website's approved dictionary. Explanations are included in the report response and remain available offline when cached. Older servers or cached responses without them show an unavailable message; the report can still be opened on the website. This feature requires the updated reports API to be deployed.
 

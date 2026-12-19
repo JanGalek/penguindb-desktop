@@ -16,6 +16,7 @@ mod games;
 mod image_cache;
 mod install;
 mod performance;
+mod prefixnest;
 mod report;
 mod requirement_checks;
 mod runners;
@@ -48,6 +49,7 @@ enum Page {
     Install,
     CustomLaunchers,
     Runners,
+    PrefixNest,
     Environment,
     GamingTools,
     MySystem,
@@ -55,7 +57,7 @@ enum Page {
 }
 
 impl Page {
-    const ALL: [(Self, &'static str); 11] = [
+    const ALL: [(Self, &'static str); 12] = [
         (Self::Home, "Home"),
         (Self::Games, "Games"),
         (Self::Launchers, "Launchers"),
@@ -63,6 +65,7 @@ impl Page {
         (Self::CustomLaunchers, "Custom launchers"),
         (Self::Install, "Install"),
         (Self::Runners, "Runners"),
+        (Self::PrefixNest, "PrefixNest"),
         (Self::Environment, "Environment"),
         (Self::GamingTools, "Gaming tools"),
         (Self::MySystem, "My system"),
@@ -182,6 +185,7 @@ pub struct NativeApp {
     custom_launchers: custom_launchers::State,
     performance_tools: performance::State,
     runners: runners::State,
+    prefixnest: prefixnest::State,
     settings: settings::State,
     system_info: system::State,
 }
@@ -290,6 +294,7 @@ impl NativeApp {
             custom_launchers: custom_launchers::State::default(),
             performance_tools: performance::State::default(),
             runners: runners::State::default(),
+            prefixnest: prefixnest::State::default(),
             settings: settings::State::default(),
             system_info: system::State::default(),
         };
@@ -1794,6 +1799,7 @@ impl eframe::App for NativeApp {
                             components::content_column(ui, 1040.0, |ui| install::page(self, ui));
                         }
                         Page::Runners => runners::page(self, ui),
+                        Page::PrefixNest => prefixnest::page(&mut self.prefixnest, ui),
                         Page::Environment => self.environment_page(ui),
                         Page::GamingTools => performance::page(self, ui),
                         Page::MySystem => system::page(self, ui),
@@ -2013,6 +2019,11 @@ fn paint_page_icon(painter: &egui::Painter, rect: egui::Rect, page: Page, color:
                 color,
                 Stroke::NONE,
             ));
+        }
+        Page::PrefixNest => {
+            painter.circle_stroke(center, 7.0, stroke);
+            painter.circle_stroke(center, 4.0, stroke);
+            painter.circle_filled(center, 1.2, color);
         }
         Page::Environment => {
             for (index, fraction) in [0.28, 0.72, 0.45].into_iter().enumerate() {

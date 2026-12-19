@@ -179,7 +179,11 @@ fn page_group(page: Page) -> &'static str {
         | Page::Launchers
         | Page::GameClients
         | Page::CustomLaunchers => "LIBRARY",
-        Page::Install | Page::Runners | Page::Environment | Page::GamingTools => "PLAY & TOOLS",
+        Page::Install
+        | Page::Runners
+        | Page::PrefixNest
+        | Page::Environment
+        | Page::GamingTools => "PLAY & TOOLS",
         Page::MySystem | Page::Settings => "WORKSPACE",
     }
 }
@@ -194,6 +198,7 @@ pub(super) fn page_title(page: Page) -> &'static str {
         Page::CustomLaunchers => "Custom launchers",
         Page::Install => "Install",
         Page::Runners => "Runners",
+        Page::PrefixNest => "PrefixNest",
         Page::Environment => "Environment",
         Page::GamingTools => "Gaming tools",
         Page::MySystem => "My system",

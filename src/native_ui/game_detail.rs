@@ -144,6 +144,8 @@ struct Report {
     #[serde(default)]
     votes: ReportVotes,
     winetricks: Option<String>,
+    #[serde(default)]
+    installed_components: Vec<report::InstalledComponent>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -712,6 +714,7 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     let mut runner_request = None;
     let mut import_profile_request = None;
     let mut game_install_request = None;
+    let mut report_install_request = None;
     let mut client_action = None;
     let mut link_error = state.link_error.clone();
     ui.add_space(16.0);
@@ -921,6 +924,38 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
                                         &mut link_error,
                                     );
                                 }
+                                if ui.button("Install with PrefixNest").clicked() {
+                                    report_install_request = Some((
+                                        game.title.clone(),
+                                        super::install::ReportRecommendation {
+                                            game: crate::matching::MatchedGame {
+                                                slug: state.slug.clone(),
+                                                title: game.title.clone(),
+                                                cover: game.cover.clone(),
+                                                report_count: game.report_count,
+                                                rating: game.rating.clone(),
+                                            },
+                                            runner: report.runner.clone().unwrap_or_else(|| {
+                                                format!(
+                                                    "{} {}",
+                                                    report.runner_name.as_deref().unwrap_or(""),
+                                                    report.runner_version.as_deref().unwrap_or("")
+                                                )
+                                                .trim()
+                                                .to_owned()
+                                            }),
+                                            launch_options: report
+                                                .launch_args
+                                                .clone()
+                                                .unwrap_or_default(),
+                                            winetricks: report
+                                                .winetricks
+                                                .clone()
+                                                .unwrap_or_default(),
+                                            components: report.installed_components.clone(),
+                                        },
+                                    ));
+                                }
                                 let local_target = local_game_target(
                                     &game,
                                     report,
@@ -1021,6 +1056,12 @@ pub(super) fn page(app: &mut NativeApp, ui: &mut egui::Ui) {
     }
     if let Some(target) = runner_request {
         state.apply_runner(target, false, false, &context);
+    }
+    if let Some((title, recommendation)) = report_install_request {
+        match app.install.prepare_report(title, recommendation) {
+            Ok(()) => app.page = super::Page::Install,
+            Err(error) => state.runner_notice = Some((error, false)),
+        }
     }
     if let Some((launcher, game_id, name, launch_options)) = import_profile_request {
         let profile_id = format!("report-{}", profile_timestamp());
@@ -1556,13 +1597,14 @@ fn report_status(report: &Report) -> ReportStatus {
         } else {
             ReportStatus::OutOfTheBox
         }
-    } else if [&report.launch_args, &report.winetricks]
-        .into_iter()
-        .any(|value| {
-            value
-                .as_deref()
-                .is_some_and(|value| !value.trim().is_empty())
-        })
+    } else if !report.installed_components.is_empty()
+        || [&report.launch_args, &report.winetricks]
+            .into_iter()
+            .any(|value| {
+                value
+                    .as_deref()
+                    .is_some_and(|value| !value.trim().is_empty())
+            })
     {
         ReportStatus::TweaksRequired
     } else if ["broken", "borked"]
@@ -1984,7 +2026,22 @@ fn report_metadata(ui: &mut egui::Ui, report: &Report, id_salt: egui::IdSalt) {
             },
         );
     }
-    fact(ui, "Winetricks", report.winetricks.clone());
+    if report.installed_components.is_empty() {
+        fact(ui, "Winetricks", report.winetricks.clone());
+    } else {
+        ui.label(RichText::new("Installed components").strong());
+        for component in &report.installed_components {
+            ui.label(format!(
+                "{}: {}{}",
+                component.method,
+                component.name,
+                component
+                    .note
+                    .as_ref()
+                    .map_or_else(String::new, |note| format!(" — {note}"))
+            ));
+        }
+    }
     ui.add_space(8.0);
     ui.separator();
     ui.label(
